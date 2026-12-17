@@ -1,0 +1,33 @@
+--- a/src/game/animated.cpp
++++ b/src/game/animated.cpp
+@@ -108,8 +108,8 @@
+ int AnimStStartState(void*, void*, void*, unsigned short, void*, void*, float);
+ void AnimChanInitChannels(void*, void*);
+ void AnimStInitStructure(void*);
+-void AnimStProcess(void*, void*, void*, void*);
+-void AnimChanProcess(float, void*, void*, void*);
++void AnimStProcess(void*, void*, void*, void*, float);
++void AnimChanProcess(void*, void*, void*, float);
+ void* AnimMotCreateWeightList(void*, void*, void*);
+ }
+ 
+@@ -170,8 +170,8 @@
+ }
+ 
+ void CAnimated::UpdateAnimation(float time) {
+-    AnimStProcess(&m_stateMachine, &m_header, m_channels, this);
+-    AnimChanProcess(time, &m_header, m_channels, this);
++    AnimStProcess(&m_stateMachine, &m_header, m_channels, this, time);  // PC: the original left time in f1
++    AnimChanProcess(&m_header, m_channels, this, time);
+     m_weightList = AnimMotCreateWeightList(&m_header, m_channels, &m_stateMachine);
+ }
+ 
+@@ -198,7 +198,7 @@
+     if (!volume)
+         volume = CLight::GetDefaultLightVolume();
+     context.m_lightVolume = (BPDLightVolume*)(volume);
+-    BPDLight* light = volume->lights;
++    BPDLight* light = pc::scriptPointer<BPDLight>(volume->lights.raw());
+     DMLighting_T lighting;
+     memset(&lighting, 0, sizeof(lighting));
+     lighting.colors[0][3] = 255.0f;

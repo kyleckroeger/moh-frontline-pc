@@ -1,0 +1,184 @@
+--- a/src/game/loadelf.cpp
++++ b/src/game/loadelf.cpp
+@@ -11,174 +11,18 @@
+ // and the messages come from the symbols and strings; the read helper, the
+ // ELF header views (standard ELF field offsets) and local names are inferred.
+ // The entry number is an s32, as DVDConvertPathToEntrynum returns.
+-extern "C" {
+-#include <stdio.h>
+-#include <string.h>
+-}
+-#include <dolphin/dvd.h>
+-#include <dolphin/gx.h>
+-#include <dolphin/os.h>
+-#include <dolphin/vi.h>
+-#include <dolphin/base/PPCArch.h>
+-
+-extern "C" int CheckDVDError(void);
+-extern "C" int gGxIsInit;
++#include <pc/restart.h>
+ 
+ #include "game/LoadElf.h"
+ 
+-struct ElfHeader {
+-    unsigned char ident[16];
+-    unsigned short type;
+-    unsigned short machine;
+-    unsigned int version;
+-    unsigned int entry;
+-    unsigned int phoff;
+-    unsigned int shoff;
+-    unsigned int flags;
+-    short ehsize;
+-    short phentsize;
+-    short phnum;
+-};
+-
+-struct ElfProgramHeader {
+-    unsigned int type;
+-    unsigned int offset;
+-    unsigned int vaddr;
+-    unsigned int paddr;
+-    unsigned int filesz;
+-    unsigned int memsz;
+-    unsigned int flags;
+-    unsigned int align;
+-};
+-
+-static unsigned char theCodePointer[0x1000 + 32];
+-static int HadError;
+-
+-/* Inferred: read, retrying until the command finishes; -1 on a DVD error. */
+-inline int ReadWithRetry(DVDFileInfo* file, void* addr, int length, int offset) {
+-    bool done;
+-    do {
+-        HadError += CheckDVDError();
+-        DVDReadAsync(file, addr, length, offset, 0);
+-        int status;
+-        do {
+-            status = DVDGetCommandBlockStatus(&file->cb);
+-            if (status == 0) {
+-                done = true;
+-            } else {
+-                HadError += CheckDVDError();
+-                if (HadError) {
+-                    DVDCancel(&file->cb);
+-                    done = false;
+-                    break;
+-                }
+-            }
+-            if (HadError)
+-                return -1;
+-        } while (status != 0);
+-        if (HadError)
+-            return -1;
+-    } while (!done);
+-    return length;
+-}
++// PC: the block is a buffer, and loading a module over the program is starting the
++// process again (pc/main/restart.cpp).
++static_assert(sizeof(LoadElf) <= PC_RESTART_BLOCK_SIZE);
+ 
+ LoadElf* LoadElf::Get() {
+-    return (LoadElf*)0x80003100;
++    return (LoadElf*)pcRestartBlock();
+ }
+ 
+-void LoadElf::RunModule(const char* path) {
+-    unsigned int size;
+-    int length;
+-    ElfHeader* header;
+-    ElfProgramHeader* segment;
+-    void (*entry)();
+-    void* addr;
+-    s32 entrynum;
+-    int count;
+-    int errors;
+-    BOOL opened;
+-    int i;
+-    DVDFileInfo file;
+-    header = (ElfHeader*)(((unsigned int)theCodePointer + 31) & ~31);
+-    errors = 0;
+-    do {
+-        HadError = 0;
+-        printf("LOADER: Now parsing and loading %s\n", path);
+-        HadError += CheckDVDError();
+-        errors += HadError;
+-        do {
+-            entrynum = DVDConvertPathToEntrynum(path);
+-            HadError += CheckDVDError();
+-        } while (entrynum == -1);
+-        errors += HadError;
+-        if (HadError)
+-            continue;
+-        do {
+-            opened = DVDFastOpen(entrynum, &file);
+-            HadError += CheckDVDError();
+-        } while (!opened);
+-        errors += HadError;
+-        if (HadError)
+-            continue;
+-        int read = ReadWithRetry(&file, header, 0x1000, 0);
+-        errors += HadError;
+-        if (HadError)
+-            continue;
+-        if (read != 0x1000) {
+-            printf("LOADER: DVDRead failed loading ELF header\n");
+-            errors++;
+-            HadError = 1;
+-            continue;
+-        }
+-        if (*(unsigned int*)header->ident != 0x7F454C46) {
+-            printf("LOADER: Fatal Error: ELF Magic number not present in header\n");
+-            errors++;
+-            HadError = 1;
+-            continue;
+-        }
+-        entry = (void (*)())header->entry;
+-        segment = (ElfProgramHeader*)((unsigned char*)header + header->phoff);
+-        count = header->phnum;
+-        for (i = 0; i < count; i++) {
+-            addr = (void*)segment->vaddr;
+-            size = segment->memsz;
+-            length = (segment->filesz + 31) & ~31;
+-            printf("LOADER: Now loading segment %d at %08x, size %08x\n", i, addr, size);
+-            memset(addr, 0, size);
+-            if (length > 0) {
+-                HadError += CheckDVDError();
+-                errors += HadError;
+-                if (HadError)
+-                    continue;
+-                int read = ReadWithRetry(&file, addr, length, segment->offset);
+-                if (read != length) {
+-                    printf("LOADER: DVDRead failed loading segment %d\n", i);
+-                    HadError = 1;
+-                    break;
+-                }
+-            }
+-            printf("LOADER: Clearing I and D cache\n");
+-            ICInvalidateRange(addr, length);
+-            DCFlushRange(addr, length);
+-            segment++;
+-        }
+-        DVDClose(&file);
+-        if (HadError) {
+-            printf("LOADER: Had DVD error processing ELF, reloading...\n");
+-            errors = 1;
+-        }
+-    } while (HadError);
+-    if (errors) {
+-        printf("LOADER: Calling AppCLeanup due to DVD error\n");
+-        if (gGxIsInit) {
+-            GXDrawDone();
+-            VISetBlack(TRUE);
+-            VIFlush();
+-            VIWaitForRetrace();
+-        }
+-    }
+-    PPCSync();
+-    printf("LOADER: Calling entry point at %08x\n", entry);
+-    OSResetSystem(OS_RESET_SHUTDOWN, OSGetResetCode(), FALSE);
+-    entry();
++void LoadElf::RunModule(const char*) {
++    pcRestartGame();
+ }

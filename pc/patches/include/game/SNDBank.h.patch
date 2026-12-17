@@ -1,0 +1,57 @@
+--- a/include/game/SNDBank.h
++++ b/include/game/SNDBank.h
+@@ -2,7 +2,7 @@
+ // chunks by the asynchronous loader, sbasync.c): the bank header as the files read it, and the
+ // run-time bank slot that holds a loaded bank (research/notes/disc-formats.md).
+ //
+-// Byte order: big-endian on the disc; nothing swaps it.
++// Byte order: big-endian on the disc; nothing swaps it. PC: the file's fields are pc::BE, which convert on use.
+ //
+ // Stored offsets: the patch table holds self-relative offsets (patch = &patches[i] + patches[i]),
+ // added on use and never stored back, so no field is a pointer in the file. The sample data
+@@ -18,12 +18,12 @@
+ /* a bank file's header (version 5) */
+ struct BANKVER5 {
+     unsigned char unknown00[6];
+-    unsigned short patchcount;
+-    int headersize;          /* the header's size, which is also where the sample data starts
++    pc::BE<unsigned short> patchcount;
++    pc::BE<int> headersize;  /* the header's size, which is also where the sample data starts
+                                 (SNDbankheadersize returns it; the loaders copy this much) */
+-    int samplesize;          /* the sample data's size (0: no samples to download) */
++    pc::BE<int> samplesize;  /* the sample data's size (0: no samples to download) */
+     unsigned char unknown10[4];
+-    unsigned int patches[1]; /* patchcount self-relative offsets (0: no patch) */
++    pc::BE<unsigned int> patches[1]; /* patchcount self-relative offsets (0: no patch) */
+ };
+ 
+ /* inferred: a bank slot (sndgs's slot table, bank count at +0x28 and table at +0x1d8; allocated by
+@@ -72,7 +72,7 @@
+     unsigned char unknown1f;        /* tag 37 */
+     signed char* volumeCurve;       /* tag 18 (data + value), as the three pointers below */
+     signed char* wheelCurve;        /* tag 23 */
+-    int* envelope;                  /* tag 25 (data + value; default snddefaultenvelope) */
++    pc::BE<int>* envelope;          /* tag 25 (data + value; default snddefaultenvelope) */
+     signed char* volLfo;            /* tag 29 */
+     signed char* pitchLfo;          /* tag 32 */
+     unsigned char* userdata[4];     /* tag 20: data and length, up to four (sbadd's callback) */
+@@ -82,16 +82,16 @@
+     unsigned int length;            /* tag 133 */
+     unsigned int loopStart;         /* tag 134 */
+     int loopEnd;                    /* tag 135 */
+-    GAME_PTR32(unsigned char)* data; /* tag 138's data: the patch's 32-bit sample address slot, which
++    pc::BE<unsigned int>* data;     /* PC: an ARAM address, not a pointer. tag 138's data: the patch's 32-bit sample address slot, which
+                                        SNDPLATFORM_asyncresolvetimbre sets once the samples are in
+                                        sound memory */
+     int offsets[4];                 /* tags 136, 137, 148, 149: each channel's sample offset */
+     int loopDataOffset;             /* tag 26: inferred, not read here. In Rising Sun a looping codec restarts from the data there */
+-    int stretch[4];                 /* tags 152..155 data: each channel's time-stretch data (stretch.c) */
++    unsigned char* stretch[4];      /* tags 152..155 data: each channel's time-stretch data (stretch.c) */
+     short stretchSize[4];           /* tags 152..155 length */
+     unsigned short azimuths[4];     /* each channel's azimuth */
+     unsigned char* coefs[4];        /* tags 143, 144, 145 data: each channel's ADPCM coefficients */
+-    unsigned short* loopContext[4]; /* tags 141, 142, 139 data: each channel's loop context */
++    pc::BE<unsigned short>* loopContext[4]; /* tags 141, 142, 139 data: each channel's loop context */
+     unsigned char* start;           /* the timbre's first tag */
+ };
+ 

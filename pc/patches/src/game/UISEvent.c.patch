@@ -1,0 +1,11 @@
+--- a/src/game/UISEvent.c
++++ b/src/game/UISEvent.c
+@@ -10,7 +10,7 @@
+ 
+ #include "game/UIStudio.h"
+ 
+-float* UISGetActionPtrValue(unsigned int, UISControlInfo_t*);
++pc::BE<float>* UISGetActionPtrValue(unsigned int, UISControlInfo_t*);
+ 
+ unsigned int UISFindRateFnc(UISInfo_t* info, UISControlInfo_t* control, unsigned int id) {
+     unsigned int i;

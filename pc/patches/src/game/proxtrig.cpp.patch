@@ -1,0 +1,52 @@
+--- a/src/game/proxtrig.cpp
++++ b/src/game/proxtrig.cpp
+@@ -53,6 +53,7 @@
+ #include "game/CPlayerObject.h"
+ #include "game/CWorldObject.h"
+ #include "game/CScene.h"
++#include "game/CHierObject.h"
+ 
+ extern CScene g_scene;
+ extern BPDLightVolume* g_pLightVolumes;
+@@ -417,23 +418,6 @@
+     TriggerEnterAndLeaveMessages(object, true);
+ }
+ 
+-struct CTriggerUser {
+-    unsigned char unknown000[0x1e0];
+-    unsigned char bit7 : 1;
+-    unsigned char bit6 : 1;
+-    unsigned char bit5 : 1;
+-    unsigned char bit4 : 1;
+-    unsigned char bit3 : 1;
+-    unsigned char bit2 : 1;
+-};
+-
+-inline bool UsesTriggers(const CTriggerUser* user) {
+-    bool result = false;
+-    if (user->bit6 || user->bit5 || user->bit2)
+-        result = true;
+-    return result;
+-}
+-
+ inline void UpdateStatus(BSGO_Basic* object, bool a, bool b) {
+     _ProximityData* data = object->GetProximityData();
+     if (!data)
+@@ -519,13 +503,13 @@
+     for (user = g_pGermanList; user; user = user->m_next)
+         UpdateStatus(user, true, false);
+     for (user = g_pBoxList; user; user = user->m_next) {
+-        CTriggerUser* t = (CTriggerUser*)user->GetSceneNode()->AsStaticObject();
+-        if (t && UsesTriggers(t))
++        CStaticObject* t = user->GetSceneNode()->AsStaticObject();
++        if (t && t->IsMoving())
+             UpdateStatus(user, true, false);
+     }
+     for (user = g_pTankList; user; user = user->m_next) {
+-        CTriggerUser* t = (CTriggerUser*)user->GetSceneNode()->AsHierObject();
+-        if (t && UsesTriggers(t))
++        CHierObject* t = user->GetSceneNode()->AsHierObject();
++        if (t && t->IsMoving())
+             UpdateStatus(user, true, false);
+     }
+ }

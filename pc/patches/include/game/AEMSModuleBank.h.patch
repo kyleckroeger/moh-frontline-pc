@@ -1,0 +1,132 @@
+--- a/include/game/AEMSModuleBank.h
++++ b/include/game/AEMSModuleBank.h
+@@ -3,7 +3,7 @@
+ // the bank header, the records it points at, the modules and their components, as the files read them
+ // (research/notes/disc-formats.md).
+ //
+-// Byte order: big-endian on the disc; nothing swaps it.
++// Byte order: big-endian on the disc; nothing swaps it. PC: the file's fields are pc::BE / pc::BEPtr32, which convert on use.
+ //
+ // Stored offsets: `modules` and `globalLinks` are file offsets made pointers by the resolver;
+ // `info` is allocated at load (SNDMEMI_allocz) and its address stored in the file's 32-bit slot;
+@@ -30,66 +30,68 @@
+ /* inferred: a stream definition in a module bank (id, priority, flags, start and loop offsets in
+    the stream file, from the info record's `user`) */
+ struct AEMSSTREAMDEFVIEW {
+-    unsigned short id;
++    pc::BE<unsigned short> id;
+     unsigned char priority;
+     unsigned char flags;
+-    int start;
+-    int loop;
++    pc::BE<int> start;
++    pc::BE<int> loop;
+ };
+ 
+ /* inferred: a global link (cleared, then an offset made a pointer) */
+ struct AEMSGLOBALLINKVIEW {
+-    int value;
++    pc::BE<int> value;
+     unsigned char unknown04[4];
+-    int target;
++    pc::BE<int> target;
+ };
+ 
+ struct MODULEBANK {
+     unsigned char unknown00[2];
+     unsigned char version;                     // +0x02
+     unsigned char unknown03;
+-    int size;                                  // +0x04 (saemsamb, saemsmbf)
++    pc::BE<int> size;                          // +0x04 (saemsamb, saemsmbf)
+     unsigned char unknown08[4];
+-    int moduleCount;                           // +0x0c
+-    GAME_PTR32(char) modules;                  // +0x10
+-    unsigned short id;                         // +0x14
++    pc::BE<int> moduleCount;                   // +0x0c
++    pc::BEPtr32<char> modules;                 // +0x10
++    pc::BE<unsigned short> id;                 // +0x14
+     unsigned char unknown16[2];
+-    short globalLinkCount;                     // +0x18
++    pc::BE<short> globalLinkCount;             // +0x18
+     unsigned char unknown1a[2];
+-    unsigned int patchOffset;                  // +0x1c the patch sound bank, from the bank's start
+-    int moduleSize;
+-    unsigned int midiOffset;                   // +0x24 the MIDI sound bank
+-    int soundBankSize;
+-    GAME_PTR32(AEMSGLOBALLINKVIEW) globalLinks; // +0x2c
+-    GAME_PTR32(AEMSBANKINFOVIEW) info;         // +0x30
+-    GAME_PTR32(AEMSSTREAMDEFVIEW) streams;     // +0x34 version 5+ (saemsstr is the only reader)
++    pc::BE<unsigned int> patchOffset;          // +0x1c the patch sound bank, from the bank's start
++    pc::BE<int> moduleSize;
++    pc::BE<unsigned int> midiOffset;           // +0x24 the MIDI sound bank
++    pc::BE<int> soundBankSize;
++    pc::BEPtr32<AEMSGLOBALLINKVIEW> globalLinks; // +0x2c
++    pc::BEPtr32<AEMSBANKINFOVIEW> info;        // +0x30
++    pc::BEPtr32<AEMSSTREAMDEFVIEW> streams;    // +0x34 version 5+ (saemsstr is the only reader)
+ };
+ 
++static_assert(sizeof(MODULEBANK) == 56, "a module bank's header, as in the file");
++
+ /* inferred: where one output of a component goes: pairs of a component's index and its input's */
+ struct AEMSLINKDEFVIEW {
+-    GAME_PTR32(unsigned short) targets;
+-    short count;
++    pc::BEPtr32<pc::BE<unsigned short>> targets;
++    pc::BE<short> count;
+ };
+ 
+ /* inferred: the start of every component definition */
+ struct AEMSDEFVIEW {
+-    unsigned int id;
++    pc::BE<unsigned int> id;
+     unsigned char kind;                        // an index into aemscompinfo (saems.c)
+     unsigned char inputs;
+     unsigned char outputs;
+     unsigned char unknown07;
+-    GAME_PTR32(AEMSLINKDEFVIEW) links;         // one for each output
++    pc::BEPtr32<AEMSLINKDEFVIEW> links;        // one for each output
+ };
+ 
+ /* inferred: a player definition (component kind 4) */
+ struct AEMSPLAYERTABLEVIEW {
+-    GAME_PTR32(int) sounds;
+-    short count;
++    pc::BEPtr32<pc::BE<int>> sounds;
++    pc::BE<short> count;
+ };
+ 
+ struct AEMSPLAYERDEFVIEW : AEMSDEFVIEW {
+-    GAME_PTR32(AEMSPLAYERTABLEVIEW) table;
+-    GAME_PTR32(MODULEBANK) bank;
++    pc::BEPtr32<AEMSPLAYERTABLEVIEW> table;
++    pc::BEPtr32<MODULEBANK> bank;
+ };
+ 
+ /* inferred: a module's run-time lists */
+@@ -101,15 +103,17 @@
+ 
+ /* a module, in the bank file (28 bytes from version 8, 20 before); named by the symbols, the members inferred */
+ struct MODULE {
+-    unsigned short id;
+-    short slots;                               // how many instances can live
+-    short components;
+-    short onEvent;                             // 1: updated after each event, 0: at 100 Hz
+-    int trigger;                               // the event that starts an instance
+-    GAME_PTR32(char) definitions;              // the components', packed
+-    GAME_PTR32(MODULEINSTANCELISTVIEW) list;   // allocated at load
+-    int linkTotal;                             // version 8+
+-    int orderCount;                            // version 8+: how many components are updated
++    pc::BE<unsigned short> id;
++    pc::BE<short> slots;                       // how many instances can live
++    pc::BE<short> components;
++    pc::BE<short> onEvent;                     // 1: updated after each event, 0: at 100 Hz
++    pc::BE<int> trigger;                       // the event that starts an instance
++    pc::BEPtr32<char> definitions;             // the components', packed
++    pc::BEPtr32<MODULEINSTANCELISTVIEW> list;  // allocated at load
++    pc::BE<int> linkTotal;                     // version 8+
++    pc::BE<int> orderCount;                    // version 8+: how many components are updated
+ };
+ 
++static_assert(sizeof(MODULE) == 28, "a module, as in the file");
++
+ #endif

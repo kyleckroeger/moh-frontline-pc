@@ -1,0 +1,22 @@
+--- a/src/game/dmrender.cpp
++++ b/src/game/dmrender.cpp
+@@ -5,7 +5,8 @@
+ // state changes. DMRenderObject_T and the referenced types are named by the
+ // mangled symbols; the record's members are inferred from offsets and are not
+ // original.
+-extern "C" void* memset(void*, int, unsigned int);
++#include <stddef.h>
++#include <string.h>
+ 
+ #include "game/CVector3.h"
+ 
+@@ -105,7 +106,8 @@
+ }
+ 
+ void DMRenderResetState(DMRenderObject_T* object) {
+-    memset(&object->viewProj, 0, 272);
++    // PC: 272 bytes in the original: up to the part list
++    memset((void*)&object->viewProj, 0, offsetof(DMRenderObject_T, partCount) - offsetof(DMRenderObject_T, viewProj));
+     object->scale[0] = 1.0f;
+     object->scale[1] = 1.0f;
+     object->scale[2] = 1.0f;

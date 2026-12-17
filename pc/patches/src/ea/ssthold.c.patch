@@ -1,0 +1,22 @@
+--- a/src/ea/ssthold.c
++++ b/src/ea/ssthold.c
+@@ -4,16 +4,16 @@
+ void SNDSYS_entercritical(void);
+ void SNDSYS_leavecritical(void);
+ }
+-char* SNDSTRMI_getrequestptr(int);
++#include "game/SNDStream.h"
+ 
+ extern "C" int SNDSTRM_modifyhold(int request, short hold) {
+     int result = -8;
+-    char* entry;
++    SNDSTREAMREQUEST* entry;
+ 
+     SNDSYS_entercritical();
+     entry = SNDSTRMI_getrequestptr(request);
+     if (entry) {
+-        *(int*)(entry + 32) = hold;
++        entry->hold = hold;
+         result = 0;
+     }
+     SNDSYS_leavecritical();

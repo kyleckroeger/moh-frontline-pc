@@ -1,0 +1,11 @@
+--- a/src/game/bigswizzler.cpp
++++ b/src/game/bigswizzler.cpp
+@@ -98,6 +98,8 @@
+ }
+ 
+ void DELETE_tBigSwizzler(tBigSwizzler* swizzler) {
++    GXDestroyTexObj(&swizzler->tileTexture);
++    GXDestroyTexObj(&swizzler->pixTexture);
+     MEM_free(swizzler->tileMap);
+     MEM_free(swizzler->pixMap);
+     MEM_free(swizzler);

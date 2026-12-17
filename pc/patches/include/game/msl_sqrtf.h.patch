@@ -1,0 +1,11 @@
+--- a/include/game/msl_sqrtf.h
++++ b/include/game/msl_sqrtf.h
+@@ -3,7 +3,7 @@
+ #ifndef GAME_MSL_SQRTF_H
+ #define GAME_MSL_SQRTF_H
+ 
+-#ifndef _MATH_H_ // the SDK's math.h (include/dolphin-sdk/libc) has the same definition
++#if !defined(_MATH_H_) && !defined(TARGET_PC) // the PC's is in pc/game_prelude.h; the SDK's math.h (include/dolphin-sdk/libc) has the same definition
+ 
+ extern inline float sqrtf(float x) {
+     const double _half = .5;

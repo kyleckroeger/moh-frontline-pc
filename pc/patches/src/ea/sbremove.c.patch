@@ -1,0 +1,19 @@
+--- a/src/ea/sbremove.c
++++ b/src/ea/sbremove.c
+@@ -1,6 +1,7 @@
+ // SNDbankremove: unload a bank (or every bank for -1): stop its voices, run the user-data callbacks
+ // for each timbre of each patch, and free its sample memory. The struct names come from the mangled
+ // symbols.
++#include "game/GameAddr.h"
+ #include "game/SNDBank.h"
+ #include "game/SNDSystem.h"
+ 
+@@ -49,7 +50,7 @@
+         }
+     }
+     if (sndgs.banks[bank].samples)
+-        SNDPLATFORM_memfree(8, (unsigned int)sndgs.banks[bank].samples);
++        SNDPLATFORM_memfree(8, (unsigned int)(GameAddr)sndgs.banks[bank].samples);
+     sndgs.banks[bank].header = 0;
+     sndgs.banks[bank].loading = 0;
+     SNDSYS_leavecritical();

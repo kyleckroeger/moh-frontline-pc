@@ -1,0 +1,45 @@
+--- a/include/game/UIStudio.h
++++ b/include/game/UIStudio.h
+@@ -20,22 +20,22 @@
+ 
+ // Position, pivot, rotation in degrees, scale (iSirenTransformfnc).
+ struct UISTransform_t {
+-    float position[3];
+-    float pivot[3];
+-    float rotation[3];
+-    float scale[3];
++    pc::BE<float> position[3];
++    pc::BE<float> pivot[3];
++    pc::BE<float> rotation[3];
++    pc::BE<float> scale[3];
+ };
+ 
+ // A control's state (UISControl_t::control).
+ struct UISControlInfo_t {
+-    unsigned int active;
+-    unsigned int enable;
++    pc::BE<unsigned int> active;
++    pc::BE<unsigned int> enable;
+     UISTransform_t transform;           // +0x08
+     unsigned char unknown38[4];
+-    float multiply[4];                  // +0x3c: the colour's factors
+-    float add[4];                       // +0x4c: and offsets
++    pc::BE<float> multiply[4];          // +0x3c: the colour's factors
++    pc::BE<float> add[4];               // +0x4c: and offsets
+     unsigned char unknown5c[4];
+-    unsigned int eventsEnabled;        // while this or enable is 0, only a few of the studio's own events run (_ParseMaps)
++    pc::BE<unsigned int> eventsEnabled; // while this or enable is 0, only a few of the studio's own events run (_ParseMaps)
+ };
+ 
+ // A loaded screen (12 bytes): its group and id, those of the screen it was opened from, and its data.
+@@ -103,8 +103,8 @@
+     struct {                            // activate a control (the screen's ids are the other view's last two)
+         short index;
+         short done;
+-        int list;                      // the screen's UISControlList_t; event 7's event number
+-        int control;                   // the UISControlInfo_t
++        int list;                      // the screen's UISControlList_t (a script slot); event 7's event number
++        int control;                   // the UISControlInfo_t (a script slot)
+         int steps;                     // action 8: how far to move the screen
+     } control;
+ };

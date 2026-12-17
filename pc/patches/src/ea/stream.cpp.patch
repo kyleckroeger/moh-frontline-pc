@@ -1,0 +1,149 @@
+--- a/src/ea/stream.cpp
++++ b/src/ea/stream.cpp
+@@ -27,6 +27,10 @@
+ // STREAMHEADERtag, REQUESTSTRUCTtag, requestidcounter and the functions are named by the symbols; the members,
+ // the other views and the inline helpers are inferred.
+ /* a stream request */
++#include "game/GameAddr.h"
++#include "game/GamePtr32.h"
++#include "game/REALThread.h"
++
+ struct REQUESTSTRUCTtag {
+     int index;
+     int state;
+@@ -47,6 +51,7 @@
+     int mask;
+     int value;
+     int type;
++    int pad0c;  /* PC: keeps the taps that follow the table 8-byte aligned */
+ };
+ 
+ /* inferred: the chunks buffered for one type */
+@@ -59,7 +64,7 @@
+ 
+ struct STREAMHEADERtag {
+     int magic;
+-    unsigned char mutex[28];
++    MUTEX mutex[1];
+     REQUESTSTRUCTtag* requests;
+     int requestCount;
+     CHUNKTYPEVIEW* types;
+@@ -104,7 +109,7 @@
+ void MEM_clear(void*, int);
+ void MUTEX_create(void*);
+ void MUTEX_destroy(void*);
+-bool THREAD_iscurrent(int);
++bool THREAD_iscurrent(void*);
+ void SYNCTASK_run(int);
+ void THREAD_yield(int);
+ bool FILESYS_closesync(int, int);
+@@ -121,7 +126,7 @@
+ static void restartstream(STREAMHEADERtag*, int);
+ static void startnextrequest(STREAMHEADERtag*, int);
+ 
+-#define STREAM_GET32(p) (((p)[3] << 24) | ((p)[2] << 16) | ((p)[1] << 8) | (p)[0])
++#define STREAM_GET32(p) (int)(((unsigned int)(p)[3] << 24) | ((p)[2] << 16) | ((p)[1] << 8) | (p)[0])
+ 
+ /* inferred: stores a little-endian word */
+ static inline void put32(unsigned char* p, unsigned int value) {
+@@ -184,7 +189,7 @@
+         if (header->requestStart + size > header->write)
+             break;
+         if (request->id == STREAM_GET32(chunk)) {
+-            int rest = (unsigned int)header->requestStart & 31;
++            int rest = (int)(GameAddr)header->requestStart & 31;
+ 
+             size = ((size + rest + 31) & ~31) - rest;
+         }
+@@ -227,7 +232,7 @@
+         }
+         if (done) {
+             if (request->id != STREAM_GET32(chunk)) {
+-                int rest = (unsigned int)header->requestStart & 31;
++                int rest = (int)(GameAddr)header->requestStart & 31;
+ 
+                 size = ((size + rest + 31) & ~31) - rest;
+                 put32(chunk + 4, size | (type << 24));
+@@ -469,7 +474,7 @@
+     header->typeCount = types;
+     header->lists = (CHUNKLISTVIEW*)(header->types + types);
+     header->listCount = taps;
+-    header->bufferStart = (unsigned char*)(((unsigned int)(header->lists + taps) & ~31) + 32);
++    header->bufferStart = (unsigned char*)(((GameAddr)(header->lists + taps) & ~(GameAddr)31) + 32);
+     header->chunkStart = header->bufferStart;
+     header->bufferEnd = (unsigned char*)memory + size;
+     header->state = 0;
+@@ -520,7 +525,7 @@
+         tap->number = i + 1;
+         tap->size = 0;
+     }
+-    return (int)header->lists;
++    return GAME_ADDR32(header->lists);
+ }
+ 
+ /* inferred: a valid handle is a non-null tap whose header carries the
+@@ -529,11 +534,11 @@
+     int error;
+     if (handle == 0) {
+         error = 1;
+-    } else if (((CHUNKLISTVIEW*)handle)->header->magic != 0x4D525453) {
++    } else if (GAME_FROM_ADDR32(CHUNKLISTVIEW, handle)->header->magic != 0x4D525453) {
+         error = 1;
+     } else {
+-        *out = (CHUNKLISTVIEW*)handle;
+-        *header = ((CHUNKLISTVIEW*)handle)->header;
++        *out = GAME_FROM_ADDR32(CHUNKLISTVIEW, handle);
++        *header = GAME_FROM_ADDR32(CHUNKLISTVIEW, handle)->header;
+         error = 0;
+     }
+     return error;
+@@ -612,14 +617,14 @@
+     }
+ }
+ 
+-extern "C" void* STREAM_taphandle(int handle, int tap) {
++extern "C" int STREAM_taphandle(int handle, int tap) {
+     CHUNKLISTVIEW* stream;
+     STREAMHEADERtag* header;
+     if (validhandle(handle, &stream, &header) != 0)
+         return 0;
+     if (tap < 1 || tap > header->listCount)
+         return 0;
+-    return &header->lists[tap - 1];
++    return GAME_ADDR32(&header->lists[tap - 1]);
+ }
+ 
+ /* inferred: takes a request from the free list and gives it a new id in the
+@@ -835,7 +840,7 @@
+             }
+         } else if (inrange(tap->first, start, end)) {
+             do {
+-                STREAM_release((int)tap, STREAM_get((int)tap));
++                STREAM_release(GAME_ADDR32(tap), STREAM_get(GAME_ADDR32(tap)));
+             } while (tap->size > 0 && inrange(tap->first, start, end));
+         }
+     }
+@@ -884,7 +889,7 @@
+         if (chunk == header->chunkStart) {
+             header->chunkStart = header->requestStart = header->bufferStart;
+         } else {
+-            int pad = 32 - ((unsigned int)header->requestStart & 31);
++            int pad = 32 - ((int)(GameAddr)header->requestStart & 31);
+ 
+             if (pad == 32)
+                 pad = 0;
+@@ -975,12 +980,12 @@
+     }
+ }
+ 
+-extern "C" void* STREAM_gettable(int handle) {
++extern "C" int STREAM_gettable(int handle) {
+     CHUNKLISTVIEW* stream;
+     STREAMHEADERtag* header;
+     if (validhandle(handle, &stream, &header) != 0)
+         return 0;
+-    return (void*)stream->size;
++    return stream->size;
+ }
+ 
+ extern "C" int STREAM_state(int handle) {

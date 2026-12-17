@@ -1,0 +1,20 @@
+--- a/src/game/buddy.cpp
++++ b/src/game/buddy.cpp
+@@ -257,7 +257,7 @@
+     float y;
+     float x;
+     short first = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObject* object = (BSObject*)*(*stack - (first - 1));
++    BSObject* object = pc::scriptPointer<BSObject>(*(*stack - (first - 1)));
+     int checkpoint = *(*stack - (first - 2));
+     CSoldierObject* soldier = object->basic->GetSceneNode()->AsSoldierObject();
+     bool found = false;
+@@ -324,7 +324,7 @@
+ }
+ 
+ void BIFunc_BuddyDied(int** stack, void*) {
+-    BSObject* object = (BSObject*)*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    BSObject* object = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     CSoldierObject* soldier = object->basic->GetSceneNode()->AsSoldierObject();
+     if (soldier) {
+         bool found = false;

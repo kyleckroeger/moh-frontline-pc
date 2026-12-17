@@ -1,0 +1,74 @@
+--- a/src/game/UserInterface.cpp
++++ b/src/game/UserInterface.cpp
+@@ -39,32 +39,17 @@
+ void SoundGetVolumes(float&, float&);
+ const char* TLT_LoadFileFromLevelBigFile(const char*, int*);
+ 
+-/* inferred: the player's script object, whose item's first word is the health */
+-class CInventoryItem {
+-public:
+-    unsigned char unknown00[12];
+-    virtual void vf08();
+-    virtual int* GetId();
+-};
+-
+-class CInventory {
+-public:
+-    unsigned char unknown00[12];
+-    CInventoryItem* m_item;
+-};
+-
+-/* inferred: the handler of a viewport's pop-up messages, whose font the weapon name shares */
+-struct PopUpMessageHandlerView {
+-    unsigned char unknown000[1528];
+-    CFont* font;
+-};
++// PC: the classes behind the original's offset views: the player's script object (+0xc: its game-side object, whose script
++// data's first word is the health) and the viewport's pop-up handler (+0x5f8: the subtitle font).
++#include "game/BSObject.h"
++#include "game/BSGO_Basic.h"
++#include "game/PopUpMessageHandler.h"
+ 
+ extern bool g_bInMultiplayerMode;
+ extern int g_bMPEndLevel;
+ extern int g_NumPlayers;
+ extern int g_PauseScreenLockedController;
+ extern CInputManager g_inputMgr;
+-extern PopUpMessageHandlerView* g_pPopUpMessageHandler[];
+ extern CScene g_scene;
+ extern CScreenFieldMode g_screen;
+ extern CViewport g_viewport;
+@@ -622,7 +607,7 @@
+ void UserInterface::DrawWeaponName(const char* name) {
+     if (*name) {
+         CPlayerObject* player = g_scene.GetPlayer(m_player);
+-        CFont* font = g_pPopUpMessageHandler[player->m_viewport]->font;
++        CFont* font = g_pPopUpMessageHandler[player->m_viewport]->m_subtitleFont;
+         CColor saved;
+         saved = font->GetColor();
+         unsigned char alpha = 96.0f * m_nameFade * m_alpha;
+@@ -836,9 +821,9 @@
+         circleSprite->DrawPoly(TempVerts, 24, (CSprite::EPolyPrimType)3);
+     }
+     unsigned int health = 0;
+-    CInventory* inventory = (CInventory*)(player->GetScriptObject());
++    BSObject* inventory = player->GetScriptObject();
+     if (inventory) {
+-        int* item = inventory->m_item->GetId();
++        int* item = (int*)inventory->basic->GetScriptData();
+         if (item)
+             health = *item;
+         if (m_health != health) {
+@@ -987,10 +972,10 @@
+         m_healthTime = 1.0f;
+         m_ammoTime = 1.0f;
+     }
+-    CInventory* inventory = (CInventory*)(player->GetScriptObject());
++    BSObject* inventory = player->GetScriptObject();
+     int* item = 0;
+     if (inventory)
+-        item = inventory->m_item->GetId();
++        item = (int*)inventory->basic->GetScriptData();
+     int itemId;
+     if (item)
+         itemId = *item;

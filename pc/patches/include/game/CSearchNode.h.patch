@@ -1,0 +1,11 @@
+--- a/include/game/CSearchNode.h
++++ b/include/game/CSearchNode.h
+@@ -16,7 +16,7 @@
+     CSearchNode();
+     ~CSearchNode();
+     static void Reset();
+-    static void operator delete(void*, unsigned int);
++    static void operator delete(void*, __SIZE_TYPE__);
+     static void* operator new(__SIZE_TYPE__);
+     float GetCostValue(const CSearchNode*);
+     CSearchNode* Setup(CSearchNode*, CPathNode*, const CPathNode*);

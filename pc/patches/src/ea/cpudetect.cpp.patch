@@ -1,0 +1,13 @@
+--- a/src/ea/cpudetect.cpp
++++ b/src/ea/cpudetect.cpp
+@@ -10,8 +10,8 @@
+ static CPUINFO cpuinfo;
+ 
+ extern "C" unsigned int CPU_detect() {
+-    cpuinfo.clock = *reinterpret_cast<unsigned int*>(0x800000FC);
++    cpuinfo.clock = pcCoreClock();
+     cpuinfo.field00 = 0;
+     strcpy(cpuinfo.name, "Gekko PowerPC");
+-    return *reinterpret_cast<unsigned int*>(0x800000FC);
++    return pcCoreClock();
+ }

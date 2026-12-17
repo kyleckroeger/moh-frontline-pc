@@ -1,0 +1,20 @@
+--- a/include/game/SNDTypes.h
++++ b/include/game/SNDTypes.h
+@@ -4,6 +4,8 @@
+ /* The sound library's small records that its files hand to each other. The type names come from the mangled symbols; the members are
+    named by their uses (docs: research/notes/shared-headers.md, "SNDTypes.h"). */
+ 
++#include "game/GameAddr.h"
++
+ struct TAGGEDPATCH;
+ 
+ /* How to play a sound. The comments give SNDplaysetdef's defaults. Multipliers are 4.12 fixed point. */
+@@ -53,7 +55,7 @@
+ /* where a sample's data is */
+ struct SNDSAMPLEDESC {
+     unsigned int frames;
+-    int address[4];
++    GameAddr address[4];             /* in memory (the bank's start added), or in ARAM */
+ };
+ 
+ /* what a user-data client is called with */

@@ -1,0 +1,63 @@
+--- a/include/game/CShellMenu.h
++++ b/include/game/CShellMenu.h
+@@ -234,41 +234,41 @@
+     void PassMP_PrefHitLocationToIStudio(int, char*);
+     int PassMP_PrefTargetToIStudio(int, char*);
+     void PassMP_PrefWeaponNameToIStudio(int, char*);
+-    void PassMP_StatsToIStudio(int, int*);
++    void PassMP_StatsToIStudio(int, pc::BE<int>*);
+     int Get_NumPlayers();
+-    void Pass_ActiveWindowsToIStudio(int*);
+-    void Save_ActiveWindowsFromIStudio(int*);
+-    void SetActivePlayers(int*);
+-    void PassMultiPlayerLevelSettingsToIStudio(int*);
+-    void SetupMultiPlayerLevelSettings(int*);
++    void Pass_ActiveWindowsToIStudio(pc::BE<int>*);
++    void Save_ActiveWindowsFromIStudio(pc::BE<int>*);
++    void SetActivePlayers(pc::BE<int>*);
++    void PassMultiPlayerLevelSettingsToIStudio(pc::BE<int>*);
++    void SetupMultiPlayerLevelSettings(pc::BE<int>*);
+     int PassPlayersMultiPlayerControllerValue(int);
+     void SetupPlayersMultiPlayerControllerValue(int, int);
+-    int PassPlayersModelAndTeamColorSettingForMultiplayer(int, int*);
+-    void SetupPlayersModelAndTeamColorSettingForMultiplayer(int, int*);
++    int PassPlayersModelAndTeamColorSettingForMultiplayer(int, pc::BE<int>*);
++    void SetupPlayersModelAndTeamColorSettingForMultiplayer(int, pc::BE<int>*);
+     void PassPlayersMultiPlayerName(int, char*);
+     void SetupPlayersMultiPlayerName(int, char*);
+-    int PassPlayersAdvancedMultiPlayerSettingToIStudio(int, int*);
+-    void SetupPlayersAdvancedMultiPlayerSettings(int, int*);
++    int PassPlayersAdvancedMultiPlayerSettingToIStudio(int, pc::BE<int>*);
++    void SetupPlayersAdvancedMultiPlayerSettings(int, pc::BE<int>*);
+     int GetSoundModeValue();
+     void SetGlobalCheatStructure();
+-    unsigned char GetGalleryMoviesUnlocked(int*, int*);     // returns 12 (gallery); GameMessage zero-extends it
++    unsigned char GetGalleryMoviesUnlocked(pc::BE<int>*, pc::BE<int>*); // returns 12 (gallery); GameMessage zero-extends it
+     void PlayShellSound(int);
+     void CompletedAnotherObjective();
+     void ChangeNewGameSignStatus();
+     unsigned char GetCrosshairStatus();
+     void InitControllerFromOptions();
+-    int PassControllerOptionsSettingToIStudio(int*);
+-    void SetupControllerOptionsSettings(int*);
++    int PassControllerOptionsSettingToIStudio(pc::BE<int>*);
++    void SetupControllerOptionsSettings(pc::BE<int>*);
+     void NullOutJournalSpritesFromLibrary();
+-    int PassAudioSettingToIStudio(int*);
++    int PassAudioSettingToIStudio(pc::BE<int>*);
+     void ResetAudio();
+     void SetMusicValue(int);
+     void SetSoundFXValue(int);
+-    void SetupAudioSettings(int*);
+-    int PassSecretsToIStudio(int*);
+-    int PassMedalStatusToIStudio(int*);
+-    int PassLevelsRatingsToIStudio(int*);
+-    int PassLevelsCompletedToIStudio(int*);
++    void SetupAudioSettings(pc::BE<int>*);
++    int PassSecretsToIStudio(pc::BE<int>*);
++    int PassMedalStatusToIStudio(pc::BE<int>*);
++    int PassLevelsRatingsToIStudio(pc::BE<int>*);
++    int PassLevelsCompletedToIStudio(pc::BE<int>*);
+     void ActivateCheatNamed_All();
+     bool CheckIfValidPassword(char*);
+     void PlayBriefingMovie(int);

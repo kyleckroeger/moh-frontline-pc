@@ -1,0 +1,25 @@
+--- a/src/ea/aramalloc.cpp
++++ b/src/ea/aramalloc.cpp
+@@ -124,19 +124,19 @@
+ 
+ extern "C" ARAM_POOL_MANAGER* ARAM_NEW_poolmanager(unsigned int align, unsigned int maxnodes, int unused,
+                                                    const char* name) {
+-    ARAM_POOL_MANAGER* manager = (ARAM_POOL_MANAGER*)MEM_alloc(name, 20, mb_default);
++    ARAM_POOL_MANAGER* manager = (ARAM_POOL_MANAGER*)MEM_alloc(name, sizeof(ARAM_POOL_MANAGER), mb_default);
+ 
+     manager->next = (ARAM_POOL*)manager;
+     manager->prev = (ARAM_POOL*)manager;
+     manager->align = align;
+-    manager->nodes = NEW_BPoolMan(maxnodes, 28);
++    manager->nodes = NEW_BPoolMan(maxnodes, sizeof(ARAM_NODE));
+     manager->field0C = 0;
+     return manager;
+ }
+ 
+ extern "C" ARAM_POOL* ARAM_NEW_pool(ARAM_POOL_MANAGER* manager, unsigned int start, unsigned int size,
+                                     const char* name) {
+-    ARAM_POOL* pool = (ARAM_POOL*)MEM_alloc(name, 28, mb_default);
++    ARAM_POOL* pool = (ARAM_POOL*)MEM_alloc(name, sizeof(ARAM_POOL), mb_default);
+     ARAM_POOL* tail;
+     ARAM_NODE* node;
+ 

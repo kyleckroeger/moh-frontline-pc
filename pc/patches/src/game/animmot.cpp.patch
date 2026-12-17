@@ -1,0 +1,29 @@
+--- a/src/game/animmot.cpp
++++ b/src/game/animmot.cpp
+@@ -64,7 +64,7 @@
+     float total = 0.0f;
+     changed = false;
+     for (i = 0; i < list->m_count; i++) {
+-        frame = (AnimMotWeightFrame_t*)((char*)list + 8 + i * 80);
++        frame = &list->m_frames[i];
+         if (!(frame->m_flags & 16))
+             continue;
+         int index = frame->m_channel;
+@@ -121,7 +121,7 @@
+     float total = 0.0f;
+     changed = false;
+     for (i = 0; i < list->m_count; i++) {
+-        frame = (AnimMotWeightFrame_t*)((char*)list + 8 + i * 80);
++        frame = &list->m_frames[i];
+         if (!(frame->m_flags & 4) && !(frame->m_flags & 8))
+             continue;
+         bool use = force;
+@@ -192,7 +192,7 @@
+     bool changed;
+     changed = false;
+     for (i = 0; i < list->m_count; i++) {
+-        frame = (AnimMotWeightFrame_t*)((char*)list + 8 + i * 80);
++        frame = &list->m_frames[i];
+         if (!(frame->m_flags & 2))
+             continue;
+         int index = frame->m_channel;

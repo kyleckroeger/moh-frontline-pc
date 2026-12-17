@@ -1,0 +1,348 @@
+--- a/src/game/compartment.cpp
++++ b/src/game/compartment.cpp
+@@ -22,7 +22,6 @@
+ #include <math.h>
+ 
+ extern "C" void MEM_free(void*);
+-extern "C" void DCFlushRange(void*, unsigned int);
+ 
+ #include "game/PlacementNew.h"
+ #include "game/GamePtr32.h"
+@@ -55,6 +54,7 @@
+ #include "game/CCollision.h"
+ #include "game/CVolBox.h"
+ #include "game/CCharacterShadow.h"
++#include <pc/gx_data.h>
+ 
+ inline bool CRenderBin::IsUsed() { return m_firstTag != 0; }
+ 
+@@ -64,16 +64,12 @@
+ class CVolSphere;
+ 
+ void* TLT_LoadFileFromLevelBigFile(const char*, int*);
+-// Turns a file offset into a pointer (0 stays 0).
+-template <class T> void offsetPtr(T*& pointer, int base) {
+-    if (pointer)
+-        pointer = GAME_FROM_ADDR32(T, GAME_ADDR32(pointer) + base);
+-}
++// offsetPtr, which turns a file offset into a pointer (0 stays 0), is the port's (pc/game_types.h).
+ 
+-/* Inferred: a queued node and its link at +4. */
++/* Inferred: a queued node (a CPTChunk or a CPTTexSwap) and its link at +4. */
+ struct SPTNode {
+     unsigned char unknown00[4];
+-    SPTNode* m_next;
++    GAME_PTR32(void) m_next;
+ };
+ 
+ class CPTMaterial : public CRenderBin {
+@@ -90,16 +86,17 @@
+     virtual void Link(CDmaTag*, CDmaPacket&);
+     void Load(int base);
+ 
+-    unsigned char unknown20[8];
+-    unsigned char m_texture[0x20]; // +0x28
+-    unsigned char m_tlut[0xc];     // +0x48
++    // PC: the bin is constructed over its record, as CMSHMatBin.
++    pc::GxTexture* m_gx;           // +0x38
++    unsigned char unknown40[20];
+     int m_hasPalette;              // +0x54
+     unsigned char unknown58[8];
+-    ShapeFile* m_shape;            // +0x60
+-    int m_flags;                   // +0x64: 8 wraps the texture, 2 redirects to a global bin
+-    SPTNode* m_nodes;              // +0x68: the queued draw nodes
+-    CCPTMatBin* m_global;          // +0x6c: an index, until it's fixed up
++    pc::BEPtr32<ShapeFile> m_shape; // +0x60
++    pc::BE<int> m_flags;           // +0x64: 8 wraps the texture, 2 redirects to a global bin
++    GAME_PTR32(SPTNode) m_nodes;   // +0x68: the queued draw nodes
++    pc::BEPtr32<CCPTMatBin> m_global; // +0x6c: an index, until it's fixed up
+ };
++static_assert(sizeof(CCPTMatBin) == sizeof(CCPTMatBinRecord), "constructed over its record");
+ 
+ class CCptShadowCleanUpBin : public CRenderBin {
+ public:
+@@ -185,9 +182,8 @@
+ static CCompartment g_GlobalCpt;
+ static CCptSimpleBin g_CptSimpleBin(2);
+ static CCptSimpleBin g_CptSimpleAlphaBin(4);
+-extern CCptShadowCleanUpBin g_CptShadowCleanUpBin;
+-static CCptShadowBin g_CptShadowBin(&g_CptShadowCleanUpBin);
+ static CCptShadowCleanUpBin g_CptShadowCleanUpBin;
++static CCptShadowBin g_CptShadowBin(&g_CptShadowCleanUpBin);
+ static CTextureSwapCache g_TextureSwapCache;
+ static CTextureCache g_TextureCache;
+ static CLightPool g_LightPool;
+@@ -229,56 +225,10 @@
+     return 0;
+ }
+ 
+-// Writes the vertex-array setup at the front of a chunk's display list. Each
+-// command is a 6-byte load (0x08, register, value): array base then stride.
+-static inline void WriteCP(char* p, char reg, unsigned int v) {
+-    p[0] = 8;
+-    p[1] = reg;
+-    *(unsigned int*)(p + 2) = v;
+-}
+-static inline void WriteVCD(CPTDisplayList* list, char* p) {
+-    WriteCP(p + 0, -96, GAME_ADDR32(list->m_positions) & 0x3fffffff);
+-    WriteCP(p + 6, -80, 12);
+-    WriteCP(p + 12, -95, GAME_ADDR32(list->m_normals) & 0x3fffffff);
+-    WriteCP(p + 18, -79, 3);
+-    WriteCP(p + 24, -94, GAME_ADDR32(list->m_colors) & 0x3fffffff);
+-    WriteCP(p + 30, -78, 4);
+-    WriteCP(p + 36, -92, GAME_ADDR32(list->m_uvs) & 0x3fffffff);
+-    WriteCP(p + 42, -76, 8);
+-}
+-static inline void FinishDL(CPTDisplayList* list, char* p, int stride) {
+-    p[48] = 0;
+-    { unsigned short v = list->m_count; p[49] = 0x98; *(unsigned short*)(p + 50) = v; }
+-    int size = list->m_count * stride + 52;
+-    if (size & 0x1f)
+-        size += 32 - (size & 0x1f);
+-    list->m_count = size;
+-}
+-// The texture-swap loop's copy of the writer (the original repeats the block).
+-static inline void WriteSwapVCD(CPTDisplayList* list, char* p) {
+-    WriteCP(p + 0, -96, GAME_ADDR32(list->m_positions) & 0x3fffffff);
+-    WriteCP(p + 6, -80, 12);
+-    {
+-        // Same command as in WriteVCD, but the address is masked in a pointer local.
+-        signed char* normals = list->m_normals;
+-        normals = GAME_FROM_ADDR32(signed char, GAME_ADDR32(normals) & 0x3fffffff);
+-        WriteCP(p + 12, -95, GAME_ADDR32(normals));
+-    }
+-    WriteCP(p + 18, -79, 3);
+-    WriteCP(p + 24, -94, GAME_ADDR32(list->m_colors) & 0x3fffffff);
+-    WriteCP(p + 30, -78, 4);
+-    WriteCP(p + 36, -92, GAME_ADDR32(list->m_uvs) & 0x3fffffff);
+-    WriteCP(p + 42, -76, 8);
+-}
+-static inline void BuildSwapDL(CPTDisplayList* list, int stride) {
+-    char* p = (char*)(unsigned char*)list->m_commands;
+-    WriteSwapVCD(list, p);
+-    FinishDL(list, p, stride);
+-}
+-static inline void BuildDL(CPTDisplayList* list, int stride) {
+-    char* p = (char*)(unsigned char*)list->m_commands;
+-    WriteVCD(list, p);
+-    FinishDL(list, p, stride);
++// PC: the original writes the arrays' addresses and strides as CP commands in front of the list; here they go through
++// GXSetArray when it is drawn (pc/gx_data.h). m_count becomes the list's size, as in the original.
++static inline void BuildDL(CPTDisplayList* list) {
++    list->m_count = pc::gxBuildMeshList((unsigned char*)list->m_commands, 0x98, list->m_count, list->m_flags & 1);
+ }
+ 
+ void CCompartment::Init() {
+@@ -308,7 +258,7 @@
+         bin->m_prev = previous;
+         previous = bin;
+         if (bin->m_flags & 2)
+-            bin->m_global = g_GlobalCpt.m_header->m_simple + (int)bin->m_global;
++            bin->m_global = g_GlobalCpt.m_header->m_simple + (int)bin->m_global.raw();
+     }
+     previous = 0;
+     bin = m_header->m_alpha;
+@@ -319,31 +269,22 @@
+         bin->m_prev = previous;
+         previous = bin;
+         if (bin->m_flags & 2)
+-            bin->m_global = g_GlobalCpt.m_header->m_alpha + (int)bin->m_global;
++            bin->m_global = g_GlobalCpt.m_header->m_alpha + (int)bin->m_global.raw();
+     }
+ 
+     chunk = m_header->m_chunks;
+     for (i = 0; i < m_header->m_numChunks; i++, chunk++) {
+         offsetPtr(chunk->m_node, base);
+         offsetPtr(chunk->m_bin, base);
+-        offsetPtr(*(GAME_PTR32(void)*)&chunk->m_list, base);
++        offsetPtr(chunk->m_list, base);
+         CPTDisplayList* list = chunk->m_list;
+         if (list) {
+             offsetPtr(list->m_positions, base);
+             offsetPtr(list->m_normals, base);
+             offsetPtr(list->m_uvs, base);
+             offsetPtr(list->m_colors, base);
+-            offsetPtr(*(GAME_PTR32(gcVertex)*)&list->m_commands, base);
+-            int stride;
+-            switch (list->m_flags & 1) {
+-            default:
+-                stride = 4;
+-                break;
+-            case 1:
+-                stride = 8;
+-                break;
+-            }
+-            BuildDL(list, stride);
++            offsetPtr(list->m_commands, base);
++            BuildDL(list);
+             DCFlushRange(list->m_commands, 52);
+         }
+         if (chunk->m_bin->m_flags & 2)
+@@ -352,6 +293,7 @@
+ 
+     node = m_header->m_nodes;
+     for (i = 0; i < m_header->m_numNodes; i++, node++) {
++        pc::wordsToHost(&node->right, 16); // PC: the axes (with the extents) and the centre
+         offsetPtr(node->m_children[0], base);
+         offsetPtr(node->m_children[1], base);
+         offsetPtr(node->m_chunks, base);
+@@ -359,7 +301,7 @@
+         swap = node->m_swaps;
+         for (j = 0; j < node->m_numSwaps; j++, swap++) {
+             offsetPtr(swap->m_node, base);
+-            offsetPtr(*(GAME_PTR32(void)*)&swap->m_list, base);
++            offsetPtr(swap->m_list, base);
+             offsetPtr(swap->m_bin, base);
+             CPTDisplayList* list = swap->m_list;
+             if (list) {
+@@ -367,17 +309,8 @@
+                 offsetPtr(list->m_normals, base);
+                 offsetPtr(list->m_uvs, base);
+                 offsetPtr(list->m_colors, base);
+-                offsetPtr(*(GAME_PTR32(gcVertex)*)&list->m_commands, base);
+-                int stride;
+-                switch (list->m_flags & 1) {
+-                default:
+-                    stride = 4;
+-                    break;
+-                case 1:
+-                    stride = 8;
+-                    break;
+-                }
+-                BuildSwapDL(list, stride);
++                offsetPtr(list->m_commands, base);
++                BuildDL(list);
+                 DCFlushRange(list->m_commands, 52);
+             }
+             if (swap->m_bin->m_flags & 2)
+@@ -423,9 +356,10 @@
+     offsetPtr(m_shape, base);
+     if (!m_shape)
+         return;
+-    Shape* header = (Shape*)((char*)m_shape + m_shape->shapeOffset);
+-    if (((int)header & 0x10) != 0x10)
++    Shape* header = (Shape*)((char*)(ShapeFile*)m_shape + m_shape->shapeOffset);
++    if ((GAME_ADDR32(header) & 0x10) != 0x10)
+         return;
++    m_gx = pc::gxNewTexture(this);
+     ShapePalette* palette = GetPalette(header);
+     m_hasPalette = palette != 0;
+     unsigned int type = header->format;
+@@ -433,15 +367,15 @@
+     case 0x18:
+     case 0x19: {
+         GXCITexFmt format = type == 0x18 ? GX_TF_C4 : GX_TF_C8;
+-        GXInitTexObjCI((GXTexObj*)m_texture, header->data, header->width, header->height,
++        GXInitTexObjCI(&m_gx->tex, header->data, header->width, header->height,
+                        format, (m_flags & 8) ? GX_REPEAT : GX_CLAMP, (m_flags & 8) ? GX_REPEAT : GX_CLAMP, 0, 0);
+-        GXInitTlutObj((GXTlutObj*)m_tlut, palette->colors, GX_TL_RGB5A3, palette->count);
++        GXInitTlutObj(&m_gx->tlut, palette->colors, GX_TL_RGB5A3, palette->count);
+         break;
+     }
+     case 0x16:
+     case 0x1e: {
+         GXTexFmt format = type == 0x1e ? GX_TF_CMPR : GX_TF_RGBA8;
+-        GXInitTexObj((GXTexObj*)m_texture, header->data, header->width, header->height,
++        GXInitTexObj(&m_gx->tex, header->data, header->width, header->height,
+                      format, (m_flags & 8) ? GX_REPEAT : GX_CLAMP, (m_flags & 8) ? GX_REPEAT : GX_CLAMP, 0);
+         break;
+     }
+@@ -809,7 +743,7 @@
+         return;
+     dwi::fast_vec<CLight*> lights = 2;
+     if (parentLights.size()) {
+-        CLight** buffer = (CLight**)g_SPRStack.Alloc(parentLights.size() * 4);
++        CLight** buffer = (CLight**)g_SPRStack.Alloc(parentLights.size() * sizeof(CLight*));
+         lights.reserve(buffer, parentLights.size());
+         CLight** it;
+         for (it = parentLights.begin(); it != parentLights.end(); it++) {
+@@ -856,7 +790,7 @@
+         DrawNode(*node.m_children[0], clipped, lights);
+     if (node.m_children[1])
+         DrawNode(*node.m_children[1], clipped, lights);
+-    g_SPRStack.m_top -= parentLights.size() * 4;
++    g_SPRStack.m_top -= parentLights.size() * sizeof(CLight*);
+ }
+ 
+ void CCompartment::DrawShadows(CDrawContext& context) {
+@@ -940,7 +874,7 @@
+     return g_CptShadowBin.IsUsed();
+ }
+ 
+-CCPTMatBin::CCPTMatBin(int base) {
++CCPTMatBin::CCPTMatBin(int base) : m_gx(0) {
+     Load(base);
+ }
+ 
+@@ -952,7 +886,7 @@
+         }
+         packet.Add(m_nodes);
+         SPTNode* node = m_nodes;
+-        m_nodes = node->m_next;
++        m_nodes = (SPTNode*)(void*)node->m_next;
+         node->m_next = 0;
+     }
+     packet.Add(0);
+@@ -960,6 +894,7 @@
+ }
+ 
+ void CCPTMatBin::Link(CDmaTag* tag, CDmaPacket&) {
++    static int prevVertFormat = 0;
+     int index = 0;
+     CDmaTag* t = tag;
+     while (t) {
+@@ -974,6 +909,7 @@
+                 GXSetVtxDesc(GX_VA_NRM, GX_INDEX8);
+                 GXSetVtxDesc(GX_VA_CLR0, GX_INDEX8);
+                 GXSetVtxDesc(GX_VA_TEX0, GX_INDEX8);
++                prevVertFormat = 0; // PC: the original keeps the last list's, though the descriptor is 8-bit again
+                 GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+                 GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_S8, 0);
+                 GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+@@ -1005,7 +941,7 @@
+                 g_CurrMaterial = 0;
+                 next = ((unsigned int*)t->m_data)[index++];
+             }
+-            CPTChunk* node = (CPTChunk*)next;
++            CPTChunk* node = GAME_FROM_ADDR32(CPTChunk, next);
+             int i = 0;
+             int mask = 0;
+             for (CLightPoolEntry* l = ((CPTNode*)node->m_node)->m_lights; l; l = l->m_link) {
+@@ -1042,15 +978,15 @@
+             if (list) {
+                 if (mat != g_CurrMaterial) {
+                     g_CurrMaterial = mat;
+-                    if (mat->m_shape) {
++                    if (mat->m_shape && mat->m_gx) {
+                         GXSetNumTexGens(1);
+                         GXSetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+                         GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+                         GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+                         GXSetCullMode((GXCullMode)((mat->m_flags & 1) ^ 1));
+                         if (mat->m_hasPalette)
+-                            GXLoadTlut((GXTlutObj*)mat->m_tlut, GX_TLUT0);
+-                        GXLoadTexObj((GXTexObj*)mat->m_texture, GX_TEXMAP0);
++                            GXLoadTlut(&mat->m_gx->tlut, GX_TLUT0);
++                        GXLoadTexObj(&mat->m_gx->tex, GX_TEXMAP0);
+                     } else {
+                         GXSetNumTexGens(0);
+                         GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+@@ -1058,7 +994,6 @@
+                         GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_DIVIDE_2, GX_TRUE, GX_TEVPREV);
+                     }
+                 }
+-                static int prevVertFormat = 0;
+                 int format = list->m_flags & 1;
+                 if (format != prevVertFormat) {
+                     if (format != 1) {
+@@ -1074,7 +1009,9 @@
+                     }
+                     prevVertFormat = format;
+                 }
+-                GXCallDisplayList(list->m_commands, list->m_count);
++                pc::GxMeshArrays arrays = {(float*)list->m_positions, (signed char*)list->m_normals,
++                                           (unsigned int*)list->m_colors, (short*)list->m_uvs};
++                pc::gxCallMeshList((unsigned char*)list->m_commands, list->m_count, arrays);
+             }
+             Mtx identity;
+             PSMTXIdentity(identity);

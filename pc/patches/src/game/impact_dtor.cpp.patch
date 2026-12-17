@@ -1,0 +1,11 @@
+--- a/src/game/impact_dtor.cpp
++++ b/src/game/impact_dtor.cpp
+@@ -82,7 +82,7 @@
+ void AEMS_BeginEvent(void*);
+ 
+ struct DamageEventView {
+-    BSObject* source;
++    pc::ScriptPtr<BSObject> source;
+     int damage;
+     int fromBehind;
+     int type;

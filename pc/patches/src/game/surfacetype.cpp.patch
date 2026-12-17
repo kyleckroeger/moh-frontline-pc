@@ -1,0 +1,16 @@
+--- a/src/game/surfacetype.cpp
++++ b/src/game/surfacetype.cpp
+@@ -6,8 +6,13 @@
+ // The CDB's material record (CDBMaterial, named by the offsetPtr instantiation).
+ class CDBMaterial {
+ public:
++#ifdef GAME_LITTLE_ENDIAN  // PC: bit-fields start at the low bit
++    unsigned char shootThru : 1;
++    unsigned char unknownFlags : 7;
++#else
+     unsigned char unknownFlags : 7;
+     unsigned char shootThru : 1;
++#endif
+     unsigned char unknown01;
+     short decalIndex;
+     short soundIndex;

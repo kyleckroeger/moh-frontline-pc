@@ -1,0 +1,237 @@
+--- a/src/game/dmesh.cpp
++++ b/src/game/dmesh.cpp
+@@ -14,6 +14,7 @@
+ #include <string.h>
+ #include <dolphin/gx.h>
+ #include <dolphin/os.h>
++extern "C" void GXClear(GXBool color, GXBool alpha, GXBool depth, GXColor clearColor, u32 clearZ);  // PC: Aurora's
+ #include <dolphin/mtx.h>
+ #include "game/CMatrix.h"
+ #include "game/CharSkel.h"
+@@ -30,6 +31,7 @@
+ #include "game/CDMesh.h"
+ #include "game/DMRender.h"
+ #include "game/PlacementNew.h"
++#include <pc/gx_data.h>
+ 
+ extern "C" void PPCSync(void);
+ extern "C" int stricmp(const char*, const char*);
+@@ -37,20 +39,6 @@
+ void DebugMsg(const char*, ...);
+ extern bool g_bInMultiplayerMode;
+ 
+-/* Inferred: a DMRenderObject_T from viewProj (+0x40) on, as CPartBin::Link reads it through one pointer. */
+-struct DMeshLightingView {
+-    CMatrix m_viewProj;
+-    CMatrix m_localToCamera;
+-    float (*m_matrices)[3][4];
+-    unsigned char unknown84[20];
+-    CVector3 m_lightPos[3];
+-    float m_lightColor[3][4];
+-    float m_ambient[3];
+-    float m_alpha;
+-
+-    const CVector3& GetLightPos(int i) const { return m_lightPos[i]; }
+-};
+-
+ /* Inferred: what CPartBin::Render puts in the packet for each drawn part. */
+ struct DMeshPacketView {
+     DMRenderObject_T object;
+@@ -133,45 +121,37 @@
+     CPartBin* previous = 0;
+     m_flags |= weapon ? 0x10 : 0;
+     if (!(m_flags & 1)) {
+-        if (m_refs)
+-            m_refs = GAME_FROM_ADDR32(unsigned char, GAME_ADDR32(m_refs) + GAME_ADDR32(this));
+-        if (m_parts)
+-            m_parts = GAME_FROM_ADDR32(CPartBin, GAME_ADDR32(m_parts) + GAME_ADDR32(this));
+-        if (m_textureNames)
+-            m_textureNames = GAME_FROM_ADDR32(char, GAME_ADDR32(m_textureNames) + GAME_ADDR32(this));
+-        if (m_nodes)
+-            m_nodes = GAME_FROM_ADDR32(DMNodeView, GAME_ADDR32(m_nodes) + GAME_ADDR32(this));
+-        if (m_variants)
+-            m_variants = GAME_FROM_ADDR32(DMNodeView, GAME_ADDR32(m_variants) + GAME_ADDR32(this));
+-        if (m_partIndices)
+-            m_partIndices = GAME_FROM_ADDR32(unsigned short, GAME_ADDR32(m_partIndices) + GAME_ADDR32(this));
+-        if (m_jointNames)
+-            m_jointNames = GAME_FROM_ADDR32(char, GAME_ADDR32(m_jointNames) + GAME_ADDR32(this));
+-        if (m_jointPositions)
+-            m_jointPositions = GAME_FROM_ADDR32(short, GAME_ADDR32(m_jointPositions) + GAME_ADDR32(this));
+-        if (m_positions)
+-            m_positions = GAME_FROM_ADDR32(char, GAME_ADDR32(m_positions) + GAME_ADDR32(this));
+-        if (m_normals)
+-            m_normals = GAME_FROM_ADDR32(char, GAME_ADDR32(m_normals) + GAME_ADDR32(this));
+-        if (m_texCoords)
+-            m_texCoords = GAME_FROM_ADDR32(char, GAME_ADDR32(m_texCoords) + GAME_ADDR32(this));
++        int base = GAME_ADDR32(this);
++        offsetPtr(m_refs, base);
++        offsetPtr(m_textureNames, base);
++        offsetPtr(m_nodes, base);
++        offsetPtr(m_variants, base);
++        offsetPtr(m_partIndices, base);
++        offsetPtr(m_jointNames, base);
++        offsetPtr(m_jointPositions, base);
++        offsetPtr(m_positions, base);
++        offsetPtr(m_normals, base);
++        offsetPtr(m_texCoords, base);
+         DCStoreRange(m_positions, m_positionCount * 6);
+         DCStoreRange(m_normals, m_normalCount * 6);
+         DCStoreRange(m_texCoords, m_texCoordCount * 4);
+-        if (m_partCount > 1 && (m_parts[1].m_flags & 0x100))
++        CPartBinRecord* records = (CPartBinRecord*)((char*)this + m_parts.raw());
++        m_parts.setRaw(m_parts.raw() ? pc::gxNewObjects(this, m_partCount * sizeof(CPartBin)) : 0);
++        if (m_partCount > 1 && (records[1].flags & 0x100))
+             m_flags |= 8;
+         for (unsigned int i = 0; i < m_partCount; i++) {
+-            CPartBin* bin = new (&m_parts[i]) CPartBin;
+-            CPartBin* part = (CPartBin*)(void*)bin;
+-            if (bin->m_unknown34)
+-                bin->m_unknown34 = (void*)((int)bin->m_unknown34 + (int)this);
+-            if (part->m_lists)
+-                part->m_lists = (CDMeshListRecord*)((int)part->m_lists + (int)this);
+-            for (unsigned int j = 0; j < part->m_listCount; j++) {
+-                unsigned int* list = (unsigned int*)&part->m_lists[j].list;
+-                if (*list)
+-                    *list += (unsigned int)this;
+-            }
++            CPartBin* part = new (&m_parts[i]) CPartBin;
++            CPartBinRecord* record = &records[i];
++            offsetPtr(record->field34, base);
++            offsetPtr(record->lists, base);
++            part->m_value20 = record->field20;
++            part->m_flags = record->flags;
++            part->m_texture = record->texture;
++            part->m_listCount = record->listCount;
++            part->m_lists = record->lists;
++            part->m_unknown34 = (unsigned char*)record->field34;
++            for (unsigned int j = 0; j < part->m_listCount; j++)
++                offsetPtr(part->m_lists[j].list, base);
+             if (!(m_flags & 8)) {
+                 if (previous)
+                     previous->m_next = part;
+@@ -224,6 +204,8 @@
+             unsigned char* ref = &m_refs[i * 4];
+             ref[1] = GAME_FROM_ADDR32(CharJointView, skeleton->joints[ref[0]].offset)->data[2];
+         }
++        for (unsigned int i = 0; i < m_jointCount * 3; i++)
++            m_jointPositions[i] = pc::readBE<short>(&m_jointPositions[i]); // PC: native from here on
+         if (m_version == 1) {
+             memcpy(positions, m_jointPositions, m_jointCount * 6);
+             short* position = positions;
+@@ -351,7 +333,7 @@
+         GXSetColorUpdate(GX_FALSE);
+         GXColor clear = {0, 0, 0, 0};
+         GXSetCopyClear(clear, 0xFFFFFF);
+-        GXCopyDisp(g_screen.m_copyBuffer, GX_TRUE);
++        GXClear(GX_FALSE, GX_FALSE, GX_TRUE, clear, 0xFFFFFF);  // PC: the copy only cleared the depth, and here would also present the frame
+         GXSetColorUpdate(GX_TRUE);
+     }
+ }
+@@ -362,7 +344,7 @@
+ 
+ void CPartBin::Link(CDmaTag* tag, CDmaPacket& packet) {
+     GXColor fogColor;
+-    DMeshLightingView* lighting;
++    const DMRenderObject_T* lighting; // PC: the original reads the same object through a pointer to viewProj
+     DMeshPacketView* record;
+     int mask = 0;
+     GXClearVtxDesc();
+@@ -396,11 +378,13 @@
+         GXLightObj lights[3];
+         Mtx normal;
+         GXGetProjectionv(projection);
+-        record = (DMeshPacketView*)tag->m_data;
+-        lighting = (DMeshLightingView*)&record->object.viewProj;
++        DMeshPacketView aligned; // PC: the packet is only 4-byte aligned, and the view holds matrices
++        memcpy((void*)&aligned, tag->m_data, sizeof(aligned));
++        record = &aligned;
++        lighting = &record->object;
+         CDMesh* geometry = record->object.mesh;
+         DMClusterObject_T* cluster = record->object.cluster;
+-        float (*matrices)[3][4] = lighting->m_matrices;
++        float (*matrices)[3][4] = lighting->clusterMatrices;
+         GXSetProjection(record->projection, GX_PERSPECTIVE);
+         bool blended = record->object.partData[0].list != 0;
+         DCStoreRangeNoSync(matrices, cluster->count * 48);
+@@ -413,16 +397,17 @@
+             GXSetVtxDesc(GX_VA_POS, GX_INDEX16);
+             GXSetVtxDesc(GX_VA_NRM, GX_INDEX16);
+         }
+-        GXSetArray(GX_VA_POS, geometry->m_positions, 6);
+-        GXSetArray(GX_VA_NRM, geometry->m_normals, 6);
+-        GXSetArray(GX_VA_TEX0, geometry->m_texCoords, 4);
+-        GXSetArray(GX_POS_MTX_ARRAY, matrices, 48);
+-        GXInvalidateVtxCache();
++        GXSetArray(GX_VA_POS, (char*)geometry->m_positions, geometry->m_positionCount * 6, 6, false);
++        GXSetArray(GX_VA_NRM, (char*)geometry->m_normals, geometry->m_normalCount * 6, 6, false);
++        GXSetArray(GX_VA_TEX0, (char*)geometry->m_texCoords, geometry->m_texCoordCount * 4, 4, false);
++        GXSetArray(GX_POS_MTX_ARRAY, matrices, cluster->count * 48, 48, true);
++        // PC: the original invalidates the vertex cache here. Aurora would upload the arrays again for every part;
++        // CScreen invalidates it every frame.
+         mask = 0;
+         int i;
+         for (i = 0; i < 3; i++) {
+-            float red = lighting->m_lightColor[i][0];
+-            if (red != 0.0f || lighting->m_lightColor[i][1] != 0.0f || lighting->m_lightColor[i][2] != 0.0f) {
++            float red = lighting->colors[i].x;
++            if (red != 0.0f || lighting->colors[i].y != 0.0f || lighting->colors[i].z != 0.0f) {
+                 GXColor color;
+                 CVector3 position;
+                 color.r = (u8)red;
+@@ -430,10 +415,10 @@
+                 // 72, 56, 88): the named temp chain form, accepted for this function (question
+                 // 16, 2026-12-07).
+                 CVector3 lightPos;
+-                lightPos = lighting->GetLightPos(i);
+-                color.g = (u8)lighting->m_lightColor[i][1];
+-                color.b = (u8)lighting->m_lightColor[i][2];
+-                color.a = (u8)lighting->m_alpha;
++                lightPos = CVector3(lighting->lights[i].x, lighting->lights[i].y, lighting->lights[i].z);
++                color.g = (u8)lighting->colors[i].y;
++                color.b = (u8)lighting->colors[i].z;
++                color.a = (u8)lighting->colors[3].w;
+                 CVector3 t = lightPos;
+                 position = t;
+                 GXInitLightColor(&lights[i], color);
+@@ -444,13 +429,13 @@
+             }
+         }
+         GXColor ambient;
+-        ambient.r = (u8)lighting->m_ambient[0];
+-        ambient.g = (u8)lighting->m_ambient[1];
+-        ambient.b = (u8)lighting->m_ambient[2];
+-        ambient.a = (u8)lighting->m_alpha;
++        ambient.r = (u8)lighting->colors[3].x;
++        ambient.g = (u8)lighting->colors[3].y;
++        ambient.b = (u8)lighting->colors[3].z;
++        ambient.a = (u8)lighting->colors[3].w;
+         GXSetChanAmbColor(GX_COLOR0A0, ambient);
+         GXColor material = {255, 255, 255, 0};
+-        material.a = (u8)lighting->m_alpha;
++        material.a = (u8)lighting->colors[3].w;
+         GXSetChanMatColor(GX_COLOR0A0, material);
+         if (mask) {
+             GXSetChanCtrl(GX_COLOR0A0, GX_TRUE, GX_SRC_REG, GX_SRC_REG, mask, GX_DF_CLAMP, GX_AF_NONE);
+@@ -459,7 +444,7 @@
+             GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
+         }
+         if (this->m_texture)
+-            ((CTexture*)this->m_texture)->Load(packet, 0);
++            GAME_FROM_ADDR32(CTexture, this->m_texture)->Load(packet, 0);
+         PPCSync();
+         u32 p;
+         for (p = 0; p < this->m_listCount; p++) {
+@@ -497,9 +482,10 @@
+ }
+ 
+ int CPartBin::Render(CDmaPacket& packet, void* data) {
+-    memcpy(packet.m_cur, data, 608);
+-    packet.m_cur += 608;
+-    *(CMatrix*)packet.m_cur = g_PerspectiveMatrix;
++    static_assert(sizeof(DMeshPacketView) == sizeof(DMRenderObject_T) + sizeof(CMatrix));
++    memcpy(packet.m_cur, data, sizeof(DMRenderObject_T)); // PC: 608 bytes in the original
++    packet.m_cur += sizeof(DMRenderObject_T);
++    memcpy(packet.m_cur, &g_PerspectiveMatrix, sizeof(CMatrix));
+     packet.m_cur += sizeof(CMatrix);
+     return 0;
+ }

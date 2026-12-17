@@ -1,0 +1,20 @@
+--- a/src/ea/fontkern.cpp
++++ b/src/ea/fontkern.cpp
+@@ -4,7 +4,7 @@
+ // by both characters. FONT_getkern is named by its symbol; the
+ // font and character records (game/FontFile.h), the kerning-pair layout and the inline lookups are inferred.
+ struct FONTKERNVIEW {
+-    unsigned short next;
++    pc::BE<unsigned short> next;
+     signed char amount;
+     unsigned char first;
+ };
+@@ -35,7 +35,7 @@
+         if (font->flags & 0x40000) {
+             pair = findcharkern((FONTKERNVIEW*)((char*)font + font->kernOffset + ch->kernIndex * 4 + 4), count, next);
+         } else {
+-            int* table = (int*)((char*)font + font->kernOffset);
++            pc::BE<int>* table = (pc::BE<int>*)((char*)font + font->kernOffset);
+             FONTKERNVIEW* pairs = (FONTKERNVIEW*)(table + 1);
+             pair = findtablekern(pairs, *table, ch->code, next);
+         }

@@ -1,0 +1,115 @@
+--- a/include/game/CDMesh.h
++++ b/include/game/CDMesh.h
+@@ -27,6 +27,7 @@
+ class CTexturePack;
+ class CRenderList;
+ class CPartBin;
++struct CDMeshListRecord;
+ 
+ // The on-disc image of a CPartBin (0x38 bytes). The render-bin words and the vtable slot are
+ // overwritten at load.
+@@ -34,19 +35,19 @@
+     unsigned int renderBin[7];         // CRenderBinData (links, tags, priority)
+     unsigned int vtable;               // +0x1c
+     int field20;
+-    unsigned int flags;               // +0x24 (0x100 on part 1: the mesh's flag 8)
+-    unsigned int texture;             // +0x28
+-    unsigned int listCount;           // +0x2c
+-    GAME_PTR32(char) lists;            // +0x30: CDMeshListRecord, 18 bytes each
+-    GAME_PTR32(unsigned char) field34; // +0x34 rebased when set; target unknown
++    pc::BE<unsigned int> flags;       // +0x24 (0x100 on part 1: the mesh's flag 8)
++    pc::BE<unsigned int> texture;     // +0x28
++    pc::BE<unsigned int> listCount;   // +0x2c
++    pc::BEPtr32<CDMeshListRecord> lists; // +0x30: CDMeshListRecord, 18 bytes each
++    pc::BEPtr32<unsigned char> field34; // +0x34 rebased when set; target unknown
+ };
+ // One display list of a part (18 bytes, so 2-byte aligned): CDMesh::Init rebases its file offset when set, and
+ // CPartBin::Link (dmesh.cpp) loads the matrices it names and calls it.
+ #pragma pack(push, 2)
+ struct CDMeshListRecord {
+-    GAME_PTR32(void) list;
+-    unsigned short size;               // +0x04: in 32-byte units
+-    unsigned short matrixCount;
++    pc::BEPtr32<void> list;
++    pc::BE<unsigned short> size;       // +0x04: in 32-byte units
++    pc::BE<unsigned short> matrixCount;
+     unsigned char matrices[10];        // +0x08: indices into the mesh's matrices, one per matrix slot
+ };
+ #pragma pack(pop)
+@@ -55,6 +56,24 @@
+ struct CharSkel_t;
+ struct DMNodeView;
+ 
++namespace pc {
++void* gxObjects(unsigned int handle);  // pc/gx_data.h
++}
++
++// PC: CDMesh::m_parts. The file's part records (CPartBinRecord) are too small for the render bins, so CDMesh::Init
++// builds the bins outside the file and stores a handle to them here.
++class CPartBinArray {
++public:
++    operator CPartBin*() const { return (CPartBin*)pc::gxObjects(m_value); }
++    unsigned int raw() const { return m_value; }  // before Init, the records' file offset
++    void setRaw(unsigned int value) { m_value = value; }
++
++private:
++    pc::BE<unsigned int> m_value;
++};
++
++// PC: big-endian fields, used in place. The joint positions are turned to the host's order by
++// BindSkeleton; the vertex arrays and display lists stay big-endian for the GPU (and DMMorphBlendDisplayLists).
+ class CDMesh {
+ public:
+     void Draw(CDrawContext&, DMRenderObject_T*);
+@@ -66,29 +85,30 @@
+     unsigned char unknown00[4];
+     unsigned char m_major;     // +0x04: 6
+     unsigned char m_version;   // +0x05: the minor version, 1 (the loader tests it for 1)
+-    unsigned short m_revision; // +0x06: 3
+-    unsigned int m_flags;     // +0x08: 1 relocated, 2 skeleton bound, 8 one draw list, 0x10 weapon
++    pc::BE<unsigned short> m_revision; // +0x06: 3
++    pc::BE<unsigned int> m_flags; // +0x08: 1 relocated, 2 skeleton bound, 8 one draw list, 0x10 weapon
+     char m_name[20];
+-    unsigned int m_refCount;                 // +0x20: skeleton references (4 bytes each)
+-    GAME_PTR32(unsigned char) m_refs;         // +0x24
+-    unsigned int m_partCount;                // +0x28
+-    GAME_PTR32(CPartBin) m_parts;             // +0x2c: 0x38 bytes each
+-    unsigned int m_textureCount;             // +0x30
+-    GAME_PTR32(char) m_textureNames;          // +0x34: 16 bytes each
+-    unsigned int m_nodeCount;                // +0x38
+-    GAME_PTR32(DMNodeView) m_nodes;           // +0x3c
+-    GAME_PTR32(DMNodeView) m_variants;        // +0x40
+-    GAME_PTR32(unsigned short) m_partIndices; // +0x44
+-    unsigned int m_jointCount;               // +0x48
+-    GAME_PTR32(char) m_jointNames;            // +0x4c: 16 bytes each
+-    GAME_PTR32(short) m_jointPositions;       // +0x50: three shorts each
++    pc::BE<unsigned int> m_refCount;         // +0x20: skeleton references (4 bytes each)
++    pc::BEPtr32<unsigned char> m_refs;        // +0x24
++    pc::BE<unsigned int> m_partCount; // +0x28
++    CPartBinArray m_parts;                   // +0x2c: 0x38 bytes each in the file
++    pc::BE<unsigned int> m_textureCount;     // +0x30
++    pc::BEPtr32<char> m_textureNames;         // +0x34: 16 bytes each
++    pc::BE<unsigned int> m_nodeCount;        // +0x38
++    pc::BEPtr32<DMNodeView> m_nodes;          // +0x3c
++    pc::BEPtr32<DMNodeView> m_variants;       // +0x40
++    pc::BEPtr32<pc::BE<unsigned short>> m_partIndices; // +0x44
++    pc::BE<unsigned int> m_jointCount;       // +0x48
++    pc::BEPtr32<char> m_jointNames;           // +0x4c: 16 bytes each
++    pc::BEPtr32<short> m_jointPositions;      // +0x50: three shorts each
+     unsigned char unknown54[8];
+-    unsigned int m_positionCount;
+-    GAME_PTR32(char) m_positions;                // positions, 6 bytes each
+-    unsigned int m_normalCount;
+-    GAME_PTR32(char) m_normals;                // normals, 6 bytes each
+-    unsigned int m_texCoordCount;
+-    GAME_PTR32(char) m_texCoords;                // texture coordinates, 4 bytes each
++    pc::BE<unsigned int> m_positionCount;
++    pc::BEPtr32<char> m_positions;               // positions, 6 bytes each
++    pc::BE<unsigned int> m_normalCount;
++    pc::BEPtr32<char> m_normals;               // normals, 6 bytes each
++    pc::BE<unsigned int> m_texCoordCount;
++    pc::BEPtr32<char> m_texCoords;               // texture coordinates, 4 bytes each
+ };
++static_assert(sizeof(CDMesh) == 0x74 && sizeof(CPartBinRecord) == 0x38 && sizeof(CDMeshListRecord) == 18);
+ 
+ #endif

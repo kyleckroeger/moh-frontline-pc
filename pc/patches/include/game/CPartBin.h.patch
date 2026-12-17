@@ -1,0 +1,11 @@
+--- a/include/game/CPartBin.h
++++ b/include/game/CPartBin.h
+@@ -27,7 +27,7 @@
+     unsigned int m_flags;
+     unsigned int m_texture;
+     unsigned int m_listCount;
+-    GAME_PTR32(CDMeshListRecord) m_lists;
++    CDMeshListRecord* m_lists;
+     void* m_unknown34;                      // rebased when set (CPartBinRecord field34)
+ };
+ 

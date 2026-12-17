@@ -1,0 +1,11 @@
+--- a/src/ea/threads.cpp
++++ b/src/ea/threads.cpp
+@@ -33,7 +33,7 @@
+ /* inferred: milliseconds to OS timer ticks (the bus clock at 0x800000F8,
+    four bus cycles per tick) */
+ static inline long long mstoticks(int ms) {
+-    return (long long)ms * (int)((*(unsigned int*)0x800000F8 / 4) / 1000);
++    return (long long)ms * (int)((pcBusClock() / 4) / 1000);
+ }
+ 
+ extern "C" void THREAD_yield(int ms) {

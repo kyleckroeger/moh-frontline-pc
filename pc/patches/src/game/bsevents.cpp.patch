@@ -1,0 +1,95 @@
+--- a/src/game/bsevents.cpp
++++ b/src/game/bsevents.cpp
+@@ -29,7 +29,7 @@
+ #include "game/BSCode.h"
+ #include "game/BSUtilObjectInstanceMemoryAllocator.h"
+ 
+-inline BSUtilObjectInstanceMemoryAllocator::~BSUtilObjectInstanceMemoryAllocator() {}
++__declspec(weak) BSUtilObjectInstanceMemoryAllocator::~BSUtilObjectInstanceMemoryAllocator() {}
+ 
+ BSUtilObjectInstanceMemoryAllocator g_pMemBlockAllocator;
+ 
+@@ -124,30 +124,33 @@
+             unsigned int code = entry->code;
+             thread->stackTop = g_piStackTop + 3;
+             thread->frame = g_piStackTop + 2;
+-            thread->stackTop[-1] = (int)record->m_memory;
+-            thread->stackTop[0] = (int)record->m_sender;
++            thread->stackTop[-1] = pc::scriptSlot(record->m_memory);
++            thread->stackTop[0] = pc::scriptSlot(record->m_sender);
+             thread->instruction = thread->level->codeBases[code >> 24] + (code & 0xFFFFFF);
+             BSExecuteThread(record->m_object, record->m_thread);
+         }
+     }
+ }
+ 
++static const int kHashTableSize = 16 * sizeof(EventBucketView);
++static const int kRecordArraySize = 128 * sizeof(EventRecordView);
++
+ int BSEventGetMemoryRequirements() {
+-    return g_pMemBlockAllocator.ComputeNeededSize(36, 128, 0) + 4224;
++    return g_pMemBlockAllocator.ComputeNeededSize(36, 128, 0) + kHashTableSize + kRecordArraySize;
+ }
+ 
+ int BSInitEvent() {
+-    g_pBSEventMemory = BSUtilGetMemory(g_pMemBlockAllocator.ComputeNeededSize(36, 128, 0) + 4224, 0);
++    g_pBSEventMemory = BSUtilGetMemory(g_pMemBlockAllocator.ComputeNeededSize(36, 128, 0) + kHashTableSize + kRecordArraySize, 0);
+     g_pBSEventMemoryOffset = 0;
+     g_pEventHashTable = (EventBucketView*)(g_pBSEventMemory + g_pBSEventMemoryOffset);
+-    g_pBSEventMemoryOffset += 128;
++    g_pBSEventMemoryOffset += kHashTableSize;
+     int i;
+     for (i = 0; i < 16; i++) {
+         g_pEventHashTable[i].m_head = 0;
+         g_pEventHashTable[i].m_tail = 0;
+     }
+     g_pEventRecordArray = (EventRecordView*)(g_pBSEventMemory + g_pBSEventMemoryOffset);
+-    g_pBSEventMemoryOffset += 4096;
++    g_pBSEventMemoryOffset += kRecordArraySize;
+     g_pFreeEventRecordHead = g_pEventRecordArray;
+     for (i = 0; i < 127; i++)
+         g_pEventRecordArray[i].m_next = &g_pEventRecordArray[i + 1];
+@@ -194,6 +197,11 @@
+         return 14;
+     }
+     EventRecordView* record = g_pFreeEventRecordHead;
++    if (!record) {  // PC: with all 128 records in use the original writes the event through a null pointer
++        if (owned)
++            BSEventDecrimentReferenceCount(memory);
++        return 14;
++    }
+     g_pFreeEventRecordHead = record->m_next;
+     record->m_object = object;
+     record->m_thread = thread;
+@@ -227,6 +235,11 @@
+         return 14;
+     }
+     EventRecordView* record = g_pFreeEventRecordHead;
++    if (!record) {  // PC: with all 128 records in use the original writes the event through a null pointer
++        if (owned)
++            BSEventDecrimentReferenceCount(memory);
++        return 14;
++    }
+     g_pFreeEventRecordHead = record->m_next;
+     record->m_object = object;
+     record->m_thread = thread;
+@@ -326,7 +339,7 @@
+ unsigned short BSEventFindDeclaredState(unsigned short eventNumber, BSMachineThread_struct* thread,
+                                         BSCode_EventHandlerEntry_struct** handler) {
+     BSStateView* state;
+-    BSStateView** states = thread->level->states;
++    GAME_PTR32(BSStateView)* states = thread->level->states;
+     unsigned short stateId = thread->stateId;
+ 
+     while (stateId != 0xFFFF) {
+@@ -357,6 +370,10 @@
+ 
+ void* BSEventGetEventMemoryBlock(unsigned int) {
+     BSEventMemoryBlockView* block = (BSEventMemoryBlockView*)g_pMemBlockAllocator.GetFreeElement(true);
++    // PC: with all 128 blocks in use the original writes the event through a null pointer, harmless on the GameCube.
++    static BSEventMemoryBlockView spare;
++    if (!block)
++        block = &spare;
+     block->referenceCount = 0;
+     return block;
+ }

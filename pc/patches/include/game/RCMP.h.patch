@@ -1,0 +1,14 @@
+--- a/include/game/RCMP.h
++++ b/include/game/RCMP.h
+@@ -12,9 +12,9 @@
+     short width;
+     short height;
+     unsigned char unknown08[4];
+-    unsigned char unknown0c_0 : 3;
++    unsigned char unknown0c_1 : 4;   /* PC: bit-fields fill from the low end; this keeps hasDataOffset at 0x10 */
+     unsigned char hasDataOffset : 1; /* the planes are at dataOffset, not after these 16 bytes */
+-    unsigned char unknown0c_1 : 4;
++    unsigned char unknown0c_0 : 3;
+     unsigned char unknown0d[3];
+     int dataOffset;
+ 

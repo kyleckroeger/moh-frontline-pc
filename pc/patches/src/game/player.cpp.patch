@@ -1,0 +1,105 @@
+--- a/src/game/player.cpp
++++ b/src/game/player.cpp
+@@ -390,6 +390,7 @@
+ // ---- player_sqrtf
+ namespace std {
+ 
++#ifndef TARGET_PC  // PC: pc/game_prelude.h has it
+ inline float sqrtf(float x)
+ {
+     const double _half = .5;
+@@ -406,6 +407,9 @@
+     }
+     return x;
+ }
++#else
++using ::pcSqrtf;
++#endif
+ 
+ }
+ // ---- player_vec_sub
+@@ -440,7 +444,7 @@
+ };
+ struct WeaponSetResource {
+     unsigned char unknown00[8];
+-    WeaponSetData* m_data;
++    GAME_PTR32(WeaponSetData) m_data;
+ };
+ extern int g_levelWeaponSetID;
+ // ---- player_respawn
+@@ -545,9 +549,9 @@
+ }
+ 
+ bool CPlayerObject::SetWeaponEnable(EWeaponTypes type, bool enable) {
+-    WeaponView* weapon = (WeaponView*)(m_weapons[type]);
++    CPlayerWeaponObject* weapon = m_weapons[type];
+     if (weapon) {
+-        weapon->m_enabled = enable;
++        weapon->m_selectable = enable;
+         return true;
+     }
+     return false;
+@@ -1471,11 +1475,11 @@
+         }
+     } else if (m_usingMountedWeapon) {
+         if (m_mgIsHier) {
+-            CHierObjectView* mg = (CHierObjectView*)m_weaponNode->AsHierObject();
++            CHierObject* mg = m_weaponNode->AsHierObject();
+             CMatrix matrix;
+             CMatrix view;
+             m_mgObject->DoBeginUpdate(dt, true);
+-            matrix = mg->m_tm;
++            matrix = mg->m_mountMatrix;
+             view = matrix;
+             CVector3 front(view.front);
+             float oldAngle = MathFunAtan2F(m_mgDirection.d.v[0], m_mgDirection.d.v[1]);
+@@ -1520,8 +1524,8 @@
+             m_mgYaw += 6.2831855f;
+         CMatrix mount;
+         if (!m_mgIsHier) {
+-            ScriptNodeView* script = (ScriptNodeView*)m_weaponNode->GetScriptObject();
+-            MountNodeView* node = script->m_data->m_node;
++            BSObject* script = m_weaponNode->GetScriptObject();
++            MountNodeView* node = (MountNodeView*)script->triggerObject->core;
+             node->m_rotation.GetMatrix(mount);
+             mount.RotateZ(-m_mgYaw);
+             CMatrix axis(mount);
+@@ -1766,7 +1770,7 @@
+         if (!fired && !m_weaponHidden && (m_currentWeapon >= 0 || m_usingMountedWeapon)) {
+             if (fire) {
+                 if (m_respawnFireDelay <= 0) {
+-                    BSObjectTriggerEvent(m_script, 16, *(void**)&fire, 0, true);
++                    BSObjectTriggerEvent(m_script, 16, (void*)(GameAddr)*(unsigned int*)&fire, 0, true);
+                     m_fireValue = fire;
+                     if (m_usingMountedWeapon && m_mountedWeapon != m_lastWeapon) {
+                         static float osc = 0.0f;
+@@ -1795,7 +1799,7 @@
+                     }
+                 }
+             } else if (!fire && m_fireValue) {
+-                BSObjectTriggerEvent(m_script, 148, *(void**)&fire, 0, true);
++                BSObjectTriggerEvent(m_script, 148, (void*)(GameAddr)*(unsigned int*)&fire, 0, true);
+                 if (m_usingMountedWeapon)
+                     m_mountedWeapon->Shoot((EWeaponShootType)1, 0.0f, -1.0f);
+                 else
+@@ -1819,7 +1823,7 @@
+             if (g_inputMgr.GetValue(m_controller, 13)) {
+                 if (!g_bInMultiplayerMode) {
+                     if (m_triggerChecks && m_grenadeHoldTime < 0.0f && m_fireDelay < 0.0f)
+-                        TriggerActivateMessages(((PlayerScriptView*)m_script)->m_basic, false);
++                        TriggerActivateMessages((BSGO_Basic*)m_script->basic, false);
+                 } else if (g_Shell.PassPlayersMultiPlayerControllerValue(m_controller) != 2) {
+                     BSObjectTriggerEvent(m_script, 18, 0, 0, false);
+                 }
+@@ -3184,9 +3188,9 @@
+     if (m_currentWeapon >= 0) {
+         m_weapons[m_currentWeapon]->m_drawEnabled = false;
+         m_weapons[m_currentWeapon]->Shoot((EWeaponShootType)1, 0);
+-        WeaponAttachmentView* attachment = (WeaponAttachmentView*)(m_weapons[m_currentWeapon]->m_weapon);
++        CWeapon* attachment = m_weapons[m_currentWeapon]->m_weapon;
+         if (attachment)
+-            attachment->value288 = 0.0f;
++            attachment->m_fireTimer = 0.0f;
+     }
+     m_deathTime = 180.0f;
+     m_flag396_01 = false;

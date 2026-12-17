@@ -1,0 +1,114 @@
+--- a/src/game/sound.cpp
++++ b/src/game/sound.cpp
+@@ -37,8 +37,8 @@
+ extern int (*SNDAEMS_removesystem)(void);
+ extern int (*SNDAEMS_asyncloadmodulebank)(char*, int, char*, int, void*, int, void* (*)(int));
+ extern int (*SNDAEMS_addsystem)(void*);
+-extern int (*SNDAEMS_addmodulebank)(void*, char*, int, void (*)(void*, int, int));
+-int SNDAEMS_asyncloadmodulebankdone(void);
++extern int (*SNDAEMS_addmodulebank)(void*, char*, int, void* (*)(void*, int, int));
++unsigned char SNDAEMS_asyncloadmodulebankdone(void); // PC: as defined; read as an int, its upper bits are junk
+ void SNDAEMS_streaminit(void*, int, int);
+ void SNDAEMS_streamrestore(void);
+ void SNDSYS_entercritical(void);
+@@ -167,7 +167,7 @@
+ struct SNDUSERDATACBINFO {
+     int type;
+     char* data;
+-    char* base;
++    int size;
+     int cookie;
+ };
+ 
+@@ -185,7 +185,7 @@
+ static void err(char*, ...);
+ static void fail(char*, ...);
+ static void _userdata_client(SNDUSERDATACBINFO*);
+-static void aems_BankAlloc(void*, int, int);
++static void* aems_BankAlloc(void*, int, int);
+ static int BeginEvent(int*);
+ static void CalcDistanceAndAzimuth(unsigned short*, unsigned short*, CVector3, const CPlayerObject*);
+ static void LoadMusicTrack(char*, char*);
+@@ -196,8 +196,10 @@
+ // gMusicBuf, gMusicBufSize and gMusicMap are defined after AEMS_Pause, whose static
+ // sits before them in .sbss. SoundBankHeapStart opens the file's .bss (the original's
+ // .bss section symbol for sound.cpp is at its address); its size is SoundBankHeapSize.
+-unsigned char SoundBankHeapStart[0x32000];
+-int SoundBankHeapSize = 0x32000;
++// PC: the sound library keeps the 32-bit addresses of blocks in these four buffers, so they are in
++// game memory (AllocSoundBuffers) instead of .bss.
++unsigned char* SoundBankHeapStart;
++int SoundBankHeapSize = 0x80000;  // PC: 0x32000 on the GameCube; the instances hold pointers, twice the size here
+ static float g_sfxVolume = 1.0f;
+ static float g_musicVolume = 1.0f;
+ static bool g_ambientSourceOnPlayer = true;
+@@ -221,9 +223,9 @@
+ static CColor _subtitle_rgb[3] = {CColor(255, 255, 255, 128), CColor(255, 255, 0, 128), CColor(0, 255, 0, 128)};
+ static CVector3 g_ambientSourcePos(0.0f, 0.0f, 0.0f);
+ static void* gAEMSBank[8];
+-static char gAEMSStreamBuf[0x32000];
+-static char g_AEMSOneShotStreamBuf[0xc800];
+-static char g_AEMSOneShotMem[0x70800];
++static char* gAEMSStreamBuf;         // 0x32000
++static char* g_AEMSOneShotStreamBuf; // 0xc800
++static char* g_AEMSOneShotMem;       // 0x70800
+ SNDPLAYOPTS gMusicOpts;
+ 
+ void EndianSwap(SOUND_MULTISUBTITLEDATA& data) {
+@@ -239,11 +241,22 @@
+     ChangeEndian(data.offsets[4]);
+ }
+ 
++// PC: allocates the sound buffers the first time, for the life of the program.
++static void AllocSoundBuffers() {
++    if (SoundBankHeapStart)
++        return;
++    SoundBankHeapStart = (unsigned char*)DWI_allocalign("Sound heap", SoundBankHeapSize, 32, 0);
++    gAEMSStreamBuf = (char*)DWI_allocalign("AEMS streams", 0x32000, 32, 0);
++    g_AEMSOneShotStreamBuf = (char*)DWI_allocalign("AEMS one-shot stream", 0xc800, 32, 0);
++    g_AEMSOneShotMem = (char*)DWI_allocalign("AEMS one-shot bank", 0x70800, 32, 0);
++}
++
+ int SoundInit(ESoundMode mode) {
+     SNDSYSTEM opts;
+     int flags;
+     if (SoundHasBeenInitialized)
+         return -7;
++    AllocSoundBuffers();
+     SNDSYS_vectortoreal();
+     SNDSYS_getopts(&opts);
+     opts.opts.bankCount = 8;
+@@ -534,11 +547,11 @@
+         g_AEMSOneShotLoadState = 0;
+         g_AEMSOneShotMemOffset = 0;
+     }
++    g_AEMSOneShotMemOffset = 0;  // PC: before the load starts; its first allocation can come before the call returns
+     g_AEMSOneShotBankHandle =
+         SNDAEMS_asyncloadmodulebank(name, 0, 0, 0, g_AEMSOneShotStreamBuf, 0xc800, AEMSOneShotMalloc);
+     g_AEMSOneShotLoadState = 1;
+     g_AEMSOneShotBankID = id;
+-    g_AEMSOneShotMemOffset = 0;
+ }
+ 
+ void* AEMSOneShotMalloc(int size) {
+@@ -547,8 +560,9 @@
+     return block;
+ }
+ 
+-static void aems_BankAlloc(void*, int size, int) {
+-    gAEMSBank[gAEMSBankCount] = DWI_allocalign("AEMS Bank", size, 16, 1024);
++/* PC: the original has no return statement: the block is left in r3 */
++static void* aems_BankAlloc(void*, int size, int) {
++    return gAEMSBank[gAEMSBankCount] = DWI_allocalign("AEMS Bank", size, 16, 1024);
+ }
+ 
+ static void aems_Init(char* path, char* system, char* bank, char* name, bool shell) {
+@@ -1033,7 +1047,7 @@
+             g_objSound->SetFaceAnimationState(state, info->cookie);
+             return;
+         }
+-        while ((unsigned int)(p - info->base) < (unsigned int)data) {
++        while (p < data + info->size) {
+             unsigned int size;
+             id = ((unsigned int*)p)[0];
+             size = ((unsigned int*)p)[1];

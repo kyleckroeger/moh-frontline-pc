@@ -1,0 +1,99 @@
+# The parts of the GameCube SDK that Aurora doesn't provide (pc/sdk_surface.tsv
+# lists them), built against Aurora's SDK headers, as the game is.
+add_library(pc_sdk STATIC
+  os/scheduler.cpp
+  os/mutex.cpp
+  os/message.cpp
+  os/alarm.cpp
+  os/host_timers.cpp
+  vi/vi.cpp
+  dvd/dvd.cpp
+  os/system.cpp
+  ar/ar.cpp
+  ax/ax.cpp
+  si/si.cpp
+  card/card.cpp
+  os/game_types.cpp
+  gx/gx.cpp
+  gx/gx_data.cpp
+  os/script_ptr.cpp
+)
+target_include_directories(pc_sdk PUBLIC include "${AURORA_DIR}/include")
+target_compile_definitions(pc_sdk PUBLIC TARGET_PC)
+target_compile_options(pc_sdk PRIVATE -Wall -Wextra)
+target_link_libraries(pc_sdk PUBLIC winmm)
+
+if (PC_BUILD_TESTS)
+  add_executable(pc_sdk_tests tests/main.cpp tests/os_tests.cpp tests/vi_tests.cpp tests/dvd_tests.cpp
+    tests/system_tests.cpp tests/card_tests.cpp tests/game_types_tests.cpp tests/ax_tests.cpp tests/gfx_tests.cpp
+    tests/fake_dvd.cpp tests/fake_card.cpp tests/fake_game_heap.cpp)
+  target_link_libraries(pc_sdk_tests PRIVATE pc_sdk)
+  target_compile_options(pc_sdk_tests PRIVATE -UNDEBUG)  # the 32-bit pointer checks
+  set(PC_SDK_TESTS
+    os.resume_higher_priority_preempts os.resume_lower_priority_waits os.yield_round_robin
+    os.suspend_counts os.self_suspend os.thread_return_terminates os.cancel_waiting_thread
+    os.current_thread os.mutex_priority_inheritance os.mutex_recursive os.message_queue
+    os.interrupts_deferred_while_disabled os.handler_runs_with_interrupts_disabled
+    os.interrupt_wakes_idle_thread os.interrupt_preempts_at_safe_point
+    os.alarm_wakes_thread os.periodic_alarm os.cancelled_alarm_never_fires os.alarms_fire_in_order
+    os.game_objects_untouched os.wait_for_interrupt_keeps_cpu
+    vi.wait_for_retrace_paces_at_ntsc_rate vi.callbacks_run_as_interrupts_in_order
+    vi.frame_hook_gets_every_frame vi.retraces_merge_while_interrupts_off vi.screen_swap_loop
+    vi.slow_frames_count_every_retrace
+    dvd.callback_runs_as_interrupt dvd.finished_read_hidden_until_callback dvd.polling_without_callback
+    dvd.cancel_queued_read dvd.callback_issues_next_read
+    sys.sound_mode sys.aram_base sys.aram_request_completes_as_an_interrupt si.sampling_follows_each_retrace
+    card.init_takes_codes_from_disc
+    ax.aux_callback_every_5_ms ax.late_frames_are_made_up ax.quit_and_init_again ax.voices_end
+    ax.looping_voice_goes_round ax.higher_priority_takes_the_oldest_voice
+    ptr32.layout_matches_the_file ptr32.round_trip_and_null ptr32.relocates_a_loaded_file
+    be.fields_keep_the_file_bytes
+    script_ptr.round_trips
+    gfx.mesh_list_sizes_come_from_its_indices gfx.mesh_list_with_8_bit_indices gfx.objects_stay_where_they_are)
+  foreach (name IN LISTS PC_SDK_TESTS)
+    add_test(NAME ${name} COMMAND pc_sdk_tests ${name})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 10)
+  endforeach ()
+  # Misuse that aborts with a message, as the SDK's asserts would.
+  set(PC_SDK_ABORT_TESTS
+    "os.foreign_call_aborts|isn't running game code"
+    "os.wait_for_interrupt_disabled_aborts|interrupts disabled"
+    "sys.font_aborts|boot ROM font"
+    "ptr32.outside_game_memory_aborts|outside game memory")
+  set(abort_names "")
+  foreach (entry IN LISTS PC_SDK_ABORT_TESTS)
+    string(REPLACE "|" ";" parts "${entry}")
+    list(GET parts 0 name)
+    list(GET parts 1 message)
+    list(APPEND abort_names ${name})
+    add_test(NAME ${name}
+      COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:pc_sdk_tests> -DTEST=${name} "-DMESSAGE=${message}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_abort.cmake")
+    set_tests_properties(${name} PROPERTIES TIMEOUT 10)
+  endforeach ()
+  # Every test the binary knows is registered above.
+  add_test(NAME all_registered
+    COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE:pc_sdk_tests> "-DEXPECTED=${PC_SDK_TESTS};${abort_names}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_registered.cmake")
+  # The C++ replacements of the game's paired-single matrix code, once its source is generated
+  # (tools/game_src.py prepare, tools/gen_sources.py).
+  set(_gen "${PROJECT_SOURCE_DIR}/build/gen")
+  if (EXISTS "${_gen}/game/src/game/matrix_ps.cpp" AND EXISTS "${_gen}/decomp_sources.cmake")
+    function (add_matrix_tests)
+      include("${_gen}/decomp_sources.cmake")
+      add_executable(pc_matrix_tests tests/matrix_tests.cpp "${_gen}/game/src/game/matrix_ps.cpp"
+        "${_gen}/game/src/game/matrix.cpp" "${_gen}/game/src/game/trig.cpp" "${AURORA_DIR}/lib/dolphin/mtx/mtx.c"
+        "${AURORA_DIR}/lib/dolphin/mtx/vec.c")
+      target_compile_options(pc_matrix_tests PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:${DECOMP_GAME_CXX_STD} -w -include \"${DECOMP_GAME_PRELUDE}\">")
+      foreach (flag IN LISTS DECOMP_GAME_FLAGS)
+        target_compile_options(pc_matrix_tests PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${flag}>")
+      endforeach ()
+      target_include_directories(pc_matrix_tests PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/include"
+        "${AURORA_DIR}/include" "${_gen}/game/include" "${DECOMP_DIR}/include")
+      target_link_libraries(pc_matrix_tests PRIVATE pc_sdk)
+      add_test(NAME gfx.matrix_replacements COMMAND pc_matrix_tests)
+    endfunction ()
+    add_matrix_tests()
+  endif ()
+endif ()

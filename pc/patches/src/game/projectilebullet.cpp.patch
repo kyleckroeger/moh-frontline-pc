@@ -1,0 +1,19 @@
+--- a/src/game/projectilebullet.cpp
++++ b/src/game/projectilebullet.cpp
+@@ -202,7 +202,7 @@
+ /* Init and the code after Penetrate use an inline fabs (Penetrate uses the
+    math.h macro, __fabs). */
+ #undef fabs
+-inline double fabs(double x) { return __fabs(x); }
++// PC: fabs is the one in <math.h>
+ 
+ __declspec(weak) CProjectileBullet* CProjectileBullet::AsProjectile() {
+     return this;
+@@ -608,6 +608,7 @@
+         GXPosition3f32(verts[3].d.v[0], verts[3].d.v[1], verts[3].d.v[2]);
+         GXColor4u8(255, 255, 255, 255);
+         GXTexCoord2f32(1.0f, 0.0f);
++        GXEnd();
+     }
+     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+     g_bCached = true;

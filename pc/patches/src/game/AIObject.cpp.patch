@@ -1,0 +1,11 @@
+--- a/src/game/AIObject.cpp
++++ b/src/game/AIObject.cpp
+@@ -79,7 +79,7 @@
+     float x;
+     float y;
+     float z;
+-    void* object;
++    pc::ScriptPtr<void> object;
+     float volume;
+     int notSound51;
+     int value;

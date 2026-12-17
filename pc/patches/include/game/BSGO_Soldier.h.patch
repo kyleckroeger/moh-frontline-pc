@@ -1,0 +1,16 @@
+--- a/include/game/BSGO_Soldier.h
++++ b/include/game/BSGO_Soldier.h
+@@ -28,11 +28,11 @@
+     virtual void* GetEmbeddedHitReactionInfo();
+ 
+     int m_health;
+-    void* m_scriptData;
++    pc::ScriptPtr<void> m_scriptData;
+     unsigned char unknown18[128];
+     unsigned char m_hitReaction[76];
+     CSoldierObject* m_soldier;
+-    int m_proximity[4];
++    __UINTPTR_TYPE__ m_proximity[4];  // PC: a _ProximityData is 24 bytes
+ };
+ 
+ #endif

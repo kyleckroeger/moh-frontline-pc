@@ -1,0 +1,31 @@
+--- a/include/game/CTexturePack.h
++++ b/include/game/CTexturePack.h
+@@ -30,13 +30,13 @@
+ // The on-disc image of a CTexture (0x40 bytes; the runtime class's members as texture_load.cpp
+ // names them).
+ struct CTextureRecord {
+-    GAME_PTR32(ShapeFile) shape;       // +0x00 the shape file (CTexture::m_shape, a void* there)
++    pc::BEPtr32<ShapeFile> shape;      // +0x00 the shape file (CTexture::m_shape, a void* there)
+     unsigned char unknown04[4];
+     unsigned int texObj[8];           // +0x08 GXTexObj, filled in by CTexture::Set
+     unsigned int tlutObj[3];          // +0x28 GXTlutObj
+     int hasPalette;                       // +0x34 palette flag
+     unsigned char unknown38[4];
+-    unsigned int sizeBits;             // +0x3c width 10, height 10, mip count 4, flags 8 (from the top)
++    pc::BE<unsigned int> sizeBits;     // +0x3c width 10, height 10, mip count 4, flags 8 (from the top)
+ };
+ 
+ class CTexturePack {
+@@ -45,9 +45,9 @@
+     CTexturePack();
+ 
+     unsigned char unknown00[4];
+-    unsigned int count;
+-    GAME_PTR32(CTexturePackName) names;
+-    GAME_PTR32(GAME_PTR32(CTexture)) textures;
++    pc::BE<unsigned int> count;
++    pc::BEPtr32<CTexturePackName> names;
++    pc::BEPtr32<pc::BEPtr32<CTexture>> textures;
+ };
+ 
+ #endif

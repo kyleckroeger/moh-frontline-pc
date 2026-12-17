@@ -1,0 +1,29 @@
+--- a/include/game/UISParam_t.h
++++ b/include/game/UISParam_t.h
+@@ -12,15 +12,18 @@
+ 
+ struct UISString_t;
+ 
++// PC: a slot is big-endian, like the words of the raw screen file: a script's pointers reach both.
++typedef pc::BE<int> UISWord;
++
+ union UISParam_t {
+-    int value;
+-    unsigned int u;
+-    float f;
+-    GAME_PTR32(void) p;
+-    GAME_PTR32(UISParam_t) params;
+-    GAME_PTR32(int) words;
+-    GAME_PTR32(char) chars;
+-    GAME_PTR32(UISString_t) string;
++    UISWord value;
++    pc::BE<unsigned int> u;
++    pc::BE<float> f;
++    pc::BEScriptPtr<void> p;
++    pc::BEScriptPtr<UISParam_t> params;
++    pc::BEScriptPtr<UISWord> words;
++    pc::BEScriptPtr<char> chars;
++    pc::BEScriptPtr<UISString_t> string;
+ };
+ 
+ #endif

@@ -1,0 +1,13 @@
+--- a/src/ea/supxapf.cpp
++++ b/src/ea/supxapf.cpp
+@@ -32,8 +32,8 @@
+             state->data = SNDPKTPLAYI_get(state->handle, state->channel, &state->length, &frames);
+             if (state->data) {
+                 SND::XAFSTATE prediction;
+-                prediction.previous = ((short*)state->data)[0];
+-                prediction.previous2 = ((short*)state->data)[1];
++                prediction.previous = pc::readBE<short>(state->data);
++                prediction.previous2 = pc::readBE<short>((char*)state->data + 2);
+                 state->decoder->SetState(&prediction);
+                 state->data = (char*)state->data + 4;
+                 state->position = 0;

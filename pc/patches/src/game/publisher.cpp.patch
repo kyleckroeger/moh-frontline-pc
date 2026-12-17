@@ -1,0 +1,22 @@
+--- a/src/game/publisher.cpp
++++ b/src/game/publisher.cpp
+@@ -69,16 +69,16 @@
+ 
+ void CPublisher::RemoveObserver(IObserver& observer) {
+     dwi::hash_map<ISubject*, SItem>::value_type* p = sm_pThePublisher->m_map.m_data;
+-    bool valid = (int)p->first != -1 && (int)p->first != -2;
++    bool valid = p->first != (ISubject*)-1 && p->first != (ISubject*)-2;
+     if (!valid) {
+-        while ((int)(++p)->first == -1)
++        while ((++p)->first == (ISubject*)-1)
+             ;
+     }
+     while (p != sm_pThePublisher->m_map.m_data + sm_pThePublisher->m_map.m_size) {
+         if (p->second.m_observer == &observer) {
+             sm_pThePublisher->m_map.erase(p);
+         } else {
+-            while ((int)(++p)->first == -1)
++            while ((++p)->first == (ISubject*)-1)
+                 ;
+         }
+     }

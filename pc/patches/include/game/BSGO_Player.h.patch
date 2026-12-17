@@ -1,0 +1,15 @@
+--- a/include/game/BSGO_Player.h
++++ b/include/game/BSGO_Player.h
+@@ -28,10 +28,10 @@
+ 
+     int m_health;                          // +0x10, the first word of the script data
+     unsigned char unknown14[8];
+-    void* m_handle;                        // +0x1c
++    pc::ScriptPtr<void> m_handle;          // +0x1c
+     unsigned char unknown20[12];
+     CPlayerObject* m_player;               // +0x2c
+-    unsigned int m_proximityData[4];       // +0x30
++    __UINTPTR_TYPE__ m_proximityData[4];   // +0x30
+ };
+ 
+ #endif

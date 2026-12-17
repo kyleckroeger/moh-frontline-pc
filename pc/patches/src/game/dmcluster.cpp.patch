@@ -1,0 +1,11 @@
+--- a/src/game/dmcluster.cpp
++++ b/src/game/dmcluster.cpp
+@@ -29,7 +29,7 @@
+ struct DMSynthEntry {
+     unsigned char bone;
+     unsigned char parent;
+-    unsigned short t;
++    pc::BE<unsigned short> t;
+ };
+ 
+ #include "game/AnimMotFrame.h"

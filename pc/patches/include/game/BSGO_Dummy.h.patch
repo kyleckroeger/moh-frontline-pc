@@ -1,0 +1,11 @@
+--- a/include/game/BSGO_Dummy.h
++++ b/include/game/BSGO_Dummy.h
+@@ -20,7 +20,7 @@
+     virtual _ProximityData* GetProximityData() { return (_ProximityData*)m_proximity; }
+ 
+     ISceneNode* m_sceneNode;
+-    int m_proximity[4];
++    __UINTPTR_TYPE__ m_proximity[4];  // PC: a _ProximityData is 24 bytes
+ };
+ 
+ #endif

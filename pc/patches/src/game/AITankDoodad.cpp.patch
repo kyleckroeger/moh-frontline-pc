@@ -1,0 +1,11 @@
+--- a/src/game/AITankDoodad.cpp
++++ b/src/game/AITankDoodad.cpp
+@@ -32,6 +32,8 @@
+     m_filter = 0;
+ }
+ 
++static_assert(sizeof(CAIFilterTankObject) + 16 + sizeof(CAITankObject) <= sizeof(((CTankObject*)0)->m_aiFilterStorage));
++
+ void CAITankDoodad::Init(CTankObject* tank) {
+     m_filter = new (tank->m_aiFilterStorage) CAIFilterTankObject;
+     m_filter->LinkGameObject(this);

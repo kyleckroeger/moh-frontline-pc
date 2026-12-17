@@ -1,0 +1,111 @@
+--- a/src/game/bsmachin.cpp
++++ b/src/game/bsmachin.cpp
+@@ -51,9 +51,9 @@
+ static int* g_piIP;
+ static int* g_piFrame;
+ static int g_iStopThread;
+-static int** g_piCodeBase;
++static GAME_PTR32(int)* g_piCodeBase;
+ static int* g_piGlobals;
+-static BSStateView** g_ppsteStateEntries;
++static GAME_PTR32(BSStateView)* g_ppsteStateEntries;
+ BSMachineThread_struct* g_pbmtThread;
+ static void* g_pObj;
+ static BSMessageListView* g_MessageList;
+@@ -85,7 +85,7 @@
+ void BSOpCodeFunc_NEXTSTATE() {
+     int registerMessages;
+     BSMachineThread_struct *thread;
+-    BSStateView **states;
++    GAME_PTR32(BSStateView) *states;
+     int nextState;
+     int depth;
+     bool foundExit;
+@@ -184,7 +184,7 @@
+         g_piStackTop = g_piFrame + 1;
+         code = event->code;
+         *reinterpret_cast<unsigned int *>(g_piStackTop - 1) = nextState;
+-        *reinterpret_cast<BSObject **>(g_piStackTop) = g_pBSObject;
++        *g_piStackTop = pc::scriptSlot(g_pBSObject);
+         g_piIP = g_piCodeBase[code >> 24] + (code & 0x00ffffff);
+     }
+ }
+@@ -201,7 +201,7 @@
+ void BSOpCodeFunc_RETURN() {
+     int* previousFrame = g_piFrame;
+     int* saved = previousFrame + ((unsigned int)*g_piIP >> 24);
+-    g_piFrame = reinterpret_cast<int*>(saved[0]);
++    g_piFrame = pc::scriptPointer<int>(saved[0]);
+     if ((*g_piIP >> 16) & 0xff) {
+         int* previousTop = g_piStackTop;
+         g_piStackTop = previousFrame;
+@@ -209,7 +209,7 @@
+     } else {
+         g_piStackTop = previousFrame - 1;
+     }
+-    g_piIP = reinterpret_cast<int*>(saved[1]);
++    g_piIP = pc::scriptPointer<int>(saved[1]);
+ }
+ 
+ void BSOpCodeFunc_BIFNCALL() {
+@@ -223,8 +223,8 @@
+     int* previousTop = g_piStackTop;
+     int argumentCount = (*ip >> 16) & 0xff;
+     g_piStackTop = previousTop + 2;
+-    previousTop[1] = reinterpret_cast<int>(g_piFrame);
+-    previousTop[2] = reinterpret_cast<int>(ip + 2);
++    previousTop[1] = pc::scriptSlot(g_piFrame);
++    previousTop[2] = pc::scriptSlot(ip + 2);
+     g_piFrame = previousTop - argumentCount + 1;
+     unsigned int target = ip[1];
+     g_piIP = g_piCodeBase[target >> 24] + (target & 0x00ffffff);
+@@ -235,7 +235,7 @@
+     int field = (instruction >> 16) & 0xff;
+     xyzProperty_Struct* properties;
+     if (instruction >> 24)
+-        properties = (xyzProperty_Struct*)reinterpret_cast<TriggerObject_struct*>(g_piFrame[3])->core;
++        properties = (xyzProperty_Struct*)pc::scriptPointer<TriggerObject_struct>(g_piFrame[3])->core;
+     else
+         properties = (xyzProperty_Struct*)g_pBSObject->triggerObject->core;
+     ++g_piStackTop;
+@@ -244,18 +244,21 @@
+ }
+ 
+ void BSOpCodeFunc_LS() {
+-    int value = (int)g_pBSObject->scriptClass->strings[BSInstructionArgument()];
++    int value = pc::scriptSlot(g_pBSObject->scriptClass->strings[BSInstructionArgument()]);
+     *++g_piStackTop = value;
+     ++g_piIP;
+ }
+ 
+ void BSOpCodeFunc_LM() {
+-    *g_piStackTop = reinterpret_cast<int*>(*g_piStackTop)[BSInstructionArgument()];
++    // PC: a null pointer reads 0 and stores nothing; on the GameCube address 0 is ordinary memory.
++    const int* base = pc::scriptPointer<int>(*g_piStackTop);
++    *g_piStackTop = base ? base[BSInstructionArgument()] : 0;
+     ++g_piIP;
+ }
+ 
+ void BSOpCodeFunc_SM() {
+-    reinterpret_cast<int*>(*g_piStackTop)[BSInstructionArgument()] = g_piStackTop[-1];
++    if (int* base = pc::scriptPointer<int>(*g_piStackTop))
++        base[BSInstructionArgument()] = g_piStackTop[-1];
+     g_piStackTop -= 2;
+     ++g_piIP;
+ }
+@@ -598,13 +601,13 @@
+ int BSExecuteThread(BSObject* object, BSMachineThread_struct* thread) {
+     BSObject* savedObject = g_pBSObject;
+     BSMachineThread_struct* savedThread = g_pbmtThread;
+-    int** savedCodeBase;
++    GAME_PTR32(int)* savedCodeBase;
+     int* savedStackTop;
+     int* savedFrame;
+     int* savedIP;
+     int* savedGlobals;
+     int savedBIFIndex;
+-    BSStateView** savedStates;
++    GAME_PTR32(BSStateView)* savedStates;
+     void* savedObj;
+ 
+     g_pBSObject = object;

@@ -1,0 +1,11 @@
+--- a/src/game/box.cpp
++++ b/src/game/box.cpp
+@@ -8,7 +8,7 @@
+ // Inferred: the inline helpers' names and forms.
+ #include <math.h>
+ #undef fabs
+-inline double fabs(double x) { return __fabs(x); }
++// PC: fabs is the one in <math.h>
+ 
+ #include "game/CVector3.h"
+ #include "game/CMatrix.h"

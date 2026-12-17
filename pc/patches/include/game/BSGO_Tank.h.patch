@@ -1,0 +1,15 @@
+--- a/include/game/BSGO_Tank.h
++++ b/include/game/BSGO_Tank.h
+@@ -24,10 +24,10 @@
+     virtual _ProximityData* GetProximityData();
+ 
+     int m_health;
+-    void* m_scriptData;
++    pc::ScriptPtr<void> m_scriptData;
+     unsigned char unknown18[204];
+     ISceneNode* m_node;
+-    int m_proximity[4];
++    __UINTPTR_TYPE__ m_proximity[4];  // PC: a _ProximityData is 24 bytes
+ };
+ 
+ #endif

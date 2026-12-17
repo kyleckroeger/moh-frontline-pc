@@ -1,0 +1,19 @@
+--- a/src/ea/systask.cpp
++++ b/src/ea/systask.cpp
+@@ -1,6 +1,7 @@
+ // Synchronous system tasks: a table of 16 callbacks that SYNCTASK_run calls
+ // once their tick deadline has passed. The entry layout is inferred from the
+ // offsets; its type and member names are not original.
++#include <pc/os.h>
+ typedef int (*SyncTaskFunc)(int, int);
+ 
+ struct SyncTaskEntry {
+@@ -66,6 +67,8 @@
+     int i;
+     int result = 0;
+ 
++    pcOSSafePoint();  // PC: loops that wait for the file thread or the timer call this and nothing else
++
+     lastsystemtask = libticks;
+     for (i = 0; i < 16; i++) {
+         SyncTaskFunc func = systemtasksubs[i].func;

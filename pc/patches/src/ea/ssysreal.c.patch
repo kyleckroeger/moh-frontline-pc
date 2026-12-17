@@ -1,0 +1,11 @@
+--- a/src/ea/ssysreal.c
++++ b/src/ea/ssysreal.c
+@@ -94,7 +94,7 @@
+             voice->envLevel += voice->envRate;
+         }
+         if (voice->envTime == 0) {
+-            int* stage;
++            pc::BE<int>* stage;
+             voice->envStage++;
+             if (voice->envStage >= voice->envStages) {
+                 SNDstop(voice->handle);

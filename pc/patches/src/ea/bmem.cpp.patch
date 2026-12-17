@@ -1,0 +1,36 @@
+--- a/src/ea/bmem.cpp
++++ b/src/ea/bmem.cpp
+@@ -10,23 +10,29 @@
+ 
+ static void AddNewPool(BPoolMan* man, BPool* pool, unsigned int count);
+ 
++/* PC: a node holds an 8-byte pointer, and the manager no longer fits the 32 bytes before the first pool */
++static const int POOL_OFFSET = (sizeof(BPoolMan) + 31) & ~31;
++static inline unsigned int nodesize(unsigned int size) {
++    size = size > sizeof(BNode) ? size : sizeof(BNode);
++    return size + (sizeof(BNode) - 1) & ~(sizeof(BNode) - 1);
++}
++
+ extern "C" BPoolMan* NEW_BPoolMan(unsigned int count, unsigned int size) {
+-    BPoolMan* man = (BPoolMan*)MEM_alloc("BPoolMan", count * size + 96, mb_default);
++    BPoolMan* man = (BPoolMan*)MEM_alloc("BPoolMan", count * nodesize(size) + POOL_OFFSET + 64, mb_default);
+ 
+     CON_BPoolMan(man, count, size);
+     return man;
+ }
+ 
+ extern "C" void CON_BPoolMan(BPoolMan* man, unsigned int count, unsigned int size) {
+-    size = size > 4 ? size : 4;
+-    size = size + 3 & ~3;
++    size = nodesize(size);
+     count = count > 1 ? count : 1;
+     man->next = (BPool*)man;
+     man->tail = (BPool*)man;
+     man->free.head = (BNode*)&man->free.head;
+     man->free.tail = (BNode*)&man->free.head;
+     man->size = size;
+-    AddNewPool(man, (BPool*)((char*)man + 32), count);
++    AddNewPool(man, (BPool*)((char*)man + POOL_OFFSET), count);
+ }
+ 
+ extern "C" void BFree(BPoolMan* man, void* element) {

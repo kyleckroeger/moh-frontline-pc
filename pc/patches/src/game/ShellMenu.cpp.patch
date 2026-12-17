@@ -1,0 +1,271 @@
+--- a/src/game/ShellMenu.cpp
++++ b/src/game/ShellMenu.cpp
+@@ -3145,7 +3145,14 @@
+     m_value19a5 = 1;
+ }
+ 
+-int CShellMenu::PassLevelsCompletedToIStudio(int* out) {
++// PC: the screens' arrays are in the raw (big-endian) screen file.
++template <int N>
++static inline void PassWords(pc::BE<int>* out, const int (&values)[N]) {
++    for (int i = 0; i < N; i++)
++        out[i] = values[i];
++}
++
++int CShellMenu::PassLevelsCompletedToIStudio(pc::BE<int>* out) {
+     int status[24];
+     int i;
+ 
+@@ -3154,27 +3161,27 @@
+         if (status[i] > 0)
+             status[i] = 1;
+     }
+-    memcpy(out, status, sizeof(status));
++    PassWords(out, status);
+     return 24;
+ }
+ 
+-int CShellMenu::PassLevelsRatingsToIStudio(int* out) {
++int CShellMenu::PassLevelsRatingsToIStudio(pc::BE<int>* out) {
+     int ratings[24];
+ 
+     GetAllLevelsStarStatus(ratings);
+-    memcpy(out, ratings, sizeof(ratings));
++    PassWords(out, ratings);
+     return 24;
+ }
+ 
+-int CShellMenu::PassMedalStatusToIStudio(int* out) {
++int CShellMenu::PassMedalStatusToIStudio(pc::BE<int>* out) {
+     int status[9];
+ 
+     GetMedalStatus(status);
+-    memcpy(out, status, sizeof(status));
++    PassWords(out, status);
+     return 9;
+ }
+ 
+-int CShellMenu::PassSecretsToIStudio(int* out) {
++int CShellMenu::PassSecretsToIStudio(pc::BE<int>* out) {
+     int status[10];
+     int values[20];
+     int i;
+@@ -3189,11 +3196,11 @@
+             values[i * 2 + 1] = 0;
+         }
+     }
+-    memcpy(out, values, sizeof(values));
++    PassWords(out, values);
+     return 10;
+ }
+ 
+-void CShellMenu::SetupAudioSettings(int* settings) {
++void CShellMenu::SetupAudioSettings(pc::BE<int>* settings) {
+     m_audio.Store(0, settings[0]);
+     m_audio.Store(1, settings[1]);
+     m_audio.Store(2, settings[2]);
+@@ -3230,18 +3237,18 @@
+ }
+ 
+ void CShellMenu::ResetAudio() {
+-    int settings[3];
++    pc::BE<int> settings[3];
+     PassAudioSettingToIStudio(settings);
+     SetupAudioSettings(settings);
+ }
+ 
+-int CShellMenu::PassAudioSettingToIStudio(int* out) {
++int CShellMenu::PassAudioSettingToIStudio(pc::BE<int>* out) {
+     int settings[3];
+ 
+     settings[0] = m_audio.Get(0);
+     settings[1] = m_audio.Get(1);
+     settings[2] = m_audio.Get(2);
+-    memcpy(out, settings, sizeof(settings));
++    PassWords(out, settings);
+     return 3;
+ }
+ 
+@@ -3260,7 +3267,7 @@
+     count = m_journalSpriteCounts[entry];
+     for (i = 0; i < count; i++) {
+         if (LibraryInfo[11].objects[first + i]) {
+-            delete (CSprite*)LibraryInfo[11].objects[first + i];
++            delete GAME_FROM_ADDR32(CSprite, LibraryInfo[11].objects[first + i]);
+             LibraryInfo[11].objects[first + i] = 0;
+         }
+     }
+@@ -3268,7 +3275,7 @@
+     m_journalEntry = -1;
+ }
+ 
+-void CShellMenu::SetupControllerOptionsSettings(int* settings) {
++void CShellMenu::SetupControllerOptionsSettings(pc::BE<int>* settings) {
+     m_options.Set(0, settings[0]);
+     m_options.Set(1, settings[1]);
+     m_options.Set(2, settings[2]);
+@@ -3276,14 +3283,14 @@
+     m_difficultyLocked = 1;
+ }
+ 
+-int CShellMenu::PassControllerOptionsSettingToIStudio(int* out) {
++int CShellMenu::PassControllerOptionsSettingToIStudio(pc::BE<int>* out) {
+     int settings[4];
+ 
+     settings[0] = m_options.Get(0);
+     settings[1] = m_options.Get(1);
+     settings[2] = m_options.Get(2);
+     settings[3] = m_options.Get(3);
+-    memcpy(out, settings, sizeof(settings));
++    PassWords(out, settings);
+     return 4;
+ }
+ 
+@@ -3320,7 +3327,7 @@
+     }
+ }
+ 
+-unsigned char CShellMenu::GetGalleryMoviesUnlocked(int* movies, int* extras) {
++unsigned char CShellMenu::GetGalleryMoviesUnlocked(pc::BE<int>* movies, pc::BE<int>* extras) {
+     int movieFlags[12];
+     int extraFlags[5];
+ 
+@@ -3336,13 +3343,13 @@
+     movieFlags[9] = m_moviesUnlocked[9];
+     movieFlags[10] = m_moviesUnlocked[10];
+     movieFlags[11] = m_moviesUnlocked[11];
+-    memcpy(movies, movieFlags, sizeof(movieFlags));
++    PassWords(movies, movieFlags);
+     extraFlags[0] = m_extrasUnlocked[0];
+     extraFlags[1] = m_extrasUnlocked[1];
+     extraFlags[2] = m_extrasUnlocked[2];
+     extraFlags[3] = m_extrasUnlocked[3];
+     extraFlags[4] = m_extrasUnlocked[4];
+-    memcpy(extras, extraFlags, sizeof(extraFlags));
++    PassWords(extras, extraFlags);
+     return 12;
+ }
+ 
+@@ -3436,7 +3443,7 @@
+     }
+ }
+ 
+-void CShellMenu::SetupPlayersAdvancedMultiPlayerSettings(int player, int* in) {
++void CShellMenu::SetupPlayersAdvancedMultiPlayerSettings(int player, pc::BE<int>* in) {
+     m_mp.players[player].invertLook = in[0];
+     m_mp.players[player].crosshair = in[1];
+     m_mp.players[player].cookGrenades = in[2];
+@@ -3445,7 +3452,7 @@
+     m_mp.handicaps[player] = in[5];
+ }
+ 
+-int CShellMenu::PassPlayersAdvancedMultiPlayerSettingToIStudio(int player, int* out) {
++int CShellMenu::PassPlayersAdvancedMultiPlayerSettingToIStudio(int player, pc::BE<int>* out) {
+     int values[6];
+     values[0] = m_mp.players[player].invertLook;
+     values[1] = m_mp.players[player].crosshair;
+@@ -3453,7 +3460,7 @@
+     values[3] = m_mp.players[player].rumble;
+     values[4] = m_mp.players[player].radar;
+     values[5] = m_mp.handicaps[player];
+-    memcpy(out, values, sizeof(values));
++    PassWords(out, values);
+     return 6;
+ }
+ 
+@@ -3466,16 +3473,16 @@
+     strcpy(out, m_mp.players[player].name);
+ }
+ 
+-void CShellMenu::SetupPlayersModelAndTeamColorSettingForMultiplayer(int player, int* in) {
++void CShellMenu::SetupPlayersModelAndTeamColorSettingForMultiplayer(int player, pc::BE<int>* in) {
+     m_mp.players[player].character = in[0];
+     m_mp.players[player].id = in[1];
+ }
+ 
+-int CShellMenu::PassPlayersModelAndTeamColorSettingForMultiplayer(int player, int* out) {
++int CShellMenu::PassPlayersModelAndTeamColorSettingForMultiplayer(int player, pc::BE<int>* out) {
+     int values[2];
+     values[0] = m_mp.players[player].character;
+     values[1] = m_mp.players[player].id;
+-    memcpy(out, values, sizeof(values));
++    PassWords(out, values);
+     return 2;
+ }
+ 
+@@ -3487,7 +3494,7 @@
+     return m_mp.players[player].controller;
+ }
+ 
+-void CShellMenu::SetupMultiPlayerLevelSettings(int* in) {
++void CShellMenu::SetupMultiPlayerLevelSettings(pc::BE<int>* in) {
+     m_mp.weaponSetID = in[0];
+     m_mp.stage = in[1];
+     m_mp.timeLimit = in[2];
+@@ -3504,7 +3511,7 @@
+         m_mp.useScoreLimit = 0;
+ }
+ 
+-void CShellMenu::PassMultiPlayerLevelSettingsToIStudio(int* out) {
++void CShellMenu::PassMultiPlayerLevelSettingsToIStudio(pc::BE<int>* out) {
+     int values[6];
+     values[0] = m_mp.weaponSetID;
+     values[1] = m_mp.stage;
+@@ -3512,10 +3519,10 @@
+     values[3] = m_mp.scoreLimit;
+     values[4] = m_mp.friendlyFire;
+     values[5] = m_mp.musicTrack;
+-    memcpy(out, values, sizeof(values));
++    PassWords(out, values);
+ }
+ 
+-void CShellMenu::SetActivePlayers(int* windows) {
++void CShellMenu::SetActivePlayers(pc::BE<int>* windows) {
+     for (int i = 0; i < 4; i++) {
+         if (g_inputMgr.m_deviceMgr.IsReady(i) && windows[i] != 0)
+             m_mp.activePlayers[i] = i;
+@@ -3524,7 +3531,7 @@
+     }
+ }
+ 
+-void CShellMenu::Save_ActiveWindowsFromIStudio(int* windows) {
++void CShellMenu::Save_ActiveWindowsFromIStudio(pc::BE<int>* windows) {
+     int count = 0;
+     m_activeWindows[0] = windows[0];
+     m_activeWindows[1] = windows[1];
+@@ -3541,7 +3548,7 @@
+     m_mp.activeWindowCount = count;
+ }
+ 
+-void CShellMenu::Pass_ActiveWindowsToIStudio(int* out) {
++void CShellMenu::Pass_ActiveWindowsToIStudio(pc::BE<int>* out) {
+     int windows[4];
+ 
+     memset(windows, 0, sizeof(windows));
+@@ -3553,7 +3560,7 @@
+         windows[2] = m_activeWindows[2];
+     if (m_activeWindows[3] > 0)
+         windows[3] = m_activeWindows[3];
+-    memcpy(out, windows, sizeof(windows));
++    PassWords(out, windows);
+ }
+ 
+ int CShellMenu::Get_NumPlayers() {
+@@ -3570,7 +3577,7 @@
+     return count;
+ }
+ 
+-void CShellMenu::PassMP_StatsToIStudio(int player, int* values) {
++void CShellMenu::PassMP_StatsToIStudio(int player, pc::BE<int>* values) {
+     int stats[6];
+     stats[0] = m_mpStats[player].kills;
+     stats[1] = m_mpStats[player].teamKills;
+@@ -3587,7 +3594,7 @@
+             accuracy = 1.0f;
+     }
+     stats[5] = 100.0f * accuracy;
+-    memcpy(values, stats, 24);
++    PassWords(values, stats);
+ }
+ 
+ void CShellMenu::PassMP_PrefWeaponNameToIStudio(int player, char* name) {

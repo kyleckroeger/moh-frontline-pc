@@ -1,0 +1,13 @@
+--- a/include/game/CScreen.h
++++ b/include/game/CScreen.h
+@@ -24,7 +24,9 @@
+ #include "game/CColor.h"
+ #include "game/CRect.h"
+ 
+-#ifndef _DOLPHIN_GX_GXSTRUCT_H_
++#ifdef TARGET_PC
++#include <dolphin/gx/GXStruct.h>
++#elif !defined(_DOLPHIN_GX_GXSTRUCT_H_)
+ // The SDK's render mode record (dolphin/gx/GXStruct.h), for files that don't include the SDK.
+ typedef struct _GXRenderModeObj {
+     unsigned int viTVmode;

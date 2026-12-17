@@ -1,0 +1,12 @@
+--- a/src/game/scene.cpp
++++ b/src/game/scene.cpp
+@@ -919,6 +919,9 @@
+ 
+ void CScene::AddNodeExtents(ISceneNode& node) {
+     ISceneNode::SExtent extent;
++    // PC: the original leaves the value unset but copies the same one to all four entries, so starts sort before ends.
++    // clang drops that copy, and an end that came first emptied the active list below zero.
++    extent.value = 0.0f;
+     extent.node = &node;
+     extent.start = true;
+     node.m_extentMinX = &*m_extentsX.insert(m_extentsX.end(), extent);

@@ -1,0 +1,263 @@
+--- a/src/game/staticmesh.cpp
++++ b/src/game/staticmesh.cpp
+@@ -43,6 +43,9 @@
+ #include "game/StaticMeshFile.h"
+ #include "game/ShapeFile.h"
+ #include "game/GamePtr32.h"
++#include "game/CLight.h"
++#include "game/DwiContainers.h"
++#include <pc/gx_data.h>
+ 
+ extern "C" void* memset(void*, int, unsigned int);
+ 
+@@ -73,47 +76,9 @@
+ /* Inferred: the animated mesh data: the frame meshes at +8, their count and the ticks per frame. */
+ struct SAnimMeshData {
+     unsigned char unknown00[8];
+-    GAME_PTR32(StaticMesh*) m_meshes;
+-    int m_count;
+-    int m_ticksPerFrame;
+-};
+-
+-template <class T> __declspec(weak) void offsetPtr(T*& pointer, int base) {
+-    if (pointer)
+-        pointer = GAME_FROM_ADDR32(T, GAME_ADDR32(pointer) + base);
+-}
+-
+-/* inferred: a dynamic light object (position through slot +64) */
+-class DynamicLightView {
+-public:
+-    virtual void unknown08();
+-    virtual void unknown0c();
+-    virtual void unknown10();
+-    virtual void unknown14();
+-    virtual void unknown18();
+-    virtual void unknown1c();
+-    virtual void unknown20();
+-    virtual void unknown24();
+-    virtual void unknown28();
+-    virtual void unknown2c();
+-    virtual void unknown30();
+-    virtual void unknown34();
+-    virtual void unknown38();
+-    virtual void unknown3c();
+-    virtual void GetPosition(CVector3&) const;
+-
+-    unsigned char unknown04[172];
+-    float r;
+-    float g;
+-    float b;
+-    unsigned char unknown0bc[8];
+-    float radius;
+-};
+-
+-struct DynamicLightListView {
+-    DynamicLightView** begin;
+-    unsigned char unknown04[4];
+-    int count;
++    pc::BEPtr32<pc::BEPtr32<StaticMesh>> m_meshes;
++    pc::BE<int> m_count;
++    pc::BE<int> m_ticksPerFrame;
+ };
+ 
+ #include "game/CFog.h"
+@@ -224,48 +189,11 @@
+ #include "game/PlacementNew.h"
+ 
+ static inline int IsWrapped(unsigned int f) { unsigned int x = f & 8; return (-x | x) >> 31; }
+-static inline void WriteCP(char* p, char reg, unsigned int v) {
+-    p[0] = 8;
+-    p[1] = reg;
+-    *(unsigned int*)(p + 2) = v;
+-}
+-
+-static inline void WriteVCD(MSHDisplayList* list, char* p) {
+-    WriteCP(p + 0, -96, GAME_ADDR32(list->position) & 0x3fffffff);
+-    WriteCP(p + 6, -80, 12);
+-    WriteCP(p + 12, -95, GAME_ADDR32(list->color) & 0x3fffffff);
+-    WriteCP(p + 18, -79, 3);
+-    WriteCP(p + 24, -94, GAME_ADDR32(list->index) & 0x3fffffff);
+-    WriteCP(p + 30, -78, 4);
+-    WriteCP(p + 36, -92, GAME_ADDR32(list->texcoord) & 0x3fffffff);
+-    WriteCP(p + 42, -76, 8);
+-}
+-
+-static inline void FinishDL(MSHDisplayList* list, char* p) {
+-            p[48] = 0;
+-            if (list->flags & 4) {
+-                unsigned int c = list->count;
+-                p[49] = -104;
+-                *(short*)(p + 50) = c;
+-            } else {
+-                unsigned int c = list->count;
+-                p[49] = -112;
+-                *(short*)(p + 50) = c;
+-            }
+-            unsigned int size = list->count;
+-            int stride = 8;
+-            if (list->flags & 1)
+-                stride = 4;
+-            size = size * stride + 52;
+-            if (size & 31)
+-                size += 32 - (size & 31);
+-            list->count = size;
+-}
+-
++/* PC: the original writes the arrays' addresses and strides as CP commands in front of the list; here they go through
++   GXSetArray when it is drawn (pc/gx_data.h). count becomes the list's size, as in the original. */
+ static inline void BuildDL(MSHDisplayList* list) {
+-    char* p = (char*)(MSHVertex_GC*)list->commands;
+-    WriteVCD(list, p);
+-    FinishDL(list, p);
++    list->count = pc::gxBuildMeshList((MSHVertex_GC*)list->commands, list->flags & 4 ? 0x98 : 0x90, list->count,
++                                      !(list->flags & 1));
+ }
+ 
+ // The functions follow in reverse image order (deferred inlining emits them in reverse).
+@@ -281,7 +209,7 @@
+             BPDLight* light;
+             int i;
+             SLightParam* param;
+-            light = g_pLightVolume->lights;
++            light = pc::scriptPointer<BPDLight>(g_pLightVolume->lights.raw());
+             param = &g_LightParam;
+             count = 0;
+             dir = g_LightParam.dir[0];
+@@ -310,20 +238,20 @@
+                 }
+                 }
+             }
+-            DynamicLightListView* lights = ((DynamicLightListView*)g_pContext->m_lights);
+-            if (lights && lights->count) {
+-                DynamicLightView* best = 0;
++            dwi::fast_vec<CLight*>* lights = g_pContext->m_lights;
++            if (lights && lights->size()) {
++                CLight* best = 0;
+                 float bestValue = 0.0f;
+                 CVector3 eye(g_pContext->m_localToWorld->pos);
+-                DynamicLightView** it;
+-                for (it = lights->begin; it != ((DynamicLightListView*)g_pContext->m_lights)->begin + ((DynamicLightListView*)g_pContext->m_lights)->count; it++) {
++                CLight** it;
++                for (it = lights->begin(); it != lights->end(); it++) {
+                     CVector3 p;
+                     (*it)->GetPosition(p);
+                     p.d.v[0] -= eye.d.v[0];
+                     p.d.v[1] -= eye.d.v[1];
+                     p.d.v[2] -= eye.d.v[2];
+                     float distance = p.LengthSquared();
+-                    float radius = (*it)->radius * (*it)->radius;
++                    float radius = (*it)->m_range * (*it)->m_range;
+                     if (distance < radius) {
+                         float value = 1.0f - distance / radius;
+                         if (value > bestValue) {
+@@ -347,9 +275,9 @@
+                         d.d.v[1] *= scale;
+                         d.d.v[2] *= scale;
+                     }
+-                    float r = best->r;
+-                    float g = best->g;
+-                    float b = best->b;
++                    float r = best->m_color[0];
++                    float g = best->m_color[1];
++                    float b = best->m_color[2];
+                     g_LightParam.dir[count][0] = d.d.v[0];
+                     g_LightParam.dir[count][1] = d.d.v[1];
+                     g_LightParam.dir[count][2] = d.d.v[2];
+@@ -422,7 +350,7 @@
+     for (j = 0; j < m_mesh->chunkCount; j++, chunk++) {
+         offsetPtr(chunk->node, base);
+         offsetPtr(chunk->material, base);
+-        offsetPtr(*(GAME_PTR32(void)*)&chunk->list, base);
++        offsetPtr(chunk->list, base);
+         list = (MSHDisplayList*)chunk->list;
+         if (list) {
+             offsetPtr(list->position, base);
+@@ -439,7 +367,11 @@
+         offsetPtr(node->first, base);
+         offsetPtr(node->second, base);
+         offsetPtr(node->chunk, base);
++        pc::wordsToHost(&node->axis0, 16); // PC: the axes and the centre
+     }
++    MSHAttachNode* attach = m_mesh->attachNodes;
++    for (k = 0; k < m_mesh->attachNodeCount; k++, attach++)
++        pc::wordsToHost(&attach->m_matrix, 16);
+     if (CMSHMatBin* first = m_mesh->materials) {
+         CRenderBin* old = g_MshSimpleBin.m_children;
+         g_MshSimpleBin.m_children = first;
+@@ -613,11 +545,12 @@
+ /* Out of line, inlined into CStaticMesh::Init; the copy was stripped (see the top). The material
+    record's shape offset is rebased and, for a shape in the file, the texture (and palette) object
+    is set up from it. */
+-CMSHMatBin::CMSHMatBin(int base) {
++CMSHMatBin::CMSHMatBin(int base) : m_gx(0) {
+     offsetPtr(m_shape, base);
+     if (m_shape) {
+-        Shape* shape = (Shape*)((char*)m_shape + m_shape->shapeOffset);
+-        if (((int)shape & 0x10) == 16) {
++        Shape* shape = (Shape*)((char*)(ShapeFile*)m_shape + m_shape->shapeOffset);
++        if ((GAME_ADDR32(shape) & 0x10) == 16) {
++            m_gx = pc::gxNewTexture(this);
+             unsigned char* palette = GetPalette(shape);
+             m_hasTlut = palette != 0;
+             switch (shape->format) {
+@@ -626,8 +559,8 @@
+                 int format = 9;
+                 if (shape->format == 24)
+                     format = 8;
+-                GXInitTexObjCI(&m_texObj, shape->data, shape->width, shape->height, (GXCITexFmt)format, (GXTexWrapMode)IsWrapped(m_flags), (GXTexWrapMode)(bool)((m_flags >> 3) & 1), 0, 0);
+-                GXInitTlutObj(&m_tlutObj, palette + 16, (GXTlutFmt)2, *(short*)(palette + 4));
++                GXInitTexObjCI(&m_gx->tex, shape->data, shape->width, shape->height, (GXCITexFmt)format, (GXTexWrapMode)IsWrapped(m_flags), (GXTexWrapMode)(bool)((m_flags >> 3) & 1), 0, 0);
++                GXInitTlutObj(&m_gx->tlut, palette + 16, (GXTlutFmt)2, ((ShapePalette*)palette)->count);
+                 break;
+             }
+             case 22:
+@@ -636,7 +569,7 @@
+                 if (shape->format == 30)
+                     format = 14;
+                 unsigned int flags = m_flags;
+-                GXInitTexObj(&m_texObj, shape->data, shape->width, shape->height, (GXTexFmt)format, (GXTexWrapMode)IsWrapped(flags), (GXTexWrapMode)(bool)((flags >> 3) & 1), 0);
++                GXInitTexObj(&m_gx->tex, shape->data, shape->width, shape->height, (GXTexFmt)format, (GXTexWrapMode)IsWrapped(flags), (GXTexWrapMode)(bool)((flags >> 3) & 1), 0);
+                 break;
+             }
+             default:
+@@ -752,16 +685,16 @@
+                 GXSetChanAmbColor(GX_COLOR0A0, ambient);
+                 GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
+             }
+-            MSHChunk* chunk = *(MSHChunk**)&((unsigned int*)t->m_data)[index + 36];
++            MSHChunk* chunk = *(GAME_PTR32(MSHChunk)*)&((unsigned int*)t->m_data)[index + 36];
+             CMSHMatBin* mat = chunk->material;
+             MSHDisplayList* list = chunk->list;
+             if (list) {
+-                if (mat->m_shape && mat != g_CurrMaterial) {
++                if (mat->m_shape && mat->m_gx && mat != g_CurrMaterial) {
+                     g_CurrMaterial = mat;
+                     GXSetCullMode((GXCullMode)((mat->m_flags & 1) ^ 1));
+                     if (mat->m_hasTlut)
+-                        GXLoadTlut(&mat->m_tlutObj, GX_TLUT0);
+-                    GXLoadTexObj(&mat->m_texObj, GX_TEXMAP0);
++                        GXLoadTlut(&mat->m_gx->tlut, GX_TLUT0);
++                    GXLoadTexObj(&mat->m_gx->tex, GX_TEXMAP0);
+                 }
+                 if (list->flags & 1) {
+                     if (CurIndexType != 1) {
+@@ -778,7 +711,9 @@
+                     GXSetVtxDesc(GX_VA_TEX0, GX_INDEX16);
+                     CurIndexType = 2;
+                 }
+-                GXCallDisplayList(list->commands, list->count);
++                pc::GxMeshArrays arrays = {(float*)list->position, (unsigned char*)list->color,
++                                           (unsigned int*)list->index, (float*)list->texcoord};
++                pc::gxCallMeshList((MSHVertex_GC*)list->commands, list->count, arrays);
+             }
+             next = *(unsigned int*)&((unsigned int*)t->m_data)[index + 37];
+             index += 38;
+@@ -804,7 +739,7 @@
+ void CStaticAnimMesh::Init(void* data, bool relocate) {
+     m_data = (SAnimMeshData*)data;
+     if (relocate) {
+-        Relocate((int)m_data);
++        Relocate(GAME_ADDR32(m_data));
+         m_mesh = m_data->m_meshes[0];
+     } else {
+         m_mesh = m_data->m_meshes[0];

@@ -1,0 +1,18 @@
+--- a/include/game/CSoundTable.h
++++ b/include/game/CSoundTable.h
+@@ -45,11 +45,11 @@
+         union {
+             signed char m_byte;
+             struct {
+-                signed char m_type14 : 1;
+-                signed char m_flag40 : 1;
+-                signed char m_scheduled : 1;
++                signed char m_kind : 4;  // PC: bit-fields start at the low bit
+                 signed char m_positioned : 1;
+-                signed char m_kind : 4;
++                signed char m_scheduled : 1;
++                signed char m_flag40 : 1;
++                signed char m_type14 : 1;
+             } m_bits;
+         } m_mode;                           // +0x2
+         short m_pitchMin;                   // +0x4

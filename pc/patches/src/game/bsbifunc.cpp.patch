@@ -1,0 +1,1108 @@
+--- a/src/game/bsbifunc.cpp
++++ b/src/game/bsbifunc.cpp
+@@ -174,7 +174,7 @@
+ 
+ struct MPWeaponSetView {
+     unsigned char unknown00[8];
+-    MPWeaponSetDataView* data;
++    GAME_PTR32(MPWeaponSetDataView) data;
+ };
+ 
+ struct HitInfoView {
+@@ -318,7 +318,7 @@
+ enum EDumpType {};
+ 
+ struct MatchListView {
+-    aistatus_match* list;
++    pc::ScriptPtr<aistatus_match> list;  // PC: scripts read it as a word
+ };
+ 
+ enum DWI_ATTACHMENT_CRC_ENUM {};
+@@ -366,9 +366,9 @@
+ #include "game/CPathNodeList.h"
+ 
+ struct HintText {
+-    int a;
+-    int b;
+-    int c;
++    const char* a;
++    const char* b;
++    const char* c;  // PC: an int, the next text to show
+ };
+ 
+ extern "C" {
+@@ -387,7 +387,7 @@
+ bool BSObjectTriggerEvent(BSObject*, unsigned short, void*, BSObject*, bool);
+ bool DoMMGPointCheck(BSObject* checker, int other, int, int, int*, int* result);
+ void PromptUserMessage(char*, PopUpMessageHandler*, PopUpMessage*);
+-int* CreateObject(TriggerObject_struct*, int, void*);
++void* CreateObject(TriggerObject_struct*, int, void*);
+ float MathFunGetPanAngleDiffNoRoll(CVector3*, CVector3*, CVector3*);
+ float MathFunGetTiltAngleDiffNoRoll(CVector3*, CVector3*, CVector3*, CVector3*);
+ void SetFog(CColor&, float, float);
+@@ -432,7 +432,12 @@
+ void DestroySubHierObject(CHierObject*, int);
+ void SwapHierObject(CHierObject*, int, int);
+ void CreateSubHierObject(CHierObject*, int, int, DWI_ATTACHMENT_CRC_ENUM);
+-int* CreateRootHierObject(TriggerObject_struct*, int);
++BSGO_Basic* CreateRootHierObject(TriggerObject_struct*, int);
++
++// PC: a created object's script object, as a script slot (the original reads the object's first word).
++static inline int CreatedScript(void* created) {
++    return created ? pc::scriptSlot(((BSGO_Basic*)created)->m_object) : 0;
++}
+ void BSRegisterTimerEvent(int, unsigned short, BSObject*, void*, ETimerReplaceMethod);
+ void BIFunc_PlayerCanCookGrenades(int** stack, void* object);
+ void BIFunc_PlayerHasMeleeWeapon(int** stack, void* object);
+@@ -625,7 +630,7 @@
+ }
+ 
+ static inline BSObject* ReadObject(int* p) {
+-    return *(BSObject**)p;
++    return pc::scriptPointer<BSObject>(*p);
+ }
+ 
+ inline CAIObject* GetAIObject(void* object) {
+@@ -940,7 +945,7 @@
+     CAIDoodad* doodad = ((ISceneNode*)object)->GetAIDoodad();
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     doodad->m_filter->SetupTargetMatchList((aifilter_target_mode)*(*stack - (count - 1)),
+-                                 *(aistatus_match**)*(*stack - (count - 2)), *(*stack - (count - 3)));
++                                 *pc::scriptPointer<pc::ScriptPtr<aistatus_match> >(*(*stack - (count - 2))), *(*stack - (count - 3)));
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+@@ -957,10 +962,10 @@
+     CAIObject* other;
+     BSObject* target;
+     CAIDoodad* doodad = ((ISceneNode*)object)->GetAIDoodad();
+-    target = *(BSObject**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    target = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     ai = doodad->m_filter->m_aiObject;
+     bool result;
+-    if (!target || target == (BSObject*)0xffffffff) {
++    if (!target || target == (BSObject*)-1) {
+         ai->SetTarget(0);
+         result = false;
+     } else {
+@@ -993,7 +998,7 @@
+ 
+ void BIFunc_AIGetSoldierMatchListStruct(int** stack, void* object) {
+     BSValueView value;
+-    value.i = (int)&((ISceneNode*)object)->GetAIDoodad()->data10;
++    value.i = pc::scriptSlot(&((ISceneNode*)object)->GetAIDoodad()->data10);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     *(BSValueView*)*stack = value;
+ }
+@@ -1073,7 +1078,7 @@
+     CAIObject* ai;
+     CAIObject* target;
+     BSObject* script;
+-    script = *(BSObject**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    script = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     ai = GetAIObject(object);
+     target = 0;
+     CAIFilterObject* filter = GetAIFilter(script);
+@@ -1236,7 +1241,7 @@
+     float b = BSArgFloat(stack, 5);
+     CAIFilterObject* filter = ((ISceneNode*)object)->GetAIDoodad()->m_filter;
+     if (useNode)
+-        value = GetCoverPointIndex(filter->m_aiObject->ChooseCoverPoint(type, *(const ISceneNode**)(*stack - (count - 3)), a, b));
++        value = GetCoverPointIndex(filter->m_aiObject->ChooseCoverPoint(type, pc::scriptPointer<const ISceneNode>(*(*stack - (count - 3))), a, b));
+     else
+         value = GetCoverPointIndex(filter->m_aiObject->ChooseCoverPoint(type, 0, a, b));
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+@@ -1257,7 +1262,7 @@
+     ISceneNode* from;
+     bool found;
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    from = (ISceneNode*)*(*stack - (count - 1));
++    from = pc::scriptPointer<ISceneNode>(*(*stack - (count - 1)));
+     distance = *(float*)(*stack - (count - 2));
+     doodad = ((ISceneNode*)object)->GetAIDoodad();
+     found = false;
+@@ -1294,7 +1299,7 @@
+ }
+ 
+ void BIFunc_AIFireMMGAtCurrentTarget(int** stack, void* object) {
+-    BSObject* gun = *(BSObject**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    BSObject* gun = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (gun) {
+         TriggerObject_struct* trigger;
+         ISceneNode* self = (ISceneNode*)object;
+@@ -1339,7 +1344,7 @@
+         found = true;
+         break;
+     case 3: {
+-        BSObject* target = (BSObject*)*(*stack - (count - 2));
++        BSObject* target = pc::scriptPointer<BSObject>(*(*stack - (count - 2)));
+         if (target) {
+             target->basic->GetSceneNode()->GetPosition(pos);
+             found = true;
+@@ -1348,7 +1353,7 @@
+     }
+     case 4:
+     case 5: {
+-        BSObject* target = (BSObject*)*(*stack - (count - 2));
++        BSObject* target = pc::scriptPointer<BSObject>(*(*stack - (count - 2)));
+         if (target) {
+             PlacementView* placement;
+             found = true;
+@@ -1358,7 +1363,7 @@
+         break;
+     }
+     case 6: {
+-        PlacementView* placement = ((PlacementView*)((BSObject*)*(*stack - (count - 2)))->triggerObject->core);
++        PlacementView* placement = ((PlacementView*)pc::scriptPointer<BSObject>(*(*stack - (count - 2)))->triggerObject->core);
+         CMatrix matrix;
+         placement->orientation.GetMatrix(matrix);
+         found = true;
+@@ -1369,11 +1374,11 @@
+         break;
+     }
+     case 7:
+-        ((ISceneNode*)*(*stack - (count - 2)))->GetPosition(pos);
++        pc::scriptPointer<ISceneNode>(*(*stack - (count - 2)))->GetPosition(pos);
+         found = true;
+         break;
+     case 8: {
+-        BSVectorView* vector = (BSVectorView*)*(*stack - (count - 2));
++        BSVectorView* vector = pc::scriptPointer<BSVectorView>(*(*stack - (count - 2)));
+         CPathNode* node;
+         pos.d.v[0] = vector->x;
+         pos.d.v[1] = vector->y;
+@@ -1388,7 +1393,7 @@
+         break;
+     }
+     case 10: {
+-        BSObject* target = (BSObject*)*(*stack - (count - 2));
++        BSObject* target = pc::scriptPointer<BSObject>(*(*stack - (count - 2)));
+         if (target) {
+             PlacementView* placement = ((PlacementView*)target->triggerObject->core);
+             pos.Set(placement->x, placement->y, placement->z);
+@@ -1691,20 +1696,20 @@
+ }
+ 
+ void BIFunc_SendEventSelf(int** stack, void*) {
+-    BSObjectTriggerEvent((BSObject*)g_pBSObject, (*stack)[-1], (void*)(*stack)[0], (BSObject*)g_pBSObject, false);
++    BSObjectTriggerEvent((BSObject*)g_pBSObject, (*stack)[-1], pc::scriptPointer((*stack)[0]), (BSObject*)g_pBSObject, false);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+ void BIFunc_SendEventParent(int** stack, void*) {
+-    BSObjectTriggerEvent(g_pBSObject->triggerObject->bsObject, (*stack)[-1], (void*)(*stack)[0], (BSObject*)g_pBSObject, false);
++    BSObjectTriggerEvent(g_pBSObject->triggerObject->bsObject, (*stack)[-1], pc::scriptPointer((*stack)[0]), (BSObject*)g_pBSObject, false);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+ void BIFunc_SendEvent(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObject* target = (BSObject*)*(*stack - (count - 1));
++    BSObject* target = pc::scriptPointer<BSObject>(*(*stack - (count - 1)));
+     int event = *(*stack - (count - 2));
+-    void* data = (void*)*(*stack - (count - 3));
++    void* data = pc::scriptPointer(*(*stack - (count - 3)));
+     if (target && target != (BSObject*)-1)
+         BSObjectTriggerEvent(target, event, data, (BSObject*)g_pBSObject, false);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+@@ -1712,22 +1717,22 @@
+ 
+ void BIFunc_SendEventImmediate(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObjectTriggerEvent((BSObject*)*(*stack - (count - 1)), *(*stack - (count - 2)), (void*)*(*stack - (count - 3)),
++    BSObjectTriggerEvent(pc::scriptPointer<BSObject>(*(*stack - (count - 1))), *(*stack - (count - 2)), pc::scriptPointer(*(*stack - (count - 3))),
+                          (BSObject*)g_pBSObject, true);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+ void BIFunc_SendEventDelayed(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSRegisterTimerEvent(*(*stack - (count - 1)), *(*stack - (count - 3)), (BSObject*)*(*stack - (count - 2)),
+-                         (void*)*(*stack - (count - 4)), (ETimerReplaceMethod)1);
++    BSRegisterTimerEvent(*(*stack - (count - 1)), *(*stack - (count - 3)), pc::scriptPointer<BSObject>(*(*stack - (count - 2))),
++                         pc::scriptPointer(*(*stack - (count - 4))), (ETimerReplaceMethod)1);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+ void BIFunc_SendMessage(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     BSSendMessage(*(*stack - (count - 1)), (BSObject*)g_pBSObject, g_pBSObject->triggerObject, (BSObject*)g_pBSObject,
+-                  (void*)*(*stack - (count - 2)));
++                  pc::scriptPointer(*(*stack - (count - 2))));
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+@@ -1927,7 +1932,7 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int state = *(*stack - (count - 1));
+     int value = *(*stack - (count - 2));
+-    void* data = (void*)*(*stack - (count - 3));
++    void* data = pc::scriptPointer(*(*stack - (count - 3)));
+     ((CAnimObject*)user)->m_movePending = false;
+     ((CAnimObject*)user)->m_useTranslation = true;
+     object = (CAnimObject*)user;
+@@ -1941,7 +1946,7 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int state = *(*stack - (count - 1));
+     int value = *(*stack - (count - 2));
+-    void* data = (void*)*(*stack - (count - 3));
++    void* data = pc::scriptPointer(*(*stack - (count - 3)));
+     ((CAnimObject*)user)->m_movePending = true;
+     ((CAnimObject*)user)->m_useTranslation = true;
+     if (((CAnimObject*)user)->SetAnimationState(state, 1.0f, value, data) == -65536 &&
+@@ -1954,7 +1959,7 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int state = *(*stack - (count - 1));
+     int value = *(*stack - (count - 2));
+-    void* data = (void*)*(*stack - (count - 3));
++    void* data = pc::scriptPointer(*(*stack - (count - 3)));
+     ((CAnimObject*)user)->m_movePending = false;
+     ((CAnimObject*)user)->m_useTranslation = false;
+     if (((CAnimObject*)user)->SetAnimationState(state, 1.0f, value, data) == -65536 &&
+@@ -1967,8 +1972,8 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     unsigned short state = *(*stack - (count - 1));
+     int value = *(*stack - (count - 2));
+-    void* data = (void*)*(*stack - (count - 3));
+-    CAnimObject* object = (CAnimObject*)*(*stack - (count - 4));
++    void* data = pc::scriptPointer(*(*stack - (count - 3)));
++    CAnimObject* object = pc::scriptPointer<CAnimObject>(*(*stack - (count - 4)));
+     object->SetAnimationState(state, 1.0f, value, data);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+@@ -1981,12 +1986,12 @@
+ void BIFunc_RegisterTimerEvent(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     BSRegisterTimerEvent(*(*stack - (count - 1)), *(*stack - (count - 2)), (BSObject*)g_pBSObject,
+-                         (void*)*(*stack - (count - 3)), (ETimerReplaceMethod)0);
++                         pc::scriptPointer(*(*stack - (count - 3))), (ETimerReplaceMethod)0);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+ void BIFunc_EnableNonVisDestruct(int** stack, void* object) {
+-    ((NonVisDestructView*)object)->nonVisDestruct = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)) == 0;
++    ((CSoldierObject*)object)->m_flag3160 = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)) == 0;
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+@@ -2054,12 +2059,12 @@
+ 
+ void BIFunc_GetMyInstanceData(int** stack, void*) {
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    **stack = (int)g_pBSObject->basic->GetScriptData(); // a pointer in a 32-bit script stack slot (PC truncation hazard)
++    **stack = pc::scriptSlot(g_pBSObject->basic->GetScriptData());
+ }
+ 
+ void BIFunc_CreateChildRootHierObject(int** stack, void*) {
+     int object = 0;
+-    object = *CreateRootHierObject(g_pBSObject->triggerObject, *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
++    object = CreatedScript(CreateRootHierObject(g_pBSObject->triggerObject, *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1))));
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     **stack = *(int*)&object;
+ }
+@@ -2099,16 +2104,16 @@
+     switch (g_pBSObject->triggerObject->core->type) {
+     case 9:
+     case 14:
+-        value = (int)CreateObject(g_pBSObject->triggerObject, argument, 0);
++        value = pc::scriptSlot(CreateObject(g_pBSObject->triggerObject, argument, 0));
+         break;
+     case 3: {
+-        int* created = CreateObject(g_pBSObject->triggerObject, argument, 0);
++        void* created = CreateObject(g_pBSObject->triggerObject, argument, 0);
+         if (created)
+-            value = *created;
++            value = CreatedScript(created);
+         break;
+     }
+     default:
+-        value = *CreateObject(g_pBSObject->triggerObject, argument, 0);
++        value = CreatedScript(CreateObject(g_pBSObject->triggerObject, argument, 0));
+         break;
+     }
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+@@ -2119,13 +2124,13 @@
+     int target = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
+     switch (g_pBSObject->triggerObject->core->type) {
+     case 14:
+-        ((ISceneNode*)target)->MarkForDestruction(0);
++        pc::scriptPointer<ISceneNode>(target)->MarkForDestruction(0);
+         break;
+     case 9:
+-        ((CParticleSystem*)target)->DeActivate();
++        pc::scriptPointer<CParticleSystem>(target)->DeActivate();
+         break;
+     default: {
+-        BSObject* script = (BSObject*)target;
++        BSObject* script = pc::scriptPointer<BSObject>(target);
+         if (!script)
+             script = g_pBSObject;
+         if (script->basic)
+@@ -2298,7 +2303,7 @@
+     int repeat = *(*stack - (count - 4));
+     CAIObject* ai = ((ISceneNode*)object)->GetAIDoodad()->m_filter->m_aiObject;
+     if (HasTarget(ai))
+-        result = (int)g_DistanceToTargetSchedule.Register(g_pBSObject, time, (bool)repeat, nearSquared, farSquared, 0);
++        result = pc::scriptSlot(g_DistanceToTargetSchedule.Register(g_pBSObject, time, (bool)repeat, nearSquared, farSquared, 0));
+     else
+         BSObjectTriggerEvent(g_pBSObject, 69, 0, g_pBSObject, true);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+@@ -2320,7 +2325,7 @@
+     mode = *(*stack - (params - 1));
+     range = *(float*)(*stack - (params - 2));
+     angle = *(float*)(*stack - (params - 3));
+-    list = (MatchListView*)*(*stack - (params - 4));
++    list = pc::scriptPointer<MatchListView>(*(*stack - (params - 4)));
+     count = *(*stack - (params - 5));
+     time = *(*stack - (params - 6));
+     repeat = *(*stack - (params - 7)) != 0;
+@@ -2333,7 +2338,7 @@
+         filter->m_aiObject->SetupLineOfSightModeList(list->list, count, range);
+         break;
+     }
+-    int result = (int)g_TargetSearchSchedule.Register(g_pBSObject, time, repeat, mode, 0, 0);
++    int result = pc::scriptSlot(g_TargetSearchSchedule.Register(g_pBSObject, time, repeat, mode, 0, 0));
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     **stack = result;
+ }
+@@ -2342,7 +2347,7 @@
+     CAIDoodad* doodad = ((ISceneNode*)object)->GetAIDoodad();
+     unsigned short time = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 3));
+     doodad->m_filter->m_aiObject->SetupFieldOfViewCorpse(*(float*)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)), *(float*)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 2)));
+-    int result = (int)g_CorpseSearchSchedule.Register(g_pBSObject, time, true, 0, 0, 0);
++    int result = pc::scriptSlot(g_CorpseSearchSchedule.Register(g_pBSObject, time, true, 0, 0, 0));
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     **stack = result;
+ }
+@@ -2368,37 +2373,37 @@
+     target = *(args - (count - 4));
+     time = *(args - (count - 5));
+     flag = *(args - (count - 6));
+-    if (target && GetScriptFilter((BSObject*)target)) {
++    if (target && GetScriptFilter(pc::scriptPointer<BSObject>(target))) {
+         filter->SetTargetMode((aifilter_target_mode)0);
+         switch (mode) {
+         case 1:
+             break;
+         case 2:
+-            filter->m_aiObject->SetupFieldOfViewModeObject(GetScriptAIObject((BSObject*)target), range, angle);
++            filter->m_aiObject->SetupFieldOfViewModeObject(GetScriptAIObject(pc::scriptPointer<BSObject>(target)), range, angle);
+             break;
+         case 3:
+-            filter->m_aiObject->SetupLineOfSightModeObject(GetScriptAIObject((BSObject*)target), range);
++            filter->m_aiObject->SetupLineOfSightModeObject(GetScriptAIObject(pc::scriptPointer<BSObject>(target)), range);
+             break;
+         case 4: {
+-            CAIObject* other = GetScriptAIObject((BSObject*)target);
++            CAIObject* other = GetScriptAIObject(pc::scriptPointer<BSObject>(target));
+             CAIObject* self = filter->m_aiObject;
+             if (other == self->m_target) {
+-                self->SetupVisionSeekingMode(other, *(CAIFilterRealPosition*)((char*)self + 336), range);
++                self->SetupVisionSeekingMode(other, *(CAIFilterRealPosition*)&self->m_lookPoint, range);
+             } else {
+                 // the header's (fff) constructor; z and y are read first, as the original loads them
+-                float z = ((CAIFilterRealPosition*)((char*)other + 24))->z;
+-                float y = ((CAIFilterRealPosition*)((char*)other + 24))->y;
+-                CAIFilterRealPosition point(((CAIFilterRealPosition*)((char*)other + 24))->x, y, z);
++                float z = other->m_position.z;
++                float y = other->m_position.y;
++                CAIFilterRealPosition point(other->m_position.x, y, z);
+                 point.z += 0.8f;
+                 self->SetupVisionSeekingMode(other, point, range);
+             }
+             break;
+         }
+         case 5:
+-            filter->m_aiObject->SetupLineOfSightModeObject(GetScriptAIObject((BSObject*)target), range);
++            filter->m_aiObject->SetupLineOfSightModeObject(GetScriptAIObject(pc::scriptPointer<BSObject>(target)), range);
+             break;
+         }
+-        result = (int)g_TargetCheckSchedule.Register(g_pBSObject, time, (bool)flag, mode, (int)range, target);
++        result = pc::scriptSlot(g_TargetCheckSchedule.Register(g_pBSObject, time, (bool)flag, mode, (int)range, target));
+     } else {
+         BSObjectTriggerEvent(g_pBSObject, 69, 0, g_pBSObject, true);
+     }
+@@ -2408,14 +2413,14 @@
+ 
+ void BIFunc_RegisterBuddyPlayerCheck(int** stack, void* object) {
+     ((ISceneNode*)object)->GetAIDoodad();
+-    int result = (int)g_BuddyPlayerCheckSchedule.Register(g_pBSObject, BSArgInt(stack, 4), BSArgBool(stack, 5), BSArgBool(stack, 1), BSArgFloat(stack, 2), BSArgInt(stack, 3));
++    int result = pc::scriptSlot(g_BuddyPlayerCheckSchedule.Register(g_pBSObject, BSArgInt(stack, 4), BSArgBool(stack, 5), BSArgBool(stack, 1), BSArgFloat(stack, 2), BSArgInt(stack, 3)));
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     **stack = result;
+ }
+ 
+ void BIFunc_StopTargetSearch(int** stack, void* object) {
+     BSScheduleRegistrationRecord_struct* record =
+-        (BSScheduleRegistrationRecord_struct*)*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++        pc::scriptPointer<BSScheduleRegistrationRecord_struct>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (record)
+         g_TargetSearchSchedule.Unregister(record);
+     else
+@@ -2425,7 +2430,7 @@
+ 
+ void BIFunc_StopTargetCheck(int** stack, void* object) {
+     BSScheduleRegistrationRecord_struct* record =
+-        (BSScheduleRegistrationRecord_struct*)*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++        pc::scriptPointer<BSScheduleRegistrationRecord_struct>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (record)
+         g_TargetCheckSchedule.Unregister(record);
+     else
+@@ -2435,7 +2440,7 @@
+ 
+ void BIFunc_StopDistanceToTarget(int** stack, void* object) {
+     BSScheduleRegistrationRecord_struct* record =
+-        (BSScheduleRegistrationRecord_struct*)*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++        pc::scriptPointer<BSScheduleRegistrationRecord_struct>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (record)
+         g_DistanceToTargetSchedule.Unregister(record);
+     else
+@@ -2445,7 +2450,7 @@
+ 
+ void BIFunc_StopBuddyPlayerCheck(int** stack, void*) {
+     BSScheduleRegistrationRecord_struct* record =
+-        (BSScheduleRegistrationRecord_struct*)*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++        pc::scriptPointer<BSScheduleRegistrationRecord_struct>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (record)
+         g_BuddyPlayerCheckSchedule.Unregister(record);
+     else
+@@ -2532,10 +2537,10 @@
+ 
+     switch (which) {
+     case 1:
+-        iresult = (int)g_scene.GetPlayer(0)->GetScriptObject();
++        iresult = pc::scriptSlot(g_scene.GetPlayer(0)->GetScriptObject());
+         break;
+     case 2:
+-        iresult = (int)g_pBSObject;
++        iresult = pc::scriptSlot(g_pBSObject);
+         break;
+     case 3:
+         if (target) {
+@@ -2543,7 +2548,7 @@
+                 filter = self->GetAIDoodad()->m_filter;
+             else
+                 filter = 0;
+-            iresult = (int)filter->GetTargetScript();
++            iresult = pc::scriptSlot(filter->GetTargetScript());
+         }
+         break;
+     case 10:
+@@ -2808,14 +2813,14 @@
+     case 29:
+         if (self)
+             filter = self->GetAIDoodad()->m_filter;
+-        (*(ISceneNode**)((char*)*stack - targetOffset))->GetPosition(targetPos);
++        pc::scriptPointer<ISceneNode>(*(int*)((char*)*stack - targetOffset))->GetPosition(targetPos);
+         pos = targetPos;
+         iresult = filter->m_aiObject->IsObjectInFieldOfView(pos, value, 50.0f, false);
+         break;
+     case 30:
+         if (self)
+             filter = self->GetAIDoodad()->m_filter;
+-        (*(ISceneNode**)((char*)*stack - targetOffset))->GetPosition(targetPos);
++        pc::scriptPointer<ISceneNode>(*(int*)((char*)*stack - targetOffset))->GetPosition(targetPos);
+         pos = targetPos;
+         iresult = filter->m_aiObject->IsObjectReachable(pos);
+         break;
+@@ -2993,7 +2998,7 @@
+         break;
+     case 72:
+         if (target && target->basic)
+-            iresult = (int)target->basic->GetSceneNode();
++            iresult = pc::scriptSlot(target->basic->GetSceneNode());
+         break;
+     }
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+@@ -3008,7 +3013,7 @@
+     bool result = false;
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int which = *(*stack - (count - 1));
+-    BSObject* target = *(BSObject**)(*stack - (count - 2));
++    BSObject* target = pc::scriptPointer<BSObject>(*(*stack - (count - 2)));
+     int value = *(*stack - (count - 3));
+ 
+     switch (which) {
+@@ -3103,7 +3108,7 @@
+ void BIFunc_MakeNoiseFromInputTrigger(int** stack, void* object) {
+     ENoiseType type;
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    TriggerObject_struct* trigger = *(TriggerObject_struct**)(*stack - (count - 1));
++    TriggerObject_struct* trigger = pc::scriptPointer<TriggerObject_struct>(*(*stack - (count - 1)));
+     float loudness = *(float*)(*stack - (count - 3));
+     if (*(*stack - (count - 2)) == 0)
+         type = NOISE_TYPE_51;
+@@ -3167,9 +3172,9 @@
+         CVector3 position;
+         g_pBSObject->basic->GetSceneNode()->GetPosition(position);
+         radius *= radius;
+-        WaypointView* waypoint = (WaypointView*)g_aigAIFilterGlobalObject.GetClosestWaypointByType(proximity->leaf, (const CAIFilterRealPosition&)position, type, !any, radius);
++        TriggerObject_struct* waypoint = (TriggerObject_struct*)g_aigAIFilterGlobalObject.GetClosestWaypointByType(proximity->leaf, (const CAIFilterRealPosition&)position, type, !any, radius);
+         if (waypoint)
+-            value = waypoint->id;
++            value = pc::scriptSlot(waypoint->bsObject);
+         else
+             value = -1;
+     } else {
+@@ -3399,7 +3404,7 @@
+ 
+ void BIFunc_PlaySoundFromInputTrigger(int** stack, void* object) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    TriggerObject_struct* trigger = (TriggerObject_struct*)*(*stack - (count - 1));
++    TriggerObject_struct* trigger = pc::scriptPointer<TriggerObject_struct>(*(*stack - (count - 1)));
+     int sound = *(*stack - (count - 2));
+     int mode = *(*stack - (count - 3));
+     CVector3 offset;
+@@ -3448,7 +3453,7 @@
+     bool persistent;
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int mode = *(*stack - (count - 1));
+-    int* data = (int*)*(*stack - (count - 2));
++    int* data = pc::scriptPointer<int>(*(*stack - (count - 2)));
+     int handle = *(*stack - (count - 3));
+     int result = -1;
+     int schedule = *(*stack - (count - 4));
+@@ -3549,7 +3554,7 @@
+ 
+ void BIFunc_GetGenericSoundStructureMemory(int** stack, void*) {
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    **stack = (int)g_pGenericSoundMemory;
++    **stack = pc::scriptSlot(g_pGenericSoundMemory);
+ }
+ 
+ void BIFunc_FloatToInt(int** stack, void*) {
+@@ -3567,7 +3572,7 @@
+ }
+ 
+ void BIFunc_ResetParticleSystemRotation(int** stack, void*) {
+-    CParticleSystem* system = *(CParticleSystem**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    CParticleSystem* system = pc::scriptPointer<CParticleSystem>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (system) {
+         CMatrix matrix;
+         system->GetLocalToWorld(matrix);
+@@ -3583,7 +3588,7 @@
+     return 0;
+ }
+ 
+-__declspec(weak) void CParticleSystem::SetLocalToWorld(const CMatrix&) {
++__attribute__((used)) inline void CParticleSystem::SetLocalToWorld(const CMatrix&) {
+ }
+ 
+ void BIFunc_CreateParticleSystemByType(int** stack, void* object) {
+@@ -3613,15 +3618,15 @@
+     if (system)
+         system->SetLocalToWorld(matrix);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    **stack = *(int*)&system;
++    **stack = pc::scriptSlot(system);
+ }
+ 
+-__declspec(weak) void CParticleSystem::SetSystemInitialVelocity(CVector3) {
++__attribute__((used)) inline void CParticleSystem::SetSystemInitialVelocity(CVector3) {
+ }
+ 
+ void BIFunc_SetParticleSystemVelocity(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    CParticleSystem* system = *(CParticleSystem**)(*stack - (count - 1));
++    CParticleSystem* system = pc::scriptPointer<CParticleSystem>(*(*stack - (count - 1)));
+     float x = *(float*)(*stack - (count - 2));
+     float y = *(float*)(*stack - (count - 3));
+     float z = *(float*)(*stack - (count - 4));
+@@ -3633,7 +3638,7 @@
+ }
+ 
+ void BIFunc_DestroyParticleSystem(int** stack, void*) {
+-    CParticleSystem* system = *(CParticleSystem**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    CParticleSystem* system = pc::scriptPointer<CParticleSystem>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (system)
+         system->DeActivate();
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+@@ -3661,17 +3666,17 @@
+         light->SetTMLocalToWorld(matrix);
+     }
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    **stack = *(int*)&light;
++    **stack = pc::scriptSlot(light);
+ }
+ 
+ void BIFunc_DestroyLight(int** stack, void*) {
+-    ((ISceneNode*)*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)))->MarkForDestruction(0);
++    pc::scriptPointer<ISceneNode>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)))->MarkForDestruction(0);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+ void BIFunc_GetEventSystemMemBlock(int** stack, void*) {
+     BSValueView value;
+-    value.i = (int)BSEventGetEventMemoryBlock(32);
++    value.i = pc::scriptSlot(BSEventGetEventMemoryBlock(32));
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     *(BSValueView*)*stack = value;
+ }
+@@ -3680,7 +3685,7 @@
+     void* info = 0;
+     info = g_pBSObject->basic->GetEmbeddedHitReactionInfo();
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    **stack = *(int*)&info;
++    **stack = pc::scriptSlot(info);
+ }
+ 
+ void BIFunc_AddObjective(int** stack, void*) {
+@@ -3806,7 +3811,7 @@
+         waypoint = (MOH_wayPoint_Struct*)g_pTriggerObjects[arg].core;
+         break;
+     case 1:
+-        waypoint = (MOH_wayPoint_Struct*)((BSObject*)arg)->triggerObject->core;
++        waypoint = (MOH_wayPoint_Struct*)pc::scriptPointer<BSObject>(arg)->triggerObject->core;
+         break;
+     }
+     switch (info) {
+@@ -3871,7 +3876,7 @@
+     case 4: {
+         ((ISceneNode*)object)->GetAIDoodad();
+         bool flag = false;
+-        result = *(int*)&flag;
++        result = flag;
+         break;
+     }
+     case 5: {
+@@ -3897,7 +3902,7 @@
+             result = 1;
+         break;
+     case 7:
+-        result = IsMGUsed(((BSObject*)arg)->triggerObject);
++        result = IsMGUsed(pc::scriptPointer<BSObject>(arg)->triggerObject);
+         break;
+     case 8:
+         if (waypoint)
+@@ -4121,22 +4126,22 @@
+ }
+ 
+ void BIFunc_CatchGrenade(int** stack, void*) {
+-    (*(CThrownBullet**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)))->SomebodyCaughtYou();
++    pc::scriptPointer<CThrownBullet>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)))->SomebodyCaughtYou();
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+ void BIFunc_GetGrenadeTimer(int** stack, void*) {
+     int value = 0;
+-    value = (*(CThrownBullet**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)))->m_life;
++    value = pc::scriptPointer<CThrownBullet>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)))->m_life;
+     **stack = *(int*)&value;
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+ void BIFunc_SetGrenadeTimer(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    GrenadeTimerView* grenade = (GrenadeTimerView*)*(*stack - (count - 1));
++    CThrownBullet* grenade = pc::scriptPointer<CThrownBullet>(*(*stack - (count - 1)));
+     int time = *(*stack - (count - 2));
+-    grenade->timer = time;
++    grenade->m_life = time;
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+@@ -4302,8 +4307,8 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int crc = *(*stack - (count - 1));
+     float accuracy = *(float*)(*stack - (count - 2));
+-    BSObject* from = *(BSObject**)(*stack - (count - 3));
+-    BSObject* to = *(BSObject**)(*stack - (count - 4));
++    BSObject* from = pc::scriptPointer<BSObject>(*(*stack - (count - 3)));
++    BSObject* to = pc::scriptPointer<BSObject>(*(*stack - (count - 4)));
+     int boneId = *(*stack - (count - 5));
+     int index = 0;
+     int type = 0;
+@@ -4357,10 +4362,10 @@
+ 
+ void BIFunc_AttachToProp(int** stack, void* object) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObject* other = *(BSObject**)(*stack - (count - 1));
++    BSObject* other = pc::scriptPointer<BSObject>(*(*stack - (count - 1)));
+     int slot = *(*stack - (count - 2));
+     bool flag = BSArgBool(stack, 3);
+-    BSObject* prop = *(BSObject**)(*stack - (count - 4));
++    BSObject* prop = pc::scriptPointer<BSObject>(*(*stack - (count - 4)));
+     ISceneNode* node;
+     if (other)
+         node = other->basic->GetSceneNode();
+@@ -4380,8 +4385,8 @@
+ 
+ void BIFunc_AttachToWaypoint(int** stack, void* object) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObject* other = *(BSObject**)(*stack - (count - 1));
+-    BSObject* waypoint = *(BSObject**)(*stack - (count - 2));
++    BSObject* other = pc::scriptPointer<BSObject>(*(*stack - (count - 1)));
++    BSObject* waypoint = pc::scriptPointer<BSObject>(*(*stack - (count - 2)));
+     ISceneNode* node;
+     if (other)
+         node = other->basic->GetSceneNode();
+@@ -4402,7 +4407,7 @@
+ }
+ 
+ void BIFunc_DetachFromWaypoint(int** stack, void* object) {
+-    BSObject* other = *(BSObject**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    BSObject* other = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     ISceneNode* node;
+     if (other)
+         node = other->basic->GetSceneNode();
+@@ -4419,7 +4424,7 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int slot = *(*stack - (count - 1));
+     bool flag = BSArgBool(stack, 2);
+-    BSObject* prop = *(BSObject**)(*stack - (count - 3));
++    BSObject* prop = pc::scriptPointer<BSObject>(*(*stack - (count - 3)));
+     if (!prop)
+         prop = g_pBSObject;
+     CAttachableObject* attachable = (CAttachableObject*)prop->basic->GetSceneNode();
+@@ -4430,8 +4435,8 @@
+ 
+ void BIFunc_DetachFromProp(int** stack, void* object) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObject* other = *(BSObject**)(*stack - (count - 1));
+-    CAttachableObject* prop = (CAttachableObject*)(*(BSObject**)(*stack - (count - 2)))->basic->GetSceneNode();
++    BSObject* other = pc::scriptPointer<BSObject>(*(*stack - (count - 1)));
++    CAttachableObject* prop = (CAttachableObject*)pc::scriptPointer<BSObject>(*(*stack - (count - 2)))->basic->GetSceneNode();
+     ISceneNode* node;
+     if (other)
+         node = other->basic->GetSceneNode();
+@@ -4442,7 +4447,7 @@
+ }
+ 
+ void BIFunc_DetachPlayerFromProp(int** stack, void*) {
+-    BSObject* prop = *(BSObject**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    BSObject* prop = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (!prop)
+         prop = g_pBSObject;
+     CAttachableObject* attachable = (CAttachableObject*)prop->basic->GetSceneNode();
+@@ -4455,7 +4460,7 @@
+ 
+ void BIFunc_AttachToSoldier(int** stack, void* object) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObject* prop = *(BSObject**)(*stack - (count - 1));
++    BSObject* prop = pc::scriptPointer<BSObject>(*(*stack - (count - 1)));
+     int mode = *(*stack - (count - 2));
+     int arg = *(*stack - (count - 3));
+     CSoldierObject* soldier = (CSoldierObject*)object;
+@@ -4476,7 +4481,7 @@
+     BSValueView value;
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     value.i = -1;
+-    BSObject* prop = *(BSObject**)(*stack - (count - 1));
++    BSObject* prop = pc::scriptPointer<BSObject>(*(*stack - (count - 1)));
+     int arg = *(*stack - (count - 2));
+     CSoldierObject* soldier = (CSoldierObject*)object;
+     ISceneNode* node = prop->basic->GetSceneNode();
+@@ -4517,13 +4522,13 @@
+     }
+     if (object && keep) {
+         g_scene.Add(*object);
+-        CWeaponView* weapon = (CWeaponView*)(object->AsWeaponObject());
++        CWeapon* weapon = object->AsWeaponObject();
+         if (weapon)
+-            weapon->m_dropped = 1;
++            weapon->falling = 1;
+     } else if (object) {
+         // through ISceneNode*: the original emitted ISceneNode's weak copy here
+         if (((ISceneNode*)object)->GetScriptObject()) {
+-            BSGO_Basic* user = ((ScriptObjectView*)((ISceneNode*)object)->GetScriptObject())->user;
++            BSGO_Basic* user = ((ISceneNode*)object)->GetScriptObject()->basic;
+             if (user)
+                 DelayDestroyObject(user);
+         }
+@@ -4534,7 +4539,7 @@
+ void BIFunc_GetPropById(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int id = *(*stack - (count - 1));
+-    BSObject* self = *(BSObject**)(*stack - (count - 2));
++    BSObject* self = pc::scriptPointer<BSObject>(*(*stack - (count - 2)));
+     if (!self)
+         self = g_pBSObject;
+     CVector3 position;
+@@ -4581,7 +4586,7 @@
+         }
+     }
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    **stack = *(int*)&closest;
++    **stack = pc::scriptSlot(closest);
+ }
+ 
+ __declspec(weak) void CSoldierObject::SetMood(EMoodType mood) {
+@@ -4862,7 +4867,7 @@
+ 
+ void BIFunc_GiveEnemyGrenadeWeapon(int** stack, void* object) {
+     CSoldierObject* soldier = (CSoldierObject*)object;
+-    int type = (*(CGrenadeSourceView**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)))->GetGrenadeType();
++    int type = pc::scriptPointer<CBullet>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)))->GetScriptBulletType();
+     int crc;
+ 
+     switch (type) {
+@@ -4888,7 +4893,7 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int crc = *(*stack - (count - 1));
+     float accuracy = *(float*)(*stack - (count - 2));
+-    BSObject* from = *(BSObject**)(*stack - (count - 3));
++    BSObject* from = pc::scriptPointer<BSObject>(*(*stack - (count - 3)));
+     unsigned int pathId = *(*stack - (count - 4));
+     float position = *(float*)(*stack - (count - 5));
+     int boneId = *(*stack - (count - 6));
+@@ -5021,7 +5026,7 @@
+ 
+ void BIFunc_UpdateFragCount(int** sp, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObject* attackerObject = (BSObject*)*(*sp - (count - 1));
++    BSObject* attackerObject = pc::scriptPointer<BSObject>(*(*sp - (count - 1)));
+     EScriptBulletType bullet = (EScriptBulletType)*(*sp - (count - 2));
+     if (g_bInMultiplayerMode) {
+         if (!attackerObject)
+@@ -5127,9 +5132,9 @@
+ 
+ void BIFunc_ChangePlayersTeam(int** stack, void* object) {
+     int team = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
+-    CAIFilterView* filter = (CAIFilterView*)((ISceneNode*)object)->AsPlayerObject()->GetAIDoodad()->m_filter;
+-    filter->object->team = team;
+-    filter->object->teamByte = team;
++    CAIFilterObject* filter = ((ISceneNode*)object)->AsPlayerObject()->GetAIDoodad()->m_filter;
++    filter->m_aiObject->m_status.m_values[5] = team;
++    filter->m_aiObject->m_team = team;
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+@@ -5174,7 +5179,7 @@
+ 
+ void BIFunc_AttachPlayerToMountedMachineGun(int** stack, void* object) {
+     TriggerObject_struct* trigger;
+-    BSObject* gun = *(BSObject**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    BSObject* gun = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     int attach = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 2));
+     trigger = gun->triggerObject;
+     ((ISceneNode*)object)->AsPlayerObject()->SetUsingMountedMachineGun(attach != 0, (CStaticObject*)FindMMGNode(trigger));
+@@ -5186,10 +5191,10 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     switch (*(*stack - (count - 2))) {
+     case 0:
+-        object = ((ISceneNode*)*(*stack - (count - 1)))->GetScriptObject();
++        object = pc::scriptPointer<ISceneNode>(*(*stack - (count - 1)))->GetScriptObject();
+         break;
+     }
+-    **stack = *(int*)&object;
++    **stack = pc::scriptSlot(object);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+ 
+@@ -5213,7 +5218,7 @@
+ void BIFunc_ApplyForceToObject(int** stack, void* object) {
+     int* args = *stack;
+     int mode = args[-2];
+-    IMovingSceneNode* target = (IMovingSceneNode*)args[-1];
++    IMovingSceneNode* target = pc::scriptPointer<IMovingSceneNode>(args[-1]);
+     float force = *(float*)args;
+     CVector3 direction;
+ 
+@@ -5257,7 +5262,7 @@
+     yaw = 0.017453292f * (0.016683351f * yaw);
+     float pitch = *(float*)(*stack - (count - 7));
+     pitch = 0.017453292f * (0.016683351f * pitch);
+-    BSObject* target = (BSObject*)*(*stack - (count - 8));
++    BSObject* target = pc::scriptPointer<BSObject>(*(*stack - (count - 8)));
+     int value = *(*stack - (count - 9));
+     mech->SetMovementPath(path, flag1, flag2, 0.016683351f * speed, 0.001f * ((accel + 1) * (accel + 1)),
+                           yaw, pitch, target, value, reverse);
+@@ -5328,7 +5333,7 @@
+ void BIFunc_AttachObjectToFloatingBone(int** stack, void* object) {
+     char* name = 0;
+     TriggerObject_struct* trigger;
+-    BSObject* target = *(BSObject**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    BSObject* target = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     int mode = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 2));
+     int arg = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 3));
+     CSoldierObject* soldier = (CSoldierObject*)object;
+@@ -5363,7 +5368,7 @@
+ 
+ void BIFunc_SetDetonationTime(int** stack, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    CThrownBullet* bullet = (CThrownBullet*)*(*stack - (count - 1));
++    CThrownBullet* bullet = pc::scriptPointer<CThrownBullet>(*(*stack - (count - 1)));
+     float time = *(float*)(*stack - (count - 2));
+     bullet->SetDetonationTime(60.0f * time);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+@@ -5417,7 +5422,7 @@
+ }
+ 
+ void BIFunc_StopCorpseSearch(int** stack, void* object) {
+-    BSScheduleRegistrationRecord_struct* record = *(BSScheduleRegistrationRecord_struct**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    BSScheduleRegistrationRecord_struct* record = pc::scriptPointer<BSScheduleRegistrationRecord_struct>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (record)
+         g_CorpseSearchSchedule.Unregister(record);
+     else
+@@ -5546,7 +5551,7 @@
+ void BIFunc_DoDamageIfLocationMatches(int** stack, void* object) {
+     BSValueView value;
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    HitInfoView* hit = *(HitInfoView**)(*stack - (count - 1));
++    HitInfoView* hit = pc::scriptPointer<HitInfoView>(*(*stack - (count - 1)));
+     int location = *(*stack - (count - 2));
+     value.i = *(*stack - (count - 3));
+     if (hit->location == location) {
+@@ -5625,14 +5630,14 @@
+     int info;
+     BSValueView value;
+     CSoldierObject* soldier = ((ISceneNode*)object)->AsSoldierObject();
+-    info = (int)&soldier->m_soundInfo;
++    info = pc::scriptSlot(&soldier->m_soundInfo);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     value.i = info;
+     *(BSValueView*)*stack = value;
+ }
+ 
+ void BIFunc_SetMySoundInfoStruct(int** stack, void* object) {
+-    CSoldierSoundInfo* info = *(CSoldierSoundInfo**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    CSoldierSoundInfo* info = pc::scriptPointer<CSoldierSoundInfo>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     ((ISceneNode*)object)->AsSoldierObject()->m_soundInfo = *info;
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+ }
+@@ -5641,7 +5646,7 @@
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+     int type = *(*stack - (count - 1));
+     float angle = 0.0f;
+-    CVector3* point = *(CVector3**)(*stack - (count - 2));
++    CVector3* point = pc::scriptPointer<CVector3>(*(*stack - (count - 2)));
+     switch (type) {
+     case 1: {
+         ISceneNode* node = (ISceneNode*)object;
+@@ -5671,12 +5676,12 @@
+     BSScheduleRegistrationRecord_struct* record = g_MMGPointCheckSchedule.Register(
+         g_pBSObject, 0x102, true, *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)), 0, 0);
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    **stack = (int)record;
++    **stack = pc::scriptSlot(record);
+ }
+ 
+ void BIFunc_StopMMGCheck(int** stack, void* object) {
+     BSScheduleRegistrationRecord_struct* record =
+-        (BSScheduleRegistrationRecord_struct*)*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++        pc::scriptPointer<BSScheduleRegistrationRecord_struct>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (record)
+         g_MMGPointCheckSchedule.Unregister(record);
+     else
+@@ -5688,12 +5693,12 @@
+     void* point = 0;
+     point = ((ISceneNode*)object)->GetAIDoodad()->m_filter->ChooseMMGPoint();
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    **stack = *(int*)&point;
++    **stack = pc::scriptSlot(point);
+ }
+ 
+ void BIFunc_ResetMMG(int** stack, void*) {
+     TriggerObject_struct* trigger;
+-    BSObject* object = *(BSObject**)(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
++    BSObject* object = pc::scriptPointer<BSObject>(*(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1)));
+     if (object) {
+         trigger = object->triggerObject;
+         ISceneNode* node = FindMMGNode(trigger);
+@@ -5713,7 +5718,7 @@
+     value.i = 0;
+     if (slot > 0 && slot <= g_pMPWeaponSet->data->count) {
+         g_pBSObject->triggerObject->core->crc = g_pMPWeaponSet->data->slots[slot].crc;
+-        value.i = *CreateObject(g_pBSObject->triggerObject, g_pBSObject->triggerObject->core->createArgument, 0);
++        value.i = CreatedScript(CreateObject(g_pBSObject->triggerObject, g_pBSObject->triggerObject->core->createArgument, 0));
+     }
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     *(BSValueView*)*stack = value;
+@@ -5725,7 +5730,7 @@
+     value.i = 0;
+     if (slot > 0 && slot <= g_pMPWeaponSet->data->count) {
+         g_pBSObject->triggerObject->core->crc = g_pMPWeaponSet->data->slots[slot + 18].crc;
+-        value.i = *CreateObject(g_pBSObject->triggerObject, g_pBSObject->triggerObject->core->createArgument, 0);
++        value.i = CreatedScript(CreateObject(g_pBSObject->triggerObject, g_pBSObject->triggerObject->core->createArgument, 0));
+     }
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+     *(BSValueView*)*stack = value;
+@@ -5740,7 +5745,7 @@
+     value.i = 0;
+     for (int i = 0; i < count; i++) {
+         if (crc == g_pMPWeaponSet->data->slots[i + 1].crc) {
+-            value.i = *CreateObject(trigger, core->createArgument, 0);
++            value.i = CreatedScript(CreateObject(trigger, core->createArgument, 0));
+             break;
+         }
+     }
+@@ -5757,7 +5762,7 @@
+     value.i = 0;
+     for (int i = 0; i < count; i++) {
+         if (crc == g_pMPWeaponSet->data->slots[i + 19].crc) {
+-            value.i = *CreateObject(trigger, core->createArgument, 0);
++            value.i = CreatedScript(CreateObject(trigger, core->createArgument, 0));
+             break;
+         }
+     }
+@@ -5792,7 +5797,7 @@
+ }
+ 
+ void BIFunc_MPAddPlayerAmmo(int** stack, void*) {
+-    BSObject* other = (BSObject*)BSArgInt(stack, 1);
++    BSObject* other = pc::scriptPointer<BSObject>(BSArgInt(stack, 1));
+     int amount = BSArgInt(stack, 2);
+     CPlayerObject* player = other->basic->GetSceneNode()->AsPlayerObject();
+     int result = player->AddAmmoOrWeapon(g_pBSObject->triggerObject->core->crc, amount, 0);
+@@ -5802,7 +5807,7 @@
+ 
+ void BIFunc_MPAddPlayerHealth(int** sp, void*) {
+     int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    BSObject* object = (BSObject*)*(*sp - (count - 1));
++    BSObject* object = pc::scriptPointer<BSObject>(*(*sp - (count - 1)));
+     int amount = *(*sp - (count - 2));
+     CPlayerObject* player = object->basic->GetSceneNode()->AsPlayerObject();
+     int added = player->AddHealth(((ScriptClassView*)g_pBSObject->triggerObject->core)->m_crc, amount, 0);
+@@ -5833,7 +5838,7 @@
+     BSValueView value;
+     CPlayerObject* player = g_pBSObject->basic->GetSceneNode()->AsPlayerObject();
+     *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
+-    value.i = (int)player->m_soldier;
++    value.i = pc::scriptSlot(player->m_soldier);
+     *(BSValueView*)*stack = value;
+ }
+ 
+@@ -5847,7 +5852,7 @@
+ }
+ 
+ bool DoMMGPointCheck(BSObject* object, int point, int, int, int*, int* extra) {
+-    BSObject* mmg = (BSObject*)point;
++    BSObject* mmg = pc::scriptPointer<BSObject>(point);
+     if (!mmg)
+         return 0;
+     CAIFilterObject* filter = object->basic->GetSceneNode()->GetAIDoodad()->m_filter;
+@@ -5889,7 +5894,7 @@
+     if (!script)
+         return 0;
+     *extra = MathFunRandomI64(1, 9) * ((MOH_enemy_Struct*)object->triggerObject->core)->searchScale;
+-    *found = (int)script;
++    *found = pc::scriptSlot(script);
+     return 1;
+ }
+ 
+@@ -5901,7 +5906,7 @@
+     CAIFilterObject* filter = node->GetAIDoodad()->m_filter;
+     switch (mode) {
+     case 1: {
+-        ISceneNode* other = ((BSObject*)target)->basic->GetSceneNode();
++        ISceneNode* other = pc::scriptPointer<BSObject>(target)->basic->GetSceneNode();
+         if (other) {
+             CVector3 position;
+             CVector3 otherPosition;
+@@ -5943,14 +5948,14 @@
+     if (!script)
+         return 0;
+     *extra = 0;
+-    *found = (int)script;
++    *found = pc::scriptSlot(script);
+     return 1;
+ }
+ 
+ bool DoBuddyPlayerCheck(BSObject* object, int mode, int distance, int target, int*, int* extra) {
+     CAIFilterObject* filter = object->basic->GetSceneNode()->GetAIDoodad()->m_filter;
+     CVector3 position;
+-    ((BSObject*)target)->basic->GetSceneNode()->GetPosition(position);
++    pc::scriptPointer<BSObject>(target)->basic->GetSceneNode()->GetPosition(position);
+     *extra = 0;
+     if (mode)
+         return filter->m_aiObject->IsObjectInLineOfSight((CAIFilterRealPosition&)position, distance, false) ? false : true;

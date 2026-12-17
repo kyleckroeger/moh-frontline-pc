@@ -1,0 +1,22 @@
+--- a/include/game/CLight.h
++++ b/include/game/CLight.h
+@@ -10,6 +10,7 @@
+ #ifndef GAME_CLIGHT_H
+ #define GAME_CLIGHT_H
+ 
++#include <dolphin/gx/GXStruct.h>
+ #include "game/IMovingSceneNode.h"
+ #include "game/CMatrix.h"
+ 
+@@ -70,11 +71,7 @@
+ 
+     CLight* m_prev;                             // +0x24
+     CLight* m_next;                             // +0x28
+-#ifdef _DOLPHIN_GX_GXSTRUCT_H_
+     GXLightObj m_light;                         // +0x2c
+-#else
+-    unsigned int m_light[16];
+-#endif
+     unsigned char unknown6c[4];
+     CMatrix m_tm;                               // +0x70
+     float m_color[4];                           // +0xb0

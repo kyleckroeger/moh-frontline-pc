@@ -1,0 +1,135 @@
+--- a/include/game/CPTFile.h
++++ b/include/game/CPTFile.h
+@@ -44,37 +44,39 @@
+     unsigned int tlutObj[3];          // +0x48 GXTlutObj
+     int hasPalette;                    // +0x54
+     unsigned char unknown58[8];
+-    GAME_PTR32(ShapeFile) shape;       // +0x60 a file offset, rebased by CCPTMatBin::Load
+-    int flags;                         // +0x64 8 wraps the texture, 2 redirects to a global bin
++    pc::BEPtr32<ShapeFile> shape;      // +0x60 a file offset, rebased by CCPTMatBin::Load
++    pc::BE<int> flags;                 // +0x64 8 wraps the texture, 2 redirects to a global bin
+     int field68;
+-    unsigned int global;               // +0x6c the global bin's index (a pointer once fixed up)
++    pc::BE<unsigned int> global;       // +0x6c the global bin's index (a pointer once fixed up)
+ };
+ 
++// PC: big-endian fields, read and relocated in place. The vertex data and display lists stay big-endian for the GPU;
++// CCompartment::Init swaps the nodes' vectors. Runtime fields that no file value reaches are in the host's order.
+ struct CPTDisplayList {
+-    unsigned short m_flags;
+-    unsigned short m_count;  // vertices; the command list's size once built
+-    GAME_PTR32(float) m_positions;
+-    GAME_PTR32(unsigned int) m_colors;
+-    GAME_PTR32(signed char) m_normals;
+-    GAME_PTR32(short) m_uvs;
+-    GAME_PTR32(unsigned char) m_commands;
++    pc::BE<unsigned short> m_flags;
++    pc::BE<unsigned short> m_count; // vertices; the command list's size once built
++    pc::BEPtr32<float> m_positions;
++    pc::BEPtr32<unsigned int> m_colors;
++    pc::BEPtr32<signed char> m_normals;
++    pc::BEPtr32<short> m_uvs;
++    pc::BEPtr32<unsigned char> m_commands;
+ };
+ 
+ struct CPTChunk {
+-    GAME_PTR32(CPTNode) m_node;
++    pc::BEPtr32<CPTNode> m_node;
+     GAME_PTR32(void) m_next;           // runtime: the next record in its material's draw list (DrawNode)
+-    GAME_PTR32(CCPTMatBin) m_bin;
+-    GAME_PTR32(CPTDisplayList) m_list;
++    pc::BEPtr32<CCPTMatBin> m_bin;
++    pc::BEPtr32<CPTDisplayList> m_list;
+     unsigned char unknown10[4];
+ };
+ 
+ // The texture-swap state byte (+0x2b): how many alternates, how the frames advance (0 stops at
+ // the last, 1 wraps, 2 ping-pongs) and the ping-pong direction (compartment.cpp).
+-struct CPTTexSwapBits {
+-    unsigned char unused : 2;
+-    unsigned char m_reverse : 1;
+-    unsigned char m_kind : 2;
++struct CPTTexSwapBits {  // PC: bit-fields start at the low bit
+     unsigned char m_count : 3;
++    unsigned char m_kind : 2;
++    unsigned char m_reverse : 1;
++    unsigned char unused : 2;
+ };
+ 
+ union CPTTexSwapState {
+@@ -83,12 +85,12 @@
+ };
+ 
+ struct CPTTexSwap {
+-    GAME_PTR32(CPTNode) m_node;
++    pc::BEPtr32<CPTNode> m_node;
+     GAME_PTR32(void) m_next;    // runtime: the next record in its material's draw list (DrawNode)
+-    GAME_PTR32(CCPTMatBin) m_bin;  // the current material
+-    GAME_PTR32(CPTDisplayList) m_list;
++    pc::BEPtr32<CCPTMatBin> m_bin; // the current material
++    pc::BEPtr32<CPTDisplayList> m_list;
+     unsigned char unknown10[4];
+-    GAME_PTR32(CCPTMatBin) m_alternate[5];  // +0x14: the frames, m_swap.m_bits.m_count of them
++    pc::BEPtr32<CCPTMatBin> m_alternate[5]; // +0x14: the frames, m_swap.m_bits.m_count of them
+     unsigned char m_delay;      // +0x28
+     unsigned char m_countdown;  // +0x29 (restored from the swap cache by CCompartment::Init)
+     unsigned char m_field2a;
+@@ -100,35 +102,39 @@
+     CVector3 forward;
+     CVector3 up;
+     CVector3 center;
+-    GAME_PTR32(CPTNode) m_children[2];  // +0x40
+-    GAME_PTR32(CPTChunk) m_chunks;
+-    int m_numChunks;
+-    GAME_PTR32(CPTTexSwap) m_swaps;
+-    int m_numSwaps;
++    pc::BEPtr32<CPTNode> m_children[2]; // +0x40
++    pc::BEPtr32<CPTChunk> m_chunks;
++    pc::BE<int> m_numChunks;
++    pc::BEPtr32<CPTTexSwap> m_swaps;
++    pc::BE<int> m_numSwaps;
+     short m_flags;              // +0x58 runtime (DrawNode): 2 lit, 4 clipped, 8 fogged
+-    signed char m_visible : 1;  // +0x5a
+-    signed char m_bits : 7;
++    signed char m_bits : 7;     // +0x5a
++    signed char m_visible : 1;  // PC: the top bit, set by DrawNode
+     unsigned char unknown5b;
+-    GAME_PTR32(CLightPoolEntry) m_lights;  // +0x5c runtime (DrawNode): the lights touching the node, at most three
++    unsigned char unknown5c[4];
+     int m_numLights;
+-    unsigned char unknown64[0xc];
++    unsigned char unknown64[4];
++    CLightPoolEntry* m_lights;  // runtime (DrawNode): the lights touching the node, at most three. +0x5c in the
++                                // original; the pool isn't in game memory, so a 32-bit pointer can't reach it
+ 
+     float Extent(int axis) const { return ((const float*)this)[axis * 4 + 3]; }
+ };
+ 
++static_assert(sizeof(CPTNode) == 112 && sizeof(CPTTexSwap) == 44 && sizeof(CPTChunk) == 20);
++
+ class CPTHeader {
+ public:
+     unsigned char unknown00[8];
+-    GAME_PTR32(CCPTMatBin) m_simple;
+-    int m_numSimple;
+-    GAME_PTR32(CCPTMatBin) m_alpha;
+-    int m_numAlpha;
+-    GAME_PTR32(CPTChunk) m_chunks;
+-    int m_numChunks;
+-    GAME_PTR32(CPTNode) m_nodes;  // the root first
+-    int m_numNodes;
+-    GAME_PTR32(GAME_PTR32(CPTTexSwap)) m_swaps;
+-    int m_numSwaps;
++    pc::BEPtr32<CCPTMatBin> m_simple;
++    pc::BE<int> m_numSimple;
++    pc::BEPtr32<CCPTMatBin> m_alpha;
++    pc::BE<int> m_numAlpha;
++    pc::BEPtr32<CPTChunk> m_chunks;
++    pc::BE<int> m_numChunks;
++    pc::BEPtr32<CPTNode> m_nodes; // the root first
++    pc::BE<int> m_numNodes;
++    pc::BEPtr32<pc::BEPtr32<CPTTexSwap>> m_swaps;
++    pc::BE<int> m_numSwaps;
+ };
+ 
+ #endif

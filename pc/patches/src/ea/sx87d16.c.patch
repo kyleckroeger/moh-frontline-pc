@@ -1,0 +1,12 @@
+--- a/src/ea/sx87d16.c
++++ b/src/ea/sx87d16.c
+@@ -1,7 +1,7 @@
+-// decode16x87: convert 16-bit PCM samples to floats.
++// decode16x87: convert 16-bit PCM samples to floats. PC: the samples are big-endian, as in the bank and stream files.
+ extern "C" void decode16x87(int count, short* source, float* dest) {
+     int i;
+ 
+     for (i = 0; i < count; i++)
+-        dest[i] = source[i];
++        dest[i] = pc::readBE<short>(&source[i]);
+ }

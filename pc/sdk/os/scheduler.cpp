@@ -1,0 +1,596 @@
+// Dolphin OS threads and interrupts on PC host threads.
+//
+// The model
+// ---------
+// The GameCube has one CPU and a strict priority scheduler: the highest-priority
+// ready thread runs until it blocks, yields, or a higher-priority thread becomes
+// ready. Interrupt handlers run between instructions of whatever thread is
+// running, never alongside it, and only while interrupts are enabled.
+//
+// Here every OSThread gets a host thread, but a single baton decides which one
+// may run game code: System::current. A thread that loses the baton waits on its
+// condition variable until it gets it back, so game code never runs on two host
+// threads at once, and each handoff orders memory the way a context switch does.
+// Scheduling follows the SDK's OSThread.c function by function (SelectThread,
+// SetEffectivePriority, __OSPromoteThread and so on).
+//
+// Interrupts arrive from host threads through post(). A handler runs only when
+// nobody is mid-way through game code:
+//   - at a safe point of the running thread, if it has interrupts enabled. Every
+//     OS call ends with one, and OSRestoreInterrupts(TRUE) is one;
+//   - straight away, on whatever host thread notices, when every thread waits.
+// After a handler the scheduler runs, so a thread it woke takes over, as after
+// __OSDispatchInterrupt. The one thing this can't do is break into game code
+// that never calls the OS. A GameCube loop spinning on a flag that a handler
+// sets would hang here, which is why PC SDK status calls end with a safe point.
+//
+// What stays out
+// --------------
+// The game's stacks: host threads use their own (8 MB each, CMakeLists.txt). OSContext: there are no
+// register files to save. The game's OS objects: see Thread in os_internal.hpp.
+
+#include "os_internal.hpp"
+
+#include <pc/os.h>
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+
+namespace pc::os {
+
+namespace {
+
+thread_local Thread* tlsSelf = nullptr;  // the game thread this host thread runs
+thread_local int tlsHandler = 0;         // this host thread is running a handler
+
+constexpr s32 kDefaultPriority = 16;
+
+void initialize(System& s) {
+  auto t = std::make_unique<Thread>();
+  t->handle = &s.defaultHandle;
+  t->state = State::Running;
+  t->detached = true;
+  t->priority = t->base = kDefaultPriority;
+  t->started = true;
+  s.current = t.get();
+  tlsSelf = t.get();
+  s.threads.emplace(t->handle, std::move(t));
+  s.initialized = true;
+  useFineTimers();
+}
+
+void setRun(System& s, Thread* t) {
+  t->queue = &s.run[t->priority];
+  t->queue->push(t);
+}
+
+void unsetRun(Thread* t) {
+  t->queue->remove(t);
+  t->queue = nullptr;
+}
+
+s32 highestReady(const System& s) {
+  for (s32 p = OS_PRIORITY_MIN; p <= OS_PRIORITY_MAX; ++p) {
+    if (!s.run[p].empty()) {
+      return p;
+    }
+  }
+  return OS_PRIORITY_MAX + 1;
+}
+
+void trampoline(Thread* t);
+
+// SelectThread: hand the baton to the best ready thread. It doesn't wait; the
+// caller does that with waitTurn if it is a game thread that lost the baton.
+void select(System& s, bool yield) {
+  if (s.inHandler) {
+    return;  // the SDK reschedules after the handler, not inside it
+  }
+  Thread* cur = s.current;
+  if (cur != nullptr && cur->state == State::Running) {
+    if (!yield && cur->priority <= highestReady(s)) {
+      return;
+    }
+    cur->state = State::Ready;
+    setRun(s, cur);
+  }
+  if (cur != nullptr) {
+    cur->irqEnabled = s.irqEnabled;
+  }
+  const s32 p = highestReady(s);
+  Thread* next = nullptr;
+  if (p <= OS_PRIORITY_MAX) {
+    next = s.run[p].popFront();
+    next->queue = nullptr;
+    next->state = State::Running;
+  }
+  s.current = next;
+  s.irqEnabled = next != nullptr ? next->irqEnabled : true;  // the idle loop runs with interrupts on
+  if (next == nullptr || next == cur) {
+    return;
+  }
+  if (!next->started) {
+    next->started = true;
+    std::thread(trampoline, next).detach();
+  } else {
+    next->cv.notify_all();
+  }
+}
+
+void runHandler(System& s, Lock& lk, const Pending& p) {
+  const bool saved = s.irqEnabled;
+  s.irqEnabled = false;
+  ++s.inHandler;
+  ++tlsHandler;
+  lk.unlock();
+  p.fn(p.arg);
+  lk.lock();
+  --tlsHandler;
+  --s.inHandler;
+  s.irqEnabled = saved;
+}
+
+void deliverOne(System& s, Lock& lk) {
+  const Pending p = s.pending.front();
+  s.pending.pop_front();
+  runHandler(s, lk, p);
+}
+
+// The idle loop: with no thread to run, take interrupts until one is ready.
+void idle(System& s, Lock& lk) {
+  while (s.current == nullptr && !s.inHandler && !s.pending.empty()) {
+    deliverOne(s, lk);
+    select(s, false);
+  }
+}
+
+// Block the calling game thread until it holds the baton.
+void waitTurn(System& s, Lock& lk) {
+  Thread* self = tlsSelf;
+  for (;;) {
+    if (s.current == self) {
+      return;
+    }
+    if (s.current == nullptr && !s.inHandler && !s.pending.empty()) {
+      idle(s, lk);
+      continue;
+    }
+    self->cv.wait(lk);
+  }
+}
+
+// OSExitThread's bookkeeping, for a thread that returned or was cancelled.
+void finish(Thread* t, void* val) {
+  if (t->detached) {
+    t->state = State::None;
+  } else {
+    t->state = State::Moribund;
+    t->val = val;
+  }
+  unlockAllMutexes(t);
+  wakeAll(t->joiners);
+}
+
+[[noreturn]] void park(Lock& lk) {
+  Thread* self = tlsSelf;
+  for (;;) {
+    self->cv.wait(lk);  // never current again: it isn't in any queue
+  }
+}
+
+void trampoline(Thread* t) {
+  System& s = sys();
+  Lock lk(s.lock);
+  tlsSelf = t;
+  waitTurn(s, lk);
+  safePoint(lk);
+  void* (*func)(void*) = t->func;
+  void* param = t->param;
+  lk.unlock();
+  void* val = func(param);
+  lk.lock();
+  finish(t, val);
+  select(s, false);
+  idle(s, lk);
+  tlsSelf = nullptr;  // the host thread ends; the Thread stays for OSIsThreadTerminated
+}
+
+}  // namespace
+
+// --- Shared helpers ---------------------------------------------------------
+
+System& sys() {
+  static System* s = new System;  // never destroyed: parked host threads outlive main()
+  return *s;
+}
+
+void fatal(const char* fmt, ...) {
+  std::fputs("pc/os: ", stderr);
+  va_list ap;
+  va_start(ap, fmt);
+  std::vfprintf(stderr, fmt, ap);
+  va_end(ap);
+  std::fputc('\n', stderr);
+  std::fflush(stderr);
+  std::abort();
+}
+
+Lock enter(const char* function) {
+  System& s = sys();
+  Lock lk(s.lock);
+  if (!s.initialized) {
+    initialize(s);
+  }
+  if (tlsHandler == 0 && (tlsSelf == nullptr || s.current != tlsSelf)) {
+    fatal("%s called from a host thread that isn't running game code; use pcOSPostInterrupt", function);
+  }
+  return lk;
+}
+
+void WaitQueue::pushByPriority(Thread* t) {
+  auto it = std::find_if(threads.begin(), threads.end(), [&](Thread* o) { return o->priority > t->priority; });
+  threads.insert(it, t);
+}
+
+void WaitQueue::remove(Thread* t) {
+  threads.erase(std::find(threads.begin(), threads.end(), t));
+}
+
+Thread* WaitQueue::popFront() {
+  Thread* t = threads.front();
+  threads.erase(threads.begin());
+  return t;
+}
+
+Thread& threadFor(OSThread* handle, const char* function) {
+  System& s = sys();
+  auto it = s.threads.find(handle);
+  if (it == s.threads.end()) {
+    fatal("%s: %p was never passed to OSCreateThread", function, static_cast<void*>(handle));
+  }
+  return *it->second;
+}
+
+s32 effectivePriority(const Thread* t) {
+  s32 priority = t->base;
+  for (const Mutex* m : t->owned) {
+    if (!m->waiters.empty() && m->waiters.front()->priority < priority) {
+      priority = m->waiters.front()->priority;
+    }
+  }
+  return priority;
+}
+
+namespace {
+// SetEffectivePriority. Returns the next thread whose priority depends on this one.
+Thread* setEffectivePriority(System& s, Thread* t, s32 priority) {
+  switch (t->state) {
+  case State::Ready:
+    unsetRun(t);
+    t->priority = priority;
+    setRun(s, t);
+    break;
+  case State::Waiting:
+    t->queue->remove(t);
+    t->priority = priority;
+    t->queue->pushByPriority(t);
+    if (t->waitingFor != nullptr) {
+      return t->waitingFor->owner;
+    }
+    break;
+  case State::Running:
+    t->priority = priority;
+    break;
+  default:
+    break;
+  }
+  return nullptr;
+}
+}  // namespace
+
+void updatePriority(Thread* t) {
+  System& s = sys();
+  while (t != nullptr && t->suspend <= 0) {
+    const s32 priority = effectivePriority(t);
+    if (t->priority == priority) {
+      break;
+    }
+    t = setEffectivePriority(s, t, priority);
+  }
+}
+
+void promote(Thread* t, s32 priority) {
+  System& s = sys();
+  while (t != nullptr && t->suspend <= 0 && t->priority > priority) {
+    t = setEffectivePriority(s, t, priority);
+  }
+}
+
+void sleepOn(Lock& lk, WaitQueue& q) {
+  Thread* self = sys().current;
+  if (sys().inHandler) {
+    fatal("an interrupt handler tried to sleep");
+  }
+  self->state = State::Waiting;
+  self->queue = &q;
+  q.pushByPriority(self);
+  reschedule(lk);
+}
+
+void wakeAll(WaitQueue& q) {
+  System& s = sys();
+  while (!q.empty()) {
+    Thread* t = q.popFront();
+    t->queue = nullptr;
+    t->state = State::Ready;
+    if (t->suspend <= 0) {
+      setRun(s, t);
+    }
+  }
+}
+
+void reschedule(Lock& lk) {
+  System& s = sys();
+  if (s.inHandler) {
+    return;
+  }
+  select(s, false);
+  if (tlsSelf != nullptr && tlsHandler == 0) {
+    waitTurn(s, lk);
+  }
+}
+
+void safePoint(Lock& lk) {
+  System& s = sys();
+  if (s.inHandler || tlsSelf == nullptr || s.current != tlsSelf) {
+    return;
+  }
+  while (s.irqEnabled && !s.pending.empty()) {
+    deliverOne(s, lk);
+    select(s, false);
+    waitTurn(s, lk);
+  }
+}
+
+void post(Lock& lk, void (*fn)(void*), void* arg) {
+  System& s = sys();
+  s.pending.push_back({fn, arg});
+  if (!s.initialized) {
+    return;  // nothing runs game code yet; the first OS call starts the clock
+  }
+  if (s.current == nullptr) {
+    idle(s, lk);  // every thread waits: run it here
+  } else if (s.current == tlsSelf && tlsHandler == 0) {
+    safePoint(lk);
+  } else if (s.spinner != nullptr) {
+    s.spinner->cv.notify_all();
+  }
+  // Otherwise the running thread takes it at its next safe point.
+}
+
+}  // namespace pc::os
+
+using namespace pc::os;
+
+// --- PC additions -----------------------------------------------------------
+
+extern "C" void pcOSPostInterrupt(void (*fn)(void*), void* arg) {
+  Lock lk(sys().lock);
+  post(lk, fn, arg);
+}
+
+extern "C" void pcOSSafePoint(void) {
+  Lock lk = enter("pcOSSafePoint");
+  safePoint(lk);
+}
+
+extern "C" void pcOSWaitForInterrupt(void) {
+  Lock lk = enter("pcOSWaitForInterrupt");
+  System& s = sys();
+  if (s.inHandler) {
+    fatal("pcOSWaitForInterrupt called from an interrupt handler");
+  }
+  if (!s.irqEnabled) {
+    fatal("pcOSWaitForInterrupt with interrupts disabled: nothing can arrive");
+  }
+  Thread* self = s.current;
+  s.spinner = self;
+  while (s.pending.empty()) {
+    self->cv.wait(lk);
+  }
+  s.spinner = nullptr;
+  safePoint(lk);
+}
+
+// --- Interrupts -------------------------------------------------------------
+
+extern "C" BOOL OSDisableInterrupts(void) {
+  Lock lk = enter("OSDisableInterrupts");
+  const bool old = sys().irqEnabled;
+  sys().irqEnabled = false;
+  return old;
+}
+
+extern "C" BOOL OSEnableInterrupts(void) {
+  Lock lk = enter("OSEnableInterrupts");
+  const bool old = sys().irqEnabled;
+  sys().irqEnabled = true;
+  safePoint(lk);
+  return old;
+}
+
+extern "C" BOOL OSRestoreInterrupts(BOOL level) {
+  Lock lk = enter("OSRestoreInterrupts");
+  const bool old = sys().irqEnabled;
+  sys().irqEnabled = level != FALSE;
+  safePoint(lk);
+  return old;
+}
+
+// --- Threads ----------------------------------------------------------------
+
+extern "C" OSThread* OSGetCurrentThread(void) {
+  Lock lk = enter("OSGetCurrentThread");
+  return sys().current != nullptr ? sys().current->handle : nullptr;
+}
+
+extern "C" void OSInitThreadQueue(OSThreadQueue* queue) {
+  Lock lk = enter("OSInitThreadQueue");
+  sys().queues[queue] = {};
+}
+
+extern "C" BOOL OSCreateThread(OSThread* thread, void* (*func)(void*), void* param, void* /*stack*/,
+                               u32 /*stackSize*/, OSPriority priority, u16 attr) {
+  if (priority < OS_PRIORITY_MIN || priority > OS_PRIORITY_MAX) {
+    return FALSE;
+  }
+  Lock lk = enter("OSCreateThread");
+  System& s = sys();
+  auto t = std::make_unique<Thread>();
+  t->handle = thread;
+  t->func = func;
+  t->param = param;
+  t->state = State::Ready;
+  t->detached = (attr & OS_THREAD_ATTR_DETACH) != 0;
+  t->suspend = 1;
+  t->priority = t->base = priority;
+  t->val = reinterpret_cast<void*>(-1);
+  auto it = s.threads.find(thread);
+  if (it != s.threads.end()) {
+    const State old = it->second->state;
+    if (old == State::Ready || old == State::Running || old == State::Waiting) {
+      fatal("OSCreateThread: thread %p is still active", static_cast<void*>(thread));
+    }
+    s.retired.push_back(std::move(it->second));
+    it->second = std::move(t);
+  } else {
+    s.threads.emplace(thread, std::move(t));
+  }
+  safePoint(lk);
+  return TRUE;
+}
+
+extern "C" void OSCancelThread(OSThread* thread) {
+  Lock lk = enter("OSCancelThread");
+  System& s = sys();
+  Thread& t = threadFor(thread, "OSCancelThread");
+  switch (t.state) {
+  case State::Ready:
+    if (t.suspend <= 0) {
+      unsetRun(&t);
+    }
+    break;
+  case State::Running:
+    break;
+  case State::Waiting:
+    t.queue->remove(&t);
+    t.queue = nullptr;
+    if (t.suspend <= 0 && t.waitingFor != nullptr) {
+      updatePriority(t.waitingFor->owner);
+    }
+    break;
+  default:
+    safePoint(lk);
+    return;
+  }
+  const bool self = &t == s.current;
+  finish(&t, t.val);
+  if (self) {
+    select(s, false);
+    idle(s, lk);
+    park(lk);
+  }
+  reschedule(lk);
+  safePoint(lk);
+}
+
+extern "C" s32 OSResumeThread(OSThread* thread) {
+  Lock lk = enter("OSResumeThread");
+  System& s = sys();
+  Thread& t = threadFor(thread, "OSResumeThread");
+  const s32 count = t.suspend--;
+  if (t.suspend < 0) {
+    t.suspend = 0;
+  } else if (t.suspend == 0) {
+    switch (t.state) {
+    case State::Ready:
+      t.priority = effectivePriority(&t);
+      setRun(s, &t);
+      break;
+    case State::Waiting:
+      t.queue->remove(&t);
+      t.priority = effectivePriority(&t);
+      t.queue->pushByPriority(&t);
+      if (t.waitingFor != nullptr) {
+        updatePriority(t.waitingFor->owner);
+      }
+      break;
+    default:
+      break;
+    }
+    reschedule(lk);
+  }
+  safePoint(lk);
+  return count;
+}
+
+extern "C" s32 OSSuspendThread(OSThread* thread) {
+  Lock lk = enter("OSSuspendThread");
+  Thread& t = threadFor(thread, "OSSuspendThread");
+  const s32 count = t.suspend++;
+  if (count == 0) {
+    switch (t.state) {
+    case State::Running:
+      t.state = State::Ready;
+      break;
+    case State::Ready:
+      unsetRun(&t);
+      break;
+    case State::Waiting:
+      t.queue->remove(&t);
+      t.priority = OS_PRIORITY_MAX + 1;  // to the back of the queue while suspended
+      t.queue->push(&t);
+      if (t.waitingFor != nullptr) {
+        updatePriority(t.waitingFor->owner);
+      }
+      break;
+    default:
+      break;
+    }
+    reschedule(lk);
+  }
+  safePoint(lk);
+  return count;
+}
+
+extern "C" void OSSleepThread(OSThreadQueue* queue) {
+  Lock lk = enter("OSSleepThread");
+  sleepOn(lk, sys().queues[queue]);
+  safePoint(lk);
+}
+
+extern "C" void OSWakeupThread(OSThreadQueue* queue) {
+  Lock lk = enter("OSWakeupThread");
+  wakeAll(sys().queues[queue]);
+  reschedule(lk);
+  safePoint(lk);
+}
+
+extern "C" void OSYieldThread(void) {
+  Lock lk = enter("OSYieldThread");
+  System& s = sys();
+  select(s, true);
+  if (tlsHandler == 0) {
+    waitTurn(s, lk);
+  }
+  safePoint(lk);
+}
+
+extern "C" BOOL OSIsThreadTerminated(OSThread* thread) {
+  Lock lk = enter("OSIsThreadTerminated");
+  const State st = threadFor(thread, "OSIsThreadTerminated").state;
+  return st == State::Moribund || st == State::None;
+}

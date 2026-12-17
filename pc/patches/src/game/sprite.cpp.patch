@@ -1,0 +1,56 @@
+--- a/src/game/sprite.cpp
++++ b/src/game/sprite.cpp
+@@ -54,16 +54,6 @@
+ 
+ extern CViewport g_viewport;
+ 
+-/* Inferred: the screen's scale factors at +40 (as in TibText.cpp). */
+-struct ScreenScaleView {
+-    unsigned char unknown000[40];
+-    float m_scaleX;
+-    float m_scaleY;
+-    unsigned char unknown030[224];
+-};
+-
+-extern ScreenScaleView g_screen;
+-
+ #include "game/CColor.h"
+ 
+ 
+@@ -91,6 +81,8 @@
+ 
+ #include "game/CScreen.h"
+ 
++extern CScreenFieldMode g_screen;
++
+ 
+ #include "game/ConfigView.h"
+ 
+@@ -283,9 +275,9 @@
+             if (context->m_polygon == 0) {
+                 float x0 = context->m_x;
+                 float y0 = context->m_y;
+-                float x1 = (float)m_texture.m_width * g_screen.m_scaleX + x0;
++                float x1 = (float)m_texture.m_width * g_screen.m_widthScale + x0;
+                 unsigned short height = (float)m_texture.m_height * g_HeightScale;
+-                float y1 = (float)height * g_screen.m_scaleY + y0;
++                float y1 = (float)height * g_screen.m_heightScale + y0;
+                 unsigned char r = context->m_color.r;
+                 unsigned char g = context->m_color.g;
+                 unsigned char b = context->m_color.b;
+@@ -307,6 +299,7 @@
+                 GXColor4u8(MathFunClamp<int>(r * 2, 0, 255), MathFunClamp<int>(g * 2, 0, 255),
+                            MathFunClamp<int>(b * 2, 0, 255), MathFunClamp<int>(a * 2, 0, 255));
+                 GXTexCoord2f32(0.0f, 1.0f);
++                GXEnd();
+             } else if (context->m_polygon == 1) {
+                 int count = context->m_count;
+                 if (context->m_type == 5)
+@@ -320,6 +313,7 @@
+                                MathFunClamp<int>(((const CColor*)&vert.color)->b * 2, 0, 255), MathFunClamp<int>(((const CColor*)&vert.color)->a * 2, 0, 255));
+                     GXTexCoord2f32(vert.u, vert.v);
+                 }
++                GXEnd();
+             }
+         }
+         GXSetProjectionv(projection);

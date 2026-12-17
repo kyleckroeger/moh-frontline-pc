@@ -1,0 +1,41 @@
+--- a/src/ea/memcopy.cpp
++++ b/src/ea/memcopy.cpp
+@@ -1,10 +1,12 @@
+ // MEM_copy: forward copy using the widest access the relative alignment of
+ // source and destination allows (bytes, halfwords or words), after aligning
+ // the source.
++#include "game/GameAddr.h"
++
+ extern "C" void MEM_copy(void* dest, const void* source, int size) {
+     char* d = (char*)dest;
+     const char* s = (const char*)source;
+-    int diff = s - d;
++    GameAddr diff = (GameAddr)s - (GameAddr)d;
+ 
+     if (size == 0 || diff == 0)
+         return;
+@@ -26,7 +28,7 @@
+         for (; size > 0; size--)
+             *d++ = *s++;
+     } else if (diff & 2) {
+-        if (((int)s & 1) && size >= 1) {
++        if (((GameAddr)s & 1) && size >= 1) {
+             *d = *s;
+             s++;
+             size--;
+@@ -55,13 +57,13 @@
+         if (size >= 1)
+             *d = *s;
+     } else {
+-        if (((int)s & 1) && size >= 1) {
++        if (((GameAddr)s & 1) && size >= 1) {
+             *d = *s;
+             s++;
+             size--;
+             d++;
+         }
+-        if (((int)s & 2) && size >= 2) {
++        if (((GameAddr)s & 2) && size >= 2) {
+             *(short*)d = *(short*)s;
+             d += 2;
+             s += 2;

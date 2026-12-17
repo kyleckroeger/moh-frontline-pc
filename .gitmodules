@@ -1,0 +1,6 @@
+[submodule "extern/decomp"]
+	path = extern/decomp
+	url = https://github.com/kyleckroeger/moh-frontline-decomp.git
+[submodule "extern/aurora"]
+	path = extern/aurora
+	url = https://github.com/encounter/aurora.git

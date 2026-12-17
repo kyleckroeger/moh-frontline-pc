@@ -1,0 +1,87 @@
+--- a/src/game/dmmorph.cpp
++++ b/src/game/dmmorph.cpp
+@@ -77,34 +77,35 @@
+     return &m_entries[best].m_buffers[m_current];
+ }
+ 
++/* PC: the mesh and the display list it blends are big-endian, as the GPU reads them. */
+ #pragma pack(push, 1)
+ struct DMVec3s {
+-    short x, y, z;
++    pc::BE<short> x, y, z;
+ };
+ 
+ struct DMPrimHeader {
+     char cmd;
+-    unsigned short count;
++    pc::BE<unsigned short> count;
+ };
+ 
+ struct DMSrcVertex {
+     unsigned char attr;
+-    unsigned short pos;
+-    unsigned short nrm;
+-    unsigned short tex;
++    pc::BE<unsigned short> pos;
++    pc::BE<unsigned short> nrm;
++    pc::BE<unsigned short> tex;
+ };
+ 
+ struct DMDstVertex {
+     unsigned char attr;
+     DMVec3s pos;
+     DMVec3s nrm;
+-    unsigned short tex;
++    pc::BE<unsigned short> tex;
+ };
+ #pragma pack(pop)
+ 
+ struct DMMorphTargetIndex {
+-    unsigned short pos;
+-    unsigned short nrm;
++    pc::BE<unsigned short> pos;
++    pc::BE<unsigned short> nrm;
+ };
+ 
+ struct DMBlendWeight {
+@@ -176,12 +177,14 @@
+         return;
+     CPartBin* targets = mesh->m_parts;
+     CDMeshListRecord* base = targets[0].m_lists;
++    DMVec3s* positions = (DMVec3s*)(char*)mesh->m_positions;
++    DMVec3s* normals = (DMVec3s*)(char*)mesh->m_normals;
+     CMemBuffer* buffer = _blendCache.GetBuffer(object);
+     int vertexIndex = 0;
+     buffer->m_used = 0;
+     object->partData[0].list = buffer->m_data;
+-    char* end = (char*)base->list + base->size * 32;
+-    char* prim = (char*)base->list;
++    char* end = (char*)(void*)base->list + base->size * 32;
++    char* prim = (char*)(void*)base->list;
+     while (*prim && prim != end) {
+         Append(buffer, *(DMPrimHeader*)prim);
+         DMSrcVertex* src = (DMSrcVertex*)(prim + 3);
+@@ -189,8 +192,8 @@
+         for (; src != last; src++) {
+             DMDstVertex vertex;
+             vertex.attr = src->attr;
+-            DMVec3s* p = &((DMVec3s*)mesh->m_positions)[src->pos];
+-            DMVec3s* n = &((DMVec3s*)mesh->m_normals)[src->nrm];
++            DMVec3s* p = &positions[src->pos];
++            DMVec3s* n = &normals[src->nrm];
+             vertex.pos.x = p->x;
+             vertex.pos.y = p->y;
+             vertex.pos.z = p->z;
+@@ -200,9 +203,9 @@
+             vertex.tex = src->tex;
+             /* the last weight is the base shape, already copied */
+             for (unsigned int j = 0; j < count - 1; j++) {
+-                DMMorphTargetIndex* index = &((DMMorphTargetIndex*)targets[weights[j].index].m_lists->list)[vertexIndex];
+-                AddScaled(vertex.pos, ((DMVec3s*)mesh->m_positions)[index->pos], weights[j].weight);
+-                AddScaled(vertex.nrm, ((DMVec3s*)mesh->m_normals)[index->nrm], weights[j].weight);
++                DMMorphTargetIndex* index = &((DMMorphTargetIndex*)(void*)targets[weights[j].index].m_lists->list)[vertexIndex];
++                AddScaled(vertex.pos, positions[index->pos], weights[j].weight);
++                AddScaled(vertex.nrm, normals[index->nrm], weights[j].weight);
+             }
+             vertexIndex++;
+             Append(buffer, vertex);

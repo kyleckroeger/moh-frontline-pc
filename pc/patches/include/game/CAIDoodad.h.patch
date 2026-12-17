@@ -1,0 +1,17 @@
+--- a/include/game/CAIDoodad.h
++++ b/include/game/CAIDoodad.h
+@@ -31,10 +31,10 @@
+     CAIFilterObject* m_filter;                  // +0x04
+     unsigned int m_flags;                       // +0x08: the AI's state flags this frame (the AI filters' views)
+     unsigned int m_previousFlags;               // +0x0c: and last frame's
+-    void* data10;
+-    void* data14;
+-    void* data18;
+-    void* data1c;
++    pc::ScriptPtr<void> data10;  // PC: scripts read these four as words
++    pc::ScriptPtr<void> data14;
++    pc::ScriptPtr<void> data18;
++    pc::ScriptPtr<void> data1c;
+     unsigned char m_storage0[12];               // +0x20
+     unsigned char m_storage1[12];
+     unsigned char m_storage2[12];

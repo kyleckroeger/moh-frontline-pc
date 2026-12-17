@@ -1,0 +1,79 @@
+--- a/src/game/world_object.cpp
++++ b/src/game/world_object.cpp
+@@ -59,16 +59,17 @@
+ void MakeNoise(void*, CAIFilterObject*, const CVector3&, int, float, bool, int);
+ 
+ extern "C" {
+-int FILESYS_opensync(const char*, int, int, int*);
+-int FILESYS_closesync(int, int);
++bool FILESYS_opensync(const char*, int, int, int*);
++bool FILESYS_closesync(int, int);
+ int ASYNCFILE_cancel(int);
+ int ASYNCFILE_read(int, int, void*, int);
+ int ASYNCFILE_getstatus(int);
+-int ASYNCFILE_release(int, int*, int*);
++int ASYNCFILE_release(int, void**, int*);
+ }
+ 
+ 
+ /* inferred: a collision contact (normal, position, surface, object) */
++#include "game/GameAddr.h"
+ #include "game/CDBFile.h"
+ #include "game/SClsnContact.h"
+ 
+@@ -100,7 +101,7 @@
+ /* inferred: the size word of a loaded file header (+4) */
+ struct LoadedHeaderView {
+     unsigned char unknown00[4];
+-    int size;
++    pc::BE<int> size;  // PC: read before Init converts the file
+ };
+ 
+ #include "game/DwiContainers.h"
+@@ -201,7 +202,7 @@
+             if (buffer) {
+                 m_factory.m_used--;
+                 *buffer = (char*)m_factory.m_free;
+-                m_factory.m_free = (int)buffer;
++                m_factory.m_free = buffer;
+             }
+             RequestNode* next;
+             RequestNode* prev;
+@@ -302,7 +303,7 @@
+         case 0:
+             if (m_factory.m_used < m_factory.m_count) {
+                 char** buffer = (char**)m_factory.m_free;
+-                m_factory.m_free = (int)*buffer;
++                m_factory.m_free = *buffer;
+                 m_factory.m_used++;
+                 request->m_data.m_buffer = (char*)buffer;
+             } else {
+@@ -343,7 +344,7 @@
+             request->m_data.m_state = 2;
+             break;
+         case 2: {
+-            request->m_data.m_cursor = (char*)(((int)request->m_data.m_cursor + 127) & ~127);
++            request->m_data.m_cursor = (char*)(((GameAddr)request->m_data.m_cursor + 127) & ~(GameAddr)127);
+             request->m_data.m_offset = 0;
+             request->m_data.m_cpt = (CPTHeader*)request->m_data.m_cursor;
+             request->m_data.m_state = 3;
+@@ -374,7 +375,7 @@
+             }
+             break;
+         case 5: {
+-            request->m_data.m_cursor = (char*)(((int)request->m_data.m_cursor + 15) & ~15);
++            request->m_data.m_cursor = (char*)(((GameAddr)request->m_data.m_cursor + 15) & ~(GameAddr)15);
+             request->m_data.m_offset = 0;
+             request->m_data.m_cdb = (CDB*)request->m_data.m_cursor;
+             request->m_data.m_state = 6;
+@@ -390,8 +391,8 @@
+         case 7:
+             if (ASYNCFILE_getstatus(request->m_data.m_async) == 1) {
+                 int got = 0;
+-                int status = 0;
+-                ASYNCFILE_release(request->m_data.m_async, &status, &got);
++                void* buffer = 0;
++                ASYNCFILE_release(request->m_data.m_async, &buffer, &got);
+                 request->m_data.m_cursor += got;
+                 request->m_data.m_offset += got;
+                 m_progress += (float)got / (float)((LoadedHeaderView*)request->m_data.m_cdb)->size;

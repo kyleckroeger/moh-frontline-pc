@@ -1,0 +1,17 @@
+--- a/include/game/SNDPacketPlayer.h
++++ b/include/game/SNDPacketPlayer.h
+@@ -49,12 +49,12 @@
+ struct SNDPKTCALLBACK {
+     unsigned short type;             /* 0: frames done, 1: packet released */
+     unsigned short player;
+-    int data;
++    __INTPTR_TYPE__ data;            /* PC: a frame count, or the packet's data pointer */
+ };
+ 
+ struct SNDPPSVIEW {
+     int count;
+-    SNDPKTCALLBACK callbacks[96];
++    SNDPKTCALLBACK callbacks[1024];   /* PC: 96 in the original, with no check; this holds 8 full players' */
+     SNDPKTPLAYER* players[32];
+ };
+ 

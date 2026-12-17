@@ -1,0 +1,35 @@
+--- a/src/ea/smemcpy.c
++++ b/src/ea/smemcpy.c
+@@ -5,6 +5,8 @@
+    it is a multiple of 4, after aligning the source and before copying the
+    tail. The source is inferred from the code: each group loads into int
+    temporaries before storing, and the counts are the decremented length. */
++#include "game/GameAddr.h"
++
+ extern "C" void SNDI_memcpy(void* dst, const void* src, int n) {
+     unsigned char* d = (unsigned char*)dst;
+     const unsigned char* s = (const unsigned char*)src;
+@@ -32,7 +34,7 @@
+             n--;
+         }
+     } else if (diff & 2) {
+-        if (((unsigned int)s & 1) && n >= 1) {
++        if (((GameAddr)s & 1) && n >= 1) {
+             unsigned char c = *s++;
+             n--;
+             *d++ = c;
+@@ -59,12 +61,12 @@
+         if (n >= 1)
+             *d = *s;
+     } else {
+-        if (((unsigned int)s & 1) && n >= 1) {
++        if (((GameAddr)s & 1) && n >= 1) {
+             unsigned char c = *s++;
+             n--;
+             *d++ = c;
+         }
+-        if (((unsigned int)s & 2) && n >= 2) {
++        if (((GameAddr)s & 2) && n >= 2) {
+             *(short*)d = *(const short*)s;
+             d += 2;
+             s += 2;

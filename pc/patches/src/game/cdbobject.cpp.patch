@@ -1,0 +1,43 @@
+--- a/src/game/cdbobject.cpp
++++ b/src/game/cdbobject.cpp
+@@ -37,7 +37,7 @@
+ 
+ #include "game/CCDBObject.h"
+ 
+-inline double fabs(double x) { return __fabs(x); }
++// PC: fabs is the one in <math.h>
+ 
+ extern "C" unsigned int OSGetTick();
+ 
+@@ -229,7 +229,31 @@
+     g_bDisablePassThru = disable;
+ }
+ 
++// PC: the file is big-endian and the collision tests read it all the time, so it is converted once, here. Every field is a
++// 32-bit word except in the material records (game/CDBFile.h, surfacetype.cpp: two bytes, three shorts, a word).
++static void ConvertToHostOrder(CDB* db) {
++#ifdef GAME_LITTLE_ENDIAN
++    unsigned int* words = (unsigned int*)db;
++    int count = __builtin_bswap32(words[1]) / 4;
++    for (int i = 0; i < count; i++)
++        words[i] = __builtin_bswap32(words[i]);
++    unsigned int* material = words + GAME_ADDR32(db->m_materials) / 4;
++    for (int i = 0; i < db->m_materialCount; i++, material += 3)
++        for (int j = 0; j < 2; j++) {
++            unsigned int word = __builtin_bswap32(material[j]);  // PC: the file's bytes again
++            unsigned char* b = (unsigned char*)&word;
++            unsigned char* out = (unsigned char*)&material[j];
++            bool bytes = j == 0;  // PC: the first word starts with two single bytes
++            out[0] = bytes ? b[0] : b[1];
++            out[1] = bytes ? b[1] : b[0];
++            out[2] = b[3];
++            out[3] = b[2];
++        }
++#endif
++}
++
+ void CCDBObject::Init(CDB* db) {
++    ConvertToHostOrder(db);
+     m_db = db;
+     int base = GAME_ADDR32(m_db);
+     offsetPtr(m_db->m_tris, base);

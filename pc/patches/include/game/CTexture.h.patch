@@ -1,0 +1,44 @@
+--- a/include/game/CTexture.h
++++ b/include/game/CTexture.h
+@@ -15,25 +15,25 @@
+ 
+ class CDmaPacket;
+ class CRenderList;
++namespace pc {
++struct GxTexture;
++}
+ struct Shape;
+ struct ShapeFile;
+ 
+ class CTexture {
+ public:
+-    CTexture() {}
++    CTexture() : m_gx(0) {}
+     int Load(CDmaPacket&, CRenderList*);
+     void Set(Shape*, bool);
+     void Set(ShapeFile*, bool);
+ 
+-    void* m_shape;
++    // PC: a CTexture is laid over the file's CTextureRecord (a texture pack's table points at
++    // the records), so it keeps the record's size; the GX objects are outside it (pc/gx_data.h).
++    pc::BEPtr32<void> m_shape;
+     unsigned char unknown04[4];
+-#ifdef _DOLPHIN_GX_GXSTRUCT_H_
+-    GXTexObj m_texObj;
+-    GXTlutObj m_tlutObj;
+-#else /* files without the SDK's GX types: the same bytes */
+-    unsigned int m_texObj[8];
+-    unsigned int m_tlutObj[3];
+-#endif
++    pc::GxTexture* m_gx;                        // PC: set by Set
++    unsigned char unknown10[36];
+     int m_hasPalette;
+     unsigned char unknown38[4];
+     int m_width : 10;
+@@ -41,5 +41,6 @@
+     int m_mips : 4;
+     unsigned int m_flags : 8;
+ };
++static_assert(sizeof(CTexture) == 0x40, "laid over CTextureRecord");
+ 
+ #endif

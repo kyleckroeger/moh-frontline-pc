@@ -1,0 +1,162 @@
+--- a/include/game/UISScrData.h
++++ b/include/game/UISScrData.h
+@@ -21,108 +21,108 @@
+ /* a control's event entry: flags (the event/hint kind in the top bits), an
+    id and a code address */
+ struct UISEventEntry_t {
+-    unsigned short flags;
+-    unsigned short id;
+-    GAME_PTR32(unsigned char) pc;
++    pc::BE<unsigned short> flags;
++    pc::BE<unsigned short> id;
++    pc::BEPtr32<unsigned char> pc;
+ };
+ 
+ struct UISEventRefView {
+-    unsigned short id;
+-    short state;
+-    unsigned int pc;
++    pc::BE<unsigned short> id;
++    pc::BE<short> state;
++    pc::BE<unsigned int> pc;
+ };
+ 
+ struct UISSubControlView {
+-    unsigned int control;
+-    unsigned int eventCount;
+-    GAME_PTR32(UISEventRefView) events;
++    pc::BE<unsigned int> control;
++    pc::BE<unsigned int> eventCount;
++    pc::BEPtr32<UISEventRefView> events;
+ };
+ 
+ struct UISEventLinkView {
+-    unsigned short value00;
+-    unsigned short id;
+-    unsigned int pc;
++    pc::BE<unsigned short> value00;
++    pc::BE<unsigned short> id;
++    pc::BE<unsigned int> pc;
+ };
+ 
+ /* inferred: an action or initialiser: its function (0xffff: a sub-control
+    link), state and argument */
+ struct UISMapAction_t {
+-    unsigned short type;
+-    short state;
+-    unsigned int data;
++    pc::BE<unsigned short> type;
++    pc::BE<short> state;
++    pc::BE<unsigned int> data;
+ };
+ 
+ struct UISMap_t {
+-    GAME_PTR32(unsigned int) condition;
+-    unsigned int count;
+-    GAME_PTR32(UISMapAction_t) actions;
++    pc::BEPtr32<pc::BE<unsigned int>> condition;
++    pc::BE<unsigned int> count;
++    pc::BEPtr32<UISMapAction_t> actions;
+ };
+ 
+ /* a screen control: its state, its maps (or sub-control tables) and its
+    events */
+ struct UISControl_t {
+-    GAME_PTR32(UISControlInfo_t) control;
+-    unsigned int count;
++    pc::BEPtr32<UISControlInfo_t> control;
++    pc::BE<unsigned int> count;
+     union {
+-        GAME_PTR32(GAME_PTR32(UISMap_t)) maps;
+-        GAME_PTR32(GAME_PTR32(UISSubControlView)) subs;
++        pc::BEPtr32<pc::BEPtr32<UISMap_t>> maps;
++        pc::BEPtr32<pc::BEPtr32<UISSubControlView>> subs;
+     };
+-    unsigned int eventCount;
++    pc::BE<unsigned int> eventCount;
+     union {
+-        GAME_PTR32(UISEventEntry_t) events;
+-        GAME_PTR32(UISEventLinkView) links;
++        pc::BEPtr32<UISEventEntry_t> events;
++        pc::BEPtr32<UISEventLinkView> links;
+     };
+ };
+ typedef UISControl_t UISControlEntry_t;
+ 
+ /* the screen data block before PatchScrData: offsets in place of pointers */
+ struct UISControlEntryView {
+-    unsigned int control;
+-    unsigned int subCount;
+-    GAME_PTR32(GAME_PTR32(UISSubControlView)) subs;
+-    unsigned int eventCount;
+-    GAME_PTR32(UISEventLinkView) events;
++    pc::BE<unsigned int> control;
++    pc::BE<unsigned int> subCount;
++    pc::BEPtr32<pc::BEPtr32<UISSubControlView>> subs;
++    pc::BE<unsigned int> eventCount;
++    pc::BEPtr32<UISEventLinkView> events;
+ };
+ 
+ struct UISMapView {
+-    unsigned int value00;
+-    unsigned int value04;
+-    unsigned int data;
++    pc::BE<unsigned int> value00;
++    pc::BE<unsigned int> value04;
++    pc::BE<unsigned int> data;
+ };
+ 
+ struct UISObjectView {
+-    unsigned int value00;
+-    unsigned int data;
++    pc::BE<unsigned int> value00;
++    pc::BE<unsigned int> data;
+ };
+ 
+ /* inferred: an object record's plugin index */
+ struct UISObjectIndexView {
+-    unsigned short plugin;
+-    unsigned short value02;
+-    unsigned int data;
++    pc::BE<unsigned short> plugin;
++    pc::BE<unsigned short> value02;
++    pc::BE<unsigned int> data;
+ };
+ 
+ struct UISScrData_t {
+-    unsigned int controlCount;
++    pc::BE<unsigned int> controlCount;
+     union {
+-        GAME_PTR32(UISControlEntryView) controls;
+-        GAME_PTR32(UISControl_t) entries;
++        pc::BEPtr32<UISControlEntryView> controls;
++        pc::BEPtr32<UISControl_t> entries;
+     };
+-    unsigned int mapCount;
+-    GAME_PTR32(UISMapView) maps;
+-    unsigned int fixupCount;
+-    GAME_PTR32(unsigned int) fixups;
+-    unsigned int objectCount;
+-    GAME_PTR32(UISObjectView) objects;
++    pc::BE<unsigned int> mapCount;
++    pc::BEPtr32<UISMapView> maps;
++    pc::BE<unsigned int> fixupCount;
++    pc::BEPtr32<pc::BE<unsigned int>> fixups;
++    pc::BE<unsigned int> objectCount;
++    pc::BEPtr32<UISObjectView> objects;
+ };
+ 
+ /* the visibility and initialiser parsers' view of the screen data */
+ struct UISControlList_t {
+-    unsigned int count;
+-    GAME_PTR32(UISControlEntry_t) entries;
++    pc::BE<unsigned int> count;
++    pc::BEPtr32<UISControlEntry_t> entries;
+     char field08[16];
+-    unsigned int initCount;
+-    GAME_PTR32(UISMapAction_t) inits;
++    pc::BE<unsigned int> initCount;
++    pc::BEPtr32<UISMapAction_t> inits;
+ };
+ 
+ #endif

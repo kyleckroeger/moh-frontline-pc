@@ -1,0 +1,20 @@
+--- a/src/game/MemoryCardGC.cpp
++++ b/src/game/MemoryCardGC.cpp
+@@ -423,7 +423,7 @@
+ #pragma dont_inline reset
+ 
+ bool CMemoryCard::CreateNewSaveGame(unsigned int* index, char* name) {
+-    static unsigned char CARDData[8192] __attribute__((aligned(32)));
++    static unsigned char CARDData[16384] __attribute__((aligned(32)));  // PC: the whole file (two sectors) is written from it
+     static char HeaderC8[50][32] = {"Medal Of Honor Frontline\n", "Save: \n"};
+     u32 sectorSize;
+     CARDFileInfo info;
+@@ -758,7 +758,7 @@
+     u32 sectorSize;
+     char fileName[36];
+     CARDStat stat;
+-    unsigned char buffer[8192] __attribute__((aligned(32)));
++    unsigned char buffer[16384] __attribute__((aligned(32))) = {};  // PC: the whole file (two sectors) is written from it
+     s32 result;
+     if (MountPortIfRequired(m_slot) != 1)
+         return false;

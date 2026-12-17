@@ -1,0 +1,28 @@
+--- a/src/game/particlesystem.cpp
++++ b/src/game/particlesystem.cpp
+@@ -10,7 +10,7 @@
+ #include <math.h>
+ }
+ #undef fabs
+-inline double fabs(double x) { return __fabs(x); }
++// PC: fabs is the one in <math.h>
+ extern "C" int rand(void);
+ 
+ #include "game/CVector3.h"
+@@ -107,7 +107,7 @@
+ class CObjectPool {
+ public:
+     struct Node {
+-        unsigned char data[sizeof(T)];
++        alignas(16) unsigned char data[sizeof(T)]; // PC: T holds matrices
+         Node* next;
+         unsigned char unknown[12];
+     };
+@@ -1178,6 +1178,7 @@
+ 
+             g_ParticleCounter++;
+         }
++        GXEnd();
+         seconds += secondsStep;
+         age += ageStep;
+         emitTime += emitStep;

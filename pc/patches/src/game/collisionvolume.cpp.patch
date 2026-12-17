@@ -1,0 +1,41 @@
+--- a/src/game/collisionvolume.cpp
++++ b/src/game/collisionvolume.cpp
+@@ -56,28 +56,7 @@
+ #include "game/BS_STRUCT_HitByBulletInfo_struct.h"
+ 
+ 
+-/* inferred: the volume's extents slot (+72) */
+-class IVolumeView {
+-public:
+-    virtual void vf08();
+-    virtual void vf0c();
+-    virtual void vf10();
+-    virtual void vf14();
+-    virtual void vf18();
+-    virtual void vf1c();
+-    virtual void vf20();
+-    virtual void vf24();
+-    virtual void vf28();
+-    virtual void vf2c();
+-    virtual void vf30();
+-    virtual void vf34();
+-    virtual void vf38();
+-    virtual void vf3c();
+-    virtual void vf40();
+-    virtual void vf44();
+-    virtual void GetExtents(CVector3&, CVector3&) const;
+-};
+-
++#include "game/IVolume.h"
+ #include "game/CCollisionVolume.h"
+ 
+ CCollisionVolume::CCollisionVolume() {
+@@ -125,7 +104,7 @@
+     if (m_volume) {
+         CVector3 min;
+         CVector3 max;
+-        ((IVolumeView*)m_volume)->GetExtents(min, max);
++        m_volume->GetExtents(min, max);
+         m_extentMinX->value = min.d.v[0];
+         m_extentMinY->value = min.d.v[1];
+         m_extentMaxX->value = max.d.v[0];

@@ -1,0 +1,32 @@
+--- a/src/ea/memalloc.cpp
++++ b/src/ea/memalloc.cpp
+@@ -9,6 +9,7 @@
+ // allocation from a memory class. The block found on the free list is aligned (from the bottom, or
+ // from the top with flag 0x100) and any large enough remainder goes back on the free list as a new
+ // block.
++#include "game/GameAddr.h"
+ #include "game/REALMemory.h"
+ 
+ extern "C" {
+@@ -71,10 +72,10 @@
+             next = block->next;
+             prev = block->prev;
+             if (flags & MB_FROMTOP) {
+-                result = (char*)(((unsigned int)block + blocksize - needed + offset) & ~alignmask) - offset;
++                result = (char*)(((GameAddr)block + blocksize - needed + offset) & ~(GameAddr)alignmask) - offset;
+                 rest = block;
+             } else {
+-                result = (char*)(((unsigned int)block + 16 + alignmask + offset) & ~alignmask) - offset;
++                result = (char*)(((GameAddr)block + 16 + alignmask + offset) & ~(GameAddr)alignmask) - offset;
+             }
+             header = (MEMBLOCK*)(result - 16);
+             header->next = next;
+@@ -87,7 +88,7 @@
+                     MEM_initblock(rest, 0, 0, 0, 0, rest->prev, header);
+                     FREE_add(cls, rest);
+                 } else {
+-                    rest = (MEMBLOCK*)((unsigned int)(result + needed + classalign) & ~classalign);
++                    rest = (MEMBLOCK*)((GameAddr)(result + needed + classalign) & ~(GameAddr)classalign);
+                     header->next->prev = rest;
+                     header->prev->next = header;
+                     MEM_initblock(rest, 0, 0, 0, 0, header, header->next);

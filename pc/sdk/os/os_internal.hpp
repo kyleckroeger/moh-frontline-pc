@@ -1,0 +1,108 @@
+// Shared state of the PC threading layer. See scheduler.cpp for the model.
+#pragma once
+
+#include <dolphin/os.h>
+
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+
+namespace pc::os {
+
+// OS_THREAD_STATE_*, plus 0 for a thread that is gone.
+enum class State : u16 { None = 0, Ready = 1, Running = 2, Waiting = 4, Moribund = 8 };
+
+struct Thread;
+struct Mutex;
+
+// An OSThreadQueue: threads in wake order.
+struct WaitQueue {
+  std::vector<Thread*> threads;
+
+  bool empty() const { return threads.empty(); }
+  Thread* front() const { return threads.front(); }
+  void push(Thread* t) { threads.push_back(t); }  // ENQUEUE_THREAD
+  void pushByPriority(Thread* t);                  // ENQUEUE_THREAD_PRIO: after equal priorities
+  void remove(Thread* t);
+  Thread* popFront();
+};
+
+// The PC side of one OSThread. The game's OSThread is only an address here:
+// game code declares OS objects at their GameCube sizes, so nothing is ever
+// written into them.
+struct Thread {
+  OSThread* handle = nullptr;
+  void* (*func)(void*) = nullptr;
+  void* param = nullptr;
+  State state = State::None;
+  bool detached = false;
+  s32 suspend = 0;
+  s32 priority = 0;  // effective, after mutex priority inheritance
+  s32 base = 0;
+  void* val = nullptr;
+  WaitQueue* queue = nullptr;  // the run or wait queue it is in
+  Mutex* waitingFor = nullptr;
+  std::vector<Mutex*> owned;
+  WaitQueue joiners;
+  bool irqEnabled = true;  // its interrupt-enable flag (MSR[EE]) while switched out
+  bool started = false;    // host thread created
+  std::condition_variable cv;
+};
+
+struct Mutex {
+  Thread* owner = nullptr;
+  s32 count = 0;
+  WaitQueue waiters;
+};
+
+struct Pending {
+  void (*fn)(void*);
+  void* arg;
+};
+
+struct System {
+  std::mutex lock;
+  bool initialized = false;
+  Thread* current = nullptr;  // holds the CPU; null while idle
+  bool irqEnabled = true;     // the running context's interrupt-enable flag
+  int inHandler = 0;          // an interrupt handler is running
+  WaitQueue run[OS_PRIORITY_MAX + 1];
+  std::unordered_map<OSThread*, std::unique_ptr<Thread>> threads;
+  std::vector<std::unique_ptr<Thread>> retired;  // replaced, but a parked host thread may still wait on it
+  std::unordered_map<OSThreadQueue*, WaitQueue> queues;
+  std::unordered_map<OSMutex*, Mutex> mutexes;
+  std::deque<Pending> pending;
+  Thread* spinner = nullptr;  // in pcOSWaitForInterrupt: wake it when one is posted
+  OSThread defaultHandle{};
+};
+
+using Lock = std::unique_lock<std::mutex>;
+
+System& sys();
+
+// Locks the OS, sets it up on first use (the caller becomes the default
+// thread) and checks that the caller may call the OS at all.
+Lock enter(const char* function);
+[[noreturn]] void fatal(const char* fmt, ...);
+
+Thread& threadFor(OSThread* handle, const char* function);
+s32 effectivePriority(const Thread* t);
+void promote(Thread* t, s32 priority);
+void updatePriority(Thread* t);
+
+void sleepOn(Lock& lk, WaitQueue& q);  // OSSleepThread without the safe point
+void wakeAll(WaitQueue& q);            // OSWakeupThread without the reschedule
+void reschedule(Lock& lk);             // __OSReschedule
+void safePoint(Lock& lk);
+
+void post(Lock& lk, void (*fn)(void*), void* arg);
+void unlockAllMutexes(Thread* t);  // mutex.cpp
+void useFineTimers();              // host_timers.cpp
+
+constexpr bool blocks(s32 flags) { return (flags & 1) != 0; }  // OS_MESSAGE_BLOCK
+
+}  // namespace pc::os

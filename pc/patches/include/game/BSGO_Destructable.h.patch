@@ -1,0 +1,14 @@
+--- a/include/game/BSGO_Destructable.h
++++ b/include/game/BSGO_Destructable.h
+@@ -27,9 +27,9 @@
+ 
+     int m_health;
+     unsigned char unknown14[4];
+-    void* m_scriptData;
++    pc::ScriptPtr<void> m_scriptData;
+     ISceneNode* m_node;
+-    int m_proximity[4];
++    __UINTPTR_TYPE__ m_proximity[4];  // PC: a _ProximityData is 24 bytes
+ };
+ 
+ #endif

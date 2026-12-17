@@ -1,0 +1,12 @@
+--- a/include/game/SNDFilter.h
++++ b/include/game/SNDFilter.h
+@@ -107,6 +107,9 @@
+ };
+ 
+ /* time stretch (stretch.c) */
++/* PC: the most frames the mixer's work buffers hold */
++#define STRETCHMAXFRAMES 3072
++
+ struct TIMESTRETCHSTATE : SFILTER {
+     unsigned char* m_actions;        /* the sample's time-stretch data: a byte for each frame */
+     int m_packet;                    /* the packet player, or -1 */

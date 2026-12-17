@@ -1,0 +1,59 @@
+--- a/src/game/animated_volume.cpp
++++ b/src/game/animated_volume.cpp
+@@ -76,43 +76,31 @@
+ 
+ #include "game/CObjLocationCollisionMap.h"
+ 
+-// Inferred: the animated object view (the matrix getter at slot +60).
+-class CAnimObjectView {
+-public:
+-    virtual void Slot08();
+-    virtual void Slot0c();
+-    virtual void Slot10();
+-    virtual void Slot14();
+-    virtual void Slot18();
+-    virtual void Slot1c();
+-    virtual void Slot20();
+-    virtual void Slot24();
+-    virtual void Slot28();
+-    virtual void Slot2c();
+-    virtual void Slot30();
+-    virtual void Slot34();
+-    virtual void Slot38();
+-    virtual void GetTM(CMatrix&);
+-
+-    unsigned char unknown04[3900];
+-    CMatrix m_bones[1];
+-};
+-
+ #include "game/CAnimatedVolume.h"
++#include "game/CAnimObject.h"
+ 
+ inline void CAnimatedVolume::UpdateBox(int i, CMatrix* bones, const CMatrix& tm) {
+     CMatrix bone(bones[m_data->boxes[i].bone]);
+     bone.TibToMOHFL();
++    const CVolBoxRecord& record = m_data->boxes[i].box;
++    CVolBox local;  // PC: the record is the GameCube's image of a CVolBox, whose 8-byte vtable pointer moves the fields
++    local.m_halfWidth = record.halfWidth;
++    local.m_halfDepth = record.halfDepth;
++    local.m_halfHeight = record.halfHeight;
++    local.m_basisX.Set(record.basis[0][0], record.basis[0][1], record.basis[0][2]);
++    local.m_basisY.Set(record.basis[1][0], record.basis[1][1], record.basis[1][2]);
++    local.m_basisZ.Set(record.basis[2][0], record.basis[2][1], record.basis[2][2]);
++    local.m_center.Set(record.center[0], record.center[1], record.center[2]);
+     CVolBox box;
+-    box.TransformedCopy((const IVolume&)m_data->boxes[i].box, bone);
++    box.TransformedCopy(local, bone);
+     m_boxes[i].TransformedCopy(box, tm);
+ }
+ 
+ inline void CAnimatedVolume::UpdateBoxes() {
+     if (!m_valid) {
+         CMatrix tm;
+-        ((CAnimObjectView*)m_object)->GetTM(tm);
+-        CMatrix* bones = ((CAnimObjectView*)m_object)->m_bones;
++        m_object->GetTMLocalToWorld(tm);
++        CMatrix* bones = m_object->m_matrices;
+         if (m_data) {
+             for (int i = 0; i < m_data->count; i++)
+                 UpdateBox(i, bones, tm);

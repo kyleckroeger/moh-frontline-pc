@@ -1,0 +1,21 @@
+--- a/include/game/ScriptData.h
++++ b/include/game/ScriptData.h
+@@ -17,15 +17,15 @@
+ 
+ struct PlayerScriptDataView : ScriptDataView {
+     int weaponType;                     // +0x04: the current weapon's, or -1
+-    CPlayerWeaponObject* weapon;
+-    void* script;                       // +0x0c
++    pc::ScriptPtr<CPlayerWeaponObject> weapon;
++    pc::ScriptPtr<void> script;         // +0x0c
+     int disguised;                      // +0x10: a disguise counts while both are set and no armed weapon is held
+     int disguiseActive;
+     int unknown18;
+ };
+ 
+ struct SoldierScriptDataView : ScriptDataView {
+-    void* script;                       // +0x04
++    pc::ScriptPtr<void> script;         // +0x04
+     unsigned char unknown08[44];
+     int field77;                        // +0x34..+0x60: the property record's (MOH_enemy_Struct), by its names
+     int field78;

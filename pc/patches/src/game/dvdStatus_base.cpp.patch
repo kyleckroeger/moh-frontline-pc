@@ -1,0 +1,12 @@
+--- a/src/game/dvdStatus_base.cpp
++++ b/src/game/dvdStatus_base.cpp
+@@ -222,6 +222,9 @@
+ }
+ 
+ extern "C" int CheckDVDError() {
++    // PC: reading a disc image raises no drive errors, and the error screen needs the boot ROM's
++    // font and raw memory addresses.
++    return 0;
+     int shown = 0;
+     s32 last = -9999;
+     s32 status;

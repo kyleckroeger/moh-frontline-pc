@@ -1,0 +1,29 @@
+--- a/src/ea/spat2hdr.c
++++ b/src/ea/spat2hdr.c
+@@ -25,7 +25,7 @@
+     int offsets[4] = { 0, 0, 0, 0 };
+     SNDTAGINFO info;
+     unsigned int flags = 512;
+-    int* loop = 0;
++    pc::BE<int>* loop = 0;
+     int extra = 0;
+     int i;
+     memset(format, 0, sizeof(SNDSAMPLEFORMAT));
+@@ -73,7 +73,7 @@
+         else if (info.tag == 133)
+             desc->frames = info.value;
+         else if (info.tag == 138)
+-            loop = (int*)info.data;
++            loop = (pc::BE<int>*)info.data;
+         else if (info.tag == 19)
+             attr->fxSend = info.value;
+         else if (info.tag == 10)
+@@ -102,7 +102,7 @@
+             offsets[i] = 0;
+         attr->azimuths[i] = sndgs.pan[format->channels - 1][i] + offsets[i];
+         if ((attr->rendermode & 20) || !attr->rendermode)
+-            desc->address[i] = (int)bank + desc->address[i];
++            desc->address[i] = (GameAddr)bank + desc->address[i];
+         if ((attr->rendermode & 776) && loop) {
+             if (i == 0)
+                 desc->address[i] = loop[0];

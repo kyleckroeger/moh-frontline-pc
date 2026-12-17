@@ -1,0 +1,11 @@
+--- a/src/game/weapon.cpp
++++ b/src/game/weapon.cpp
+@@ -180,7 +180,7 @@
+     m_scriptObject.m_proximity[0] = 0;
+     m_scriptObject.m_proximity[3] = 0;
+     m_scriptObject.m_proximity[2] = 0;
+-    *(int*)&m_scriptObject = 0;
++    m_scriptObject.m_object = 0;  // PC: the first word is the vtable pointer here
+     m_scriptObject.m_sceneNode = this;
+ }
+ 

@@ -1,0 +1,45 @@
+--- a/include/game/ShapeFile.h
++++ b/include/game/ShapeFile.h
+@@ -25,14 +25,19 @@
+ // image data at +0x10. A palette record starts with its type character (' ', '!', '0'-'2'),
+ // its entry count at +4 and the entries at +0x10. Names: Shape from CTexture::Set; the rest
+ // inferred (texture_load, compartment.cpp, staticmesh).
++struct ShapeOffset24 {  // PC: big-endian, signed
++    unsigned char bytes[3];
++    operator int() const { return (int)((unsigned int)bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8) >> 8; }
++};
++
+ struct Shape {
+-    unsigned int format : 8;
+-    int paletteOffset : 24;
+-    short width;
+-    short height;
++    unsigned char format;
++    ShapeOffset24 paletteOffset;
++    pc::BE<short> width;
++    pc::BE<short> height;
+     unsigned char unknown08[6];
++    unsigned char unknown0e : 4;  // PC: bit-fields start at the low bit
+     unsigned char mips : 4;
+-    unsigned char unknown0e : 4;
+     unsigned char unknown0f;
+     unsigned char data[1];
+ };
+@@ -40,7 +45,7 @@
+ struct ShapePalette {
+     unsigned char type;
+     unsigned char unknown01[3];
+-    short count;
++    pc::BE<short> count;
+     unsigned char unknown06[10];
+     unsigned char colors[1];
+ };
+@@ -48,7 +53,7 @@
+ struct ShapeFile {
+     char tag[4];
+     unsigned char unknown04[16];
+-    int shapeOffset;  // +0x14
++    pc::BE<int> shapeOffset; // +0x14
+     unsigned char unknown18[8];
+     CTextureRecord texture;  // +0x20 a particle shape file's texture (particlesystem.cpp)
+ };

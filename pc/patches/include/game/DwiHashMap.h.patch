@@ -1,0 +1,126 @@
+--- a/include/game/DwiHashMap.h
++++ b/include/game/DwiHashMap.h
+@@ -13,6 +13,8 @@
+ #ifndef GAME_DWIHASHMAP_H
+ #define GAME_DWIHASHMAP_H
+ 
++#include "game/GameAddr.h"
++
+ extern "C" void MEM_free(void*);
+ void* DWI_allocalign(const char*, int, int, int);
+ 
+@@ -38,10 +40,10 @@
+         iterator(const iterator& o) : m_p(o.m_p) {}
+         bool IsValid() const {
+             K key = m_p->first;
+-            return (int)key != -1 && (int)key != -2;
++            return key != (K)-1 && key != (K)-2;
+         }
+         iterator& operator++() {
+-            while ((int)(++m_p)->first == -1)
++            while ((++m_p)->first == (K)-1)
+                 ;
+             return *this;
+         }
+@@ -64,7 +66,8 @@
+         clear();
+     }
+     ~hash_map() {
+-        MEM_free(m_data - 1);
++        if (m_data)  // PC: a map that was never sized has no block; the GameCube's MEM_free read low memory and returned
++            MEM_free(m_data - 1);
+         m_data = 0;
+         m_size = 0;
+         m_count = 0;
+@@ -98,7 +101,7 @@
+         m_data = (value_type*)DWI_allocalign(name, (size + 2) * sizeof(value_type), 16, 1024) + 1;
+         clear();
+     }
+-    int Hash(K key) const { return (unsigned int)key % m_size; }
++    int Hash(K key) const { return (unsigned int)(GameAddr)key % m_size; }
+     value_type* Data() const { return m_data; }
+     value_type* Next(value_type* p) const {
+         if (++p == m_data + m_size)
+@@ -121,8 +124,8 @@
+     iterator find(K key) {
+         if (m_count == 0)
+             return end();
+-        value_type* p = m_data + (unsigned int)key % m_size;
+-        while ((int)p->first != -1) {
++        value_type* p = m_data + (unsigned int)(GameAddr)key % m_size;
++        while (p->first != (K)-1) {
+             if (p->first == key)
+                 return iterator(p);
+             p = Next(p);
+@@ -135,7 +138,7 @@
+             return end();
+         K key = it->first;
+         value_type* p = it.m_p;
+-        while ((int)p->first != -1) {
++        while (p->first != (K)-1) {
+             if (++p == m_data + m_size)
+                 p = m_data;
+             if (p->first == key)
+@@ -146,8 +149,8 @@
+     iterator find(K key, V value) {
+         if (m_count == 0)
+             return end();
+-        value_type* p = m_data + (unsigned int)key % m_size;
+-        while ((int)p->first != -1) {
++        value_type* p = m_data + (unsigned int)(GameAddr)key % m_size;
++        while (p->first != (K)-1) {
+             if (p->first == key && p->second == value)
+                 return iterator(p);
+             if (++p == m_data + m_size)
+@@ -156,8 +159,8 @@
+         return end();
+     }
+     void insert(K key, V value) {
+-        value_type* p = m_data + (unsigned int)key % m_size;
+-        while ((int)p->first != -1) {
++        value_type* p = m_data + (unsigned int)(GameAddr)key % m_size;
++        while (p->first != (K)-1) {
+             if (++p == m_data + m_size)
+                 p = m_data;
+         }
+@@ -168,8 +171,8 @@
+     // inferred from CPathNodeList's constructor: insert, with the table read once
+     void add(K key, V value) {
+         value_type* data = Data();
+-        value_type* p = data + (unsigned int)key % m_size;
+-        while ((int)p->first != -1) {
++        value_type* p = data + (unsigned int)(GameAddr)key % m_size;
++        while (p->first != (K)-1) {
+             p = Next(p, data);
+         }
+         p->first = key;
+@@ -179,17 +182,17 @@
+     // Open addressing: the hole is closed with entries of the same home slot, then the rest of the
+     // run is reinserted.
+     void erase(iterator it) {
+-        if ((int)it.m_p->first == -1)
++        if (it.m_p->first == (K)-1)
+             return;
+         value_type* hole = (value_type*)(void*)it.m_p;
+         value_type* p = Next(it.m_p);
+         int home = Hash(hole->first);
+         for (;;) {
+-            bool used = (int)p->first != -1;
++            bool used = p->first != (K)-1;
+             bool moved = Hash(p->first) != home;
+             while (used && moved) {
+                 p = Next(p);
+-                used = (int)p->first != -1;
++                used = p->first != (K)-1;
+                 moved = Hash(p->first) != home;
+             }
+             *hole = *p;
+@@ -203,7 +206,7 @@
+                 break;
+             }
+         }
+-        while ((int)(hole = Next(hole))->first != -1) {
++        while ((hole = Next(hole))->first != (K)-1) {
+             V value = hole->second;
+             K key = hole->first;
+             hole->first = (K)-1;

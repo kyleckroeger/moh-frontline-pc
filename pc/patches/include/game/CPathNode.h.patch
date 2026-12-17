@@ -1,0 +1,38 @@
+--- a/include/game/CPathNode.h
++++ b/include/game/CPathNode.h
+@@ -9,8 +9,21 @@
+ #ifndef GAME_CPATHNODE_H
+ #define GAME_CPATHNODE_H
+ 
++#include "game/GamePtr32.h"
++
+ class CSearchNode;
+ 
++// PC: a search node named by a 32-bit field: its place in the static pool plus one, 0 for none (the pool is outside
++// game memory, so a GAME_PTR32 can't reach it). Defined in SearchNode.cpp.
++class CSearchNodeLink {
++public:
++    operator CSearchNode*() const;
++    CSearchNodeLink& operator=(CSearchNode* node);
++
++private:
++    int m_slot;
++};
++
+ struct CPathNodePosition {
+     float x;
+     float y;
+@@ -20,11 +33,11 @@
+ class CPathNode {
+ public:
+     CPathNodePosition m_position;           // +0x00
+-    CSearchNode* m_searchNode;              // +0x0c: the A* search node while searching (CSearchNode::Setup)
++    CSearchNodeLink m_searchNode;           // +0x0c: the A* search node while searching (CSearchNode::Setup)
+     unsigned char m_childCount;             // +0x10: number of entries in m_children
+     unsigned char m_enabled : 1;            // +0x11
+     unsigned char m_flags : 7;
+-    unsigned short* m_children;             // +0x14: indices of the neighbouring nodes in CPathNodeList's array
++    GAME_PTR32(unsigned short) m_children;  // +0x14: indices of the neighbouring nodes in CPathNodeList's array
+ };
+ 
+ #endif

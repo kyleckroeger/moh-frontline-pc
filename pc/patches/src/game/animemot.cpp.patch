@@ -1,0 +1,61 @@
+--- a/src/game/animemot.cpp
++++ b/src/game/animemot.cpp
+@@ -251,7 +251,7 @@
+ }
+ 
+ 
+-void DMAFromARAMCallback(unsigned int);
++void DMAFromARAMCallback(GameAddr);
+ 
+ unsigned char g_frame_cache[0xc800] __attribute__((aligned(32))); // ARAM DMA target: must be 32-byte aligned
+ extern int g_frame_cache_used;
+@@ -291,7 +291,7 @@
+ static ARQRequest g_toARAM_request;
+ extern unsigned int end;
+ extern volatile bool g_bDMAToARAM;
+-void DMAToARAMCallback(unsigned int);
++void DMAToARAMCallback(GameAddr);
+ 
+ void UploadFramesToARAM(AnimFileFormat_t* file, unsigned char* start, unsigned char* finish) {
+     unsigned char* aligned;
+@@ -300,7 +300,7 @@
+     unsigned int length;
+     unsigned int aram;
+     unsigned int begin;
+-    aligned = (unsigned char*)((unsigned int)start & ~31);
++    aligned = (unsigned char*)((GameAddr)start & ~(GameAddr)31);
+     size = finish - start;
+     lead = start - aligned;
+     length = finish - start;
+@@ -314,19 +314,19 @@
+     while (g_bDMAToARAM)
+         VIWaitForRetrace();
+     DebugMsg("Transfered %d bytes of animation frame data to ARAM in %f seconds\n", length,
+-             (float)(end - begin) / (float)(*(unsigned int*)0x800000F8 / 4));
++             (float)(end - begin) / (float)(pcBusClock() / 4));
+     for (int i = 0; i < file->numFrames; i++)
+-        file->frames[i] = aram + (file->frames[i] - (unsigned int)start) + lead;
++        file->frames[i] = aram + (file->frames[i] - GAME_ADDR32(start)) + lead;
+     file->frames[file->numFrames] = aram + size + lead;
+ }
+ 
+ 
+-void DMAToARAMCallback(unsigned int) {
++void DMAToARAMCallback(GameAddr) {
+     end = OSGetTick();
+     g_bDMAToARAM = false;
+ }
+ 
+-void DMAFromARAMCallback(unsigned int) {
++void DMAFromARAMCallback(GameAddr) {
+     end = OSGetTick();
+     g_bDMAToMRAM = false;
+ }
+@@ -427,7 +427,6 @@
+ 
+ inline void ChangeEndian(unsigned int& value) { ChangeEndian(*reinterpret_cast<int*>(&value)); }
+ inline void ChangeEndian(unsigned short& value) { ChangeEndian(*reinterpret_cast<short*>(&value)); }
+-inline void ChangeEndian(int& value) { ChangeEndian(*reinterpret_cast<unsigned int*>(&value)); }
+ template <class T> inline void ChangeEndian(GAME_PTR32(T)& value) { ChangeEndian(*reinterpret_cast<unsigned int*>(&value)); }
+ inline void SwapShort(unsigned short& value) { ChangeEndian(value); }
+ 

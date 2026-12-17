@@ -1,0 +1,11 @@
+--- a/include/game/CAnimSkinned.h
++++ b/include/game/CAnimSkinned.h
+@@ -44,6 +44,8 @@
+         }
+     }
+ 
++    // PC: these members up to the storage are a CharFrame_t (AnimMotFrame.h), so they start at its alignment.
++    char pcFrameAlign[0] __attribute__((aligned(16)));
+     union {                                 // +0xcd0: the frame CAnimated's m_root points at by default
+         unsigned char m_frame[8];
+         int m_frameCount;

@@ -1,0 +1,23 @@
+--- a/src/game/dmgeom.cpp
++++ b/src/game/dmgeom.cpp
+@@ -1,9 +1,10 @@
+ #include "game/DMRender.h"
++#include "game/GamePtr32.h"
+ 
+ /* Inferred: a mesh node (its variants) and a variant (its parts). */
+ struct DMNodeView {
+     unsigned char unknown00[16];
+-    unsigned short first;
++    pc::BE<unsigned short> first;
+     unsigned char count;
+     unsigned char unknown13;
+ };
+@@ -29,7 +30,7 @@
+     DMGeomPartData_T* part;
+     int count;
+     unsigned int i;
+-    unsigned short* index;
++    pc::BE<unsigned short>* index;
+     DMNodeView* entry;
+     count = 0;
+     if (state) {

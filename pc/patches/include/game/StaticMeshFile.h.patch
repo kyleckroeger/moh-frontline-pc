@@ -1,0 +1,85 @@
+--- a/include/game/StaticMeshFile.h
++++ b/include/game/StaticMeshFile.h
+@@ -31,21 +31,23 @@
+ struct MSHAttachNode;
+ struct MSHNode;
+ 
++// PC: big-endian fields, read and relocated in place. The vertex data and display lists stay big-endian for the GPU;
++// CStaticMesh::Init swaps the nodes' vectors and matrices.
+ struct MSHDisplayList {
+-    unsigned int flags;
++    pc::BE<unsigned int> flags;
+     unsigned char unknown04[8];
+-    unsigned int count;
+-    GAME_PTR32(float) position;
+-    GAME_PTR32(unsigned int) index;
+-    GAME_PTR32(unsigned char) color;
+-    GAME_PTR32(float) texcoord;
+-    GAME_PTR32(MSHVertex_GC) commands;
++    pc::BE<unsigned int> count;
++    pc::BEPtr32<float> position;
++    pc::BEPtr32<unsigned int> index;
++    pc::BEPtr32<unsigned char> color;
++    pc::BEPtr32<float> texcoord;
++    pc::BEPtr32<MSHVertex_GC> commands;
+ };
+ 
+ struct MSHChunk {
+-    GAME_PTR32(MSHNode) node;
+-    GAME_PTR32(CMSHMatBin) material;
+-    GAME_PTR32(MSHDisplayList) list;  // relocated through offsetPtr<void> (disc-formats.md)
++    pc::BEPtr32<MSHNode> node;
++    pc::BEPtr32<CMSHMatBin> material;
++    pc::BEPtr32<MSHDisplayList> list; // relocated through offsetPtr<void> (disc-formats.md)
+     unsigned char unknown0c[4];
+     GAME_PTR32(MSHChunk) next;  // runtime: the material's draw queue (CStaticMesh::DrawNode)
+     unsigned char unknown14[12];
+@@ -56,10 +58,10 @@
+     MSHNode(const MSHNode&);  // weak in the original (placed by staticmesh.cpp after DrawNode)
+ #endif
+ 
+-    GAME_PTR32(MSHChunk) chunk;  // the node's chunks (chunkCount of them), or none for an inner node
+-    int chunkCount;
+-    GAME_PTR32(MSHNode) first;
+-    GAME_PTR32(MSHNode) second;
++    pc::BEPtr32<MSHChunk> chunk; // the node's chunks (chunkCount of them), or none for an inner node
++    pc::BE<int> chunkCount;
++    pc::BEPtr32<MSHNode> first;
++    pc::BEPtr32<MSHNode> second;
+ #ifdef GAME_CVECTOR3_H /* the bounding box: three half-axes and the centre */
+     CVector3 axis0;
+     CVector3 axis1;
+@@ -76,22 +78,22 @@
+ 
+ struct StaticMesh {
+     unsigned char unknown00[8];
+-    GAME_PTR32(CMSHMatBin) materials;
+-    int materialCount;
+-    GAME_PTR32(CMSHMatBin) alphaMaterials;
+-    int alphaMaterialCount;
+-    GAME_PTR32(MSHChunk) chunks;
+-    int chunkCount;
+-    GAME_PTR32(MSHNode) nodes;
+-    int nodeCount;
+-    GAME_PTR32(MSHAttachNode) attachNodes;
+-    int attachNodeCount;
++    pc::BEPtr32<CMSHMatBin> materials;
++    pc::BE<int> materialCount;
++    pc::BEPtr32<CMSHMatBin> alphaMaterials;
++    pc::BE<int> alphaMaterialCount;
++    pc::BEPtr32<MSHChunk> chunks;
++    pc::BE<int> chunkCount;
++    pc::BEPtr32<MSHNode> nodes;
++    pc::BE<int> nodeCount;
++    pc::BEPtr32<MSHAttachNode> attachNodes;
++    pc::BE<int> attachNodeCount;
+ };
+ 
+ #ifdef GAME_CMATRIX_H
+ struct MSHAttachNode {
+     CMatrix m_matrix;
+-    int m_crc;  // the attach point's name CRC (or the id hierobject looks up)
++    pc::BE<int> m_crc; // the attach point's name CRC (or the id hierobject looks up)
+     unsigned char unknown44[12];
+ };
+ #endif

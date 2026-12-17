@@ -1,0 +1,38 @@
+--- a/src/game/lightvolman_volumes.cpp
++++ b/src/game/lightvolman_volumes.cpp
+@@ -28,7 +28,7 @@
+     {2, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {64.0f, 64.0f, 64.0f}, {1.0f}, 0},
+     {2, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {128.0f, 128.0f, 128.0f}, {1.0f}, 0},
+ };
+-static BPDLightVolume g_BlendLightVolume = {{0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0, 0, 4, g_BlendLights, 0, 0};
++static BPDLightVolume g_BlendLightVolume = {{0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0, 0, 4, 0, 0, 0}; // PC: lights: set where it is returned
+ 
+ #include "game/CLight.h"
+ 
+@@ -141,7 +141,7 @@
+         g_BlendLights[k].direction[2] = 0.0f;
+     }
+     BPDLight* blend = &g_BlendLights[1];
+-    BPDLight* light = m_previous->lights;
++    BPDLight* light = pc::scriptPointer<BPDLight>(m_previous->lights.raw());
+     int i;
+     for (i = 0; i < m_previous->lightCount; i++, light++) {
+         float scale = light->intensity.value * m_fade / 10.0f;
+@@ -165,7 +165,7 @@
+     if (!volume)
+         volume = CLight::GetDefaultLightVolume();
+     blend = &g_BlendLights[1];
+-    light = volume->lights;
++    light = pc::scriptPointer<BPDLight>(volume->lights.raw());
+     for (i = 0; i < volume->lightCount; i++, light++) {
+         float scale = light->intensity.value * (1.0f - m_fade / 10.0f);
+         if (light->type == 1) {
+@@ -197,6 +197,8 @@
+             blend++;
+         }
+     }
++    // PC: as in CLight::GetDefaultLightVolume.
++    g_BlendLightVolume.lights.setRaw(pc::scriptSlot(g_BlendLights));
+     return &g_BlendLightVolume;
+ }
+ 

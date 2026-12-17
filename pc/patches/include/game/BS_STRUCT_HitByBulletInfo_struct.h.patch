@@ -1,0 +1,11 @@
+--- a/include/game/BS_STRUCT_HitByBulletInfo_struct.h
++++ b/include/game/BS_STRUCT_HitByBulletInfo_struct.h
+@@ -9,7 +9,7 @@
+ struct BSObject;
+ 
+ struct BS_STRUCT_HitByBulletInfo_struct {
+-    BSObject* m_shooter;                    // +0x00: the firer's script object, or 0
++    pc::ScriptPtr<BSObject> m_shooter;      // +0x00: the firer's script object, or 0
+     int m_damage;
+     int m_side;                             // +0x08: the side (direction) the hit came from
+     int m_type;                             // +0x0c: the script bullet (damage) type

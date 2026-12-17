@@ -1,0 +1,10 @@
+--- a/src/game/font.cpp
++++ b/src/game/font.cpp
+@@ -311,6 +311,7 @@
+                                MathFunClamp<int>(b * 2, 0, 255), MathFunClamp<int>(a * 2, 0, 255));
+                     GXTexCoord2f32(u0, v1);
+                 }
++                GXEnd();
+                 current = current->m_next;
+             }
+         }

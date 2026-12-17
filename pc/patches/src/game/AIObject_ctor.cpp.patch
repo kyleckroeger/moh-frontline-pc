@@ -1,0 +1,15 @@
+--- a/src/game/AIObject_ctor.cpp
++++ b/src/game/AIObject_ctor.cpp
+@@ -29,6 +29,7 @@
+     m_lookPointSet = false;
+ }
+ 
++#ifndef TARGET_PC  // PC: AIObject.cpp has the same destructor
+ CAIObject::~CAIObject() {
+     m_nonAITarget = false;
+     if (m_target) {
+@@ -50,3 +51,4 @@
+         node = (CSearchNode*)m_searchNodes.head;
+     }
+ }
++#endif

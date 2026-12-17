@@ -1,0 +1,11 @@
+--- a/src/game/AISoldierDoodad.cpp
++++ b/src/game/AISoldierDoodad.cpp
+@@ -89,7 +89,7 @@
+ }
+ 
+ void CAISoldierDoodad::Init(CSoldierObject* soldier) {
+-    m_filter = new ((char*)soldier + 17584) CAIFilterSoldierObject;
++    m_filter = new ((char*)soldier + sizeof(CSoldierObject)) CAIFilterSoldierObject;
+     ((CAIFilterSoldierObject*)m_filter)->LinkGameObject(this);
+     m_soldier = soldier;
+     CAIDoodad::Init();

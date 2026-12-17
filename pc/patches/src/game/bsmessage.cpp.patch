@@ -1,0 +1,56 @@
+--- a/src/game/bsmessage.cpp
++++ b/src/game/bsmessage.cpp
+@@ -54,11 +54,11 @@
+ struct MessageView {
+     union {
+         int arg1;
+-        BSObject* sender;
++        pc::ScriptPtr<BSObject> sender;
+     };
+     union {
+         int arg2;
+-        BSObject* target;
++        pc::ScriptPtr<BSObject> target;
+     };
+     BSObject* object;
+     union {
+@@ -67,11 +67,11 @@
+     };
+     union {
+         int arg3;
+-        TriggerObject_struct* trigger;
++        pc::ScriptPtr<TriggerObject_struct> trigger;
+     };
+     union {
+         int arg0;
+-        void* data;
++        pc::ScriptPtr<void> data;
+     };
+     int value;
+     union {
+@@ -374,15 +374,15 @@
+ }
+ 
+ int BSInitMessage() {
+-    g_pBSMessageMemory = (unsigned char*)BSUtilGetMemory(g_iBSMessageRegistrationListSize * 24 + 2916, 0);
++    g_pBSMessageMemory = (unsigned char*)BSUtilGetMemory(g_iBSMessageRegistrationListSize * sizeof(BSMessageRegistration_struct) + 729 * sizeof(BSMessageRegistration_struct*), 0);
+     g_pBSMessageMemoryOffset = 0;
+     g_MessageQueueHead = 0;
+     g_MessageQueueTail = 0;
+     g_MessageRegistrationArray = (BSMessageRegistration_struct**)(g_pBSMessageMemory + g_pBSMessageMemoryOffset);
+-    g_pBSMessageMemoryOffset += 2916;
++    g_pBSMessageMemoryOffset += 729 * sizeof(BSMessageRegistration_struct*);
+     ClearRegistrations();
+     g_MessageRegistrationFreeList = (BSMessageRegistration_struct*)(g_pBSMessageMemory + g_pBSMessageMemoryOffset);
+-    g_pBSMessageMemoryOffset += g_iBSMessageRegistrationListSize * 24;
++    g_pBSMessageMemoryOffset += g_iBSMessageRegistrationListSize * sizeof(BSMessageRegistration_struct);
+     LinkFreeList();
+     g_MessageRegistrationFreeList[g_iBSMessageRegistrationListSize - 1].next = 0;
+     g_MessageRegistrationFreeListHead = g_MessageRegistrationFreeList;
+@@ -390,5 +390,5 @@
+ }
+ 
+ int BSMessageGetMemoryRequirements() {
+-    return g_iBSMessageRegistrationListSize * 24 + 2916;
++    return g_iBSMessageRegistrationListSize * sizeof(BSMessageRegistration_struct) + 729 * sizeof(BSMessageRegistration_struct*);
+ }

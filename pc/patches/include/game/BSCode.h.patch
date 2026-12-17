@@ -1,0 +1,64 @@
+--- a/include/game/BSCode.h
++++ b/include/game/BSCode.h
+@@ -8,11 +8,12 @@
+ // codes, states, event handlers and message handlers).
+ //
+ // The files are little-endian: BSFileReadClass swaps every field and turns the offsets into pointers in place, so on the PC these
+-// records need 32-bit pointers (bsfile.cpp, no 64-bit layout yet).
++// records have 32-bit pointers. The threads and registrations are run-time memory, with native ones.
+ #ifndef GAME_BSCODE_H
+ #define GAME_BSCODE_H
+ 
+ #include "game/BSObject.h"
++#include "game/GamePtr32.h"
+ 
+ // What a state does on an event; a state's are sorted by event number. A code address is a code base's index in the top byte and a
+ // word offset below.
+@@ -35,8 +36,8 @@
+ // A state (20 bytes). Its machine code entry, its handlers and the state it is inside of (0xffff: none).
+ struct BSStateView {
+     unsigned int code;
+-    BSCode_EventHandlerEntry_struct* events;
+-    BSCode_MessageHandlerEntry_struct* messages;
++    GAME_PTR32(BSCode_EventHandlerEntry_struct) events;
++    GAME_PTR32(BSCode_MessageHandlerEntry_struct) messages;
+     unsigned short parent;
+     unsigned char depth;
+     unsigned char messageCount;
+@@ -46,9 +47,9 @@
+ 
+ // One state machine of a class (28 bytes); each object runs a thread for it.
+ struct BSCode_struct {
+-    int** codeBases;                    // the code of each class in the line of inheritance, the own one last
+-    void* unknown04;                    // swapped, not used
+-    BSStateView** states;
++    GAME_PTR32(GAME_PTR32(int)) codeBases; // the code of each class in the line of inheritance, the own one last
++    GAME_PTR32(void) unknown04;         // swapped, not used
++    GAME_PTR32(GAME_PTR32(BSStateView)) states;
+     unsigned short stateCount;
+     unsigned char unknown0e[6];
+     unsigned short contextSize;         // +0x14: its variables, in words
+@@ -59,18 +60,18 @@
+ 
+ // A script class (100 bytes, at +100 of the .sin file).
+ struct BSClass_struct {
+-    BSCode_struct* codes;
+-    BSClass_struct* next;
++    GAME_PTR32(BSCode_struct) codes;
++    GAME_PTR32(BSClass_struct) next;
+     char name[64];
+     int unknown48;                     // swapped, not used
+-    void* codeFile;                     // +0x4c: the .sin file
+-    void* classFile;                    // the .cbs file
++    GAME_PTR32(void) codeFile;          // +0x4c: the .sin file
++    GAME_PTR32(void) classFile;         // the .cbs file
+     int instanceSize;                  // +0x54: the threads and their variables, in bytes
+     unsigned short codeCount;
+     bool loaded;
+     signed char debug;                  // -1 in a release build's script
+     int stringCount;
+-    char** strings;                     // +0x60
++    GAME_PTR32(GAME_PTR32(char)) strings; // +0x60
+ };
+ 
+ struct BSMessageRegistration_struct;

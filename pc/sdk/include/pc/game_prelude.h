@@ -1,0 +1,119 @@
+#ifndef PC_GAME_PRELUDE_H
+#define PC_GAME_PRELUDE_H
+
+/* Force-included into every game source file on PC (never into the PC SDK or
+ * Aurora). It sends a few SDK calls to PC SDK wrappers in front of Aurora's
+ * versions, so the decomp's source stays as it is, and includes only
+ * pc/game_types.h and pc/script_ptr.h, which include nothing else.
+ *
+ * DVD: on the GameCube a read's completion is an interrupt that marks the
+ * command done and calls its callback in one step. Aurora completes reads on
+ * its worker thread and calls the callback there, alongside game code. The
+ * wrappers deliver the callback as a disc interrupt (pc/sdk/dvd/dvd.cpp) and
+ * report the command busy until then. */
+
+#define DVDReadAsyncPrio pcDVDReadAsyncPrio
+#define DVDGetCommandBlockStatus pcDVDGetCommandBlockStatus
+#define DVDGetFileInfoStatus pcDVDGetFileInfoStatus
+#define DVDGetDriveStatus pcDVDGetDriveStatus
+#define DVDCancel pcDVDCancel
+
+/* CARD: the game calls CARDInit() with no arguments; Aurora's PC version takes
+ * the game and maker codes. pcCARDInit (pc/sdk/card) reads them from the disc
+ * header. The macro also turns Aurora's declaration in <dolphin/card.h> into a
+ * matching declaration of pcCARDInit. */
+#ifdef __cplusplus
+extern "C" void pcCARDInit(void);
+#endif
+#define CARDInit(...) pcCARDInit()
+
+/* ARQ: requests filled in, and completed by an interrupt (pc/sdk/ar/ar.cpp). */
+#define ARQPostRequest pcARQPostRequest
+
+/* GX: the platform captures frames just before the display copy (pc/gx.h). */
+#define GXCopyDisp pcGXCopyDisp
+/* Aurora's render mode record has no tag, so C++ names the type GXRenderModeObj.
+ * Files that declare it by the original SDK's tag must mean the same type. */
+#define _GXRenderModeObj GXRenderModeObj
+
+#ifdef __cplusplus
+/* Code that writes GX commands to the pipe's address (0xCC008000) itself uses
+ * pcWGPipe in its place: pcWGPipe.f32 = x is one write, to the FIFO or to
+ * where GXRedirectWriteGatherPipe points. */
+extern "C" void pcGXPipeWrite(unsigned int value, unsigned int size);
+struct PCWGPipe {
+  struct U8 {
+    void operator=(unsigned char v) const { pcGXPipeWrite(v, 1); }
+  } u8, s8;
+  struct U16 {
+    void operator=(unsigned short v) const { pcGXPipeWrite(v, 2); }
+  } u16, s16;
+  struct U32 {
+    void operator=(unsigned int v) const { pcGXPipeWrite(v, 4); }
+  } u32, s32;
+  struct F32 {
+    void operator=(float v) const { pcGXPipeWrite(__builtin_bit_cast(unsigned int, v), 4); }
+  } f32;
+};
+static const PCWGPipe pcWGPipe = {};
+#endif
+
+/* The bus and CPU clocks, which the GameCube's boot code leaves at 0x800000F8
+ * and 0x800000FC. The timer runs at a quarter of the bus clock, as Aurora's
+ * OS_TIMER_CLOCK does. */
+#ifdef __cplusplus
+static constexpr unsigned int pcBusClock() { return 162000000u; }
+static constexpr unsigned int pcCoreClock() { return 486000000u; }
+#endif
+
+/* Addresses passed as integers (the decomp's include/game/GameAddr.h, e.g.
+ * ARQPostRequest's source and destination) are `unsigned long` on the
+ * GameCube, too small for a pointer here. This is uintptr_t, which Aurora takes. */
+#define GAME_ADDR_TYPE __UINTPTR_TYPE__
+
+/* The game replaces the global operator new and delete with its own heap. In one
+ * executable that would also give its heap to Aurora, the graphics driver and the
+ * C++ library, on any thread. These names keep the game's versions to game code. */
+#ifdef __cplusplus
+void* operator new(__SIZE_TYPE__) __asm__("pcGameNew");
+void* operator new[](__SIZE_TYPE__) __asm__("pcGameNewArray");
+void operator delete(void*) noexcept __asm__("pcGameDelete");
+void operator delete[](void*) noexcept __asm__("pcGameDeleteArray");
+#endif
+
+/* 32-bit pointer fields in loaded game data, as offsets from game memory, and the
+ * byte order of loaded files (pc/game_types.h). */
+#include <pc/game_types.h>
+
+/* Pointers on the script machines' 4-byte stack slots (pc/script_ptr.h), and the built-ins'
+ * code pointers, which the game keeps in the same kind of 32-bit slot (its BIFFile.h). */
+#include <pc/script_ptr.h>
+#define GAME_BIF_FUNCTION(entry) (pc::scriptCode<BIFunction>((entry).function))
+#define GAME_SET_BIF_FUNCTION(entry, f) ((entry).function = pc::scriptCodeSlot(f))
+
+/* The C and C++ library is the host's. Decomp files that declare their own
+ * copies of MSL's declarations (FILE, va_list, placement new, string and stdio
+ * prototypes) include the standard headers instead where this is defined. */
+#define GAME_HOST_LIBC 1
+
+/* CodeWarrior's PowerPC intrinsics that game code calls (tools/compile_check.py
+ * finds them as undeclared). Each is one Gekko instruction on the GameCube.
+ * __frsqrte is only an estimate there; callers refine it with Newton steps
+ * (include/game/msl_sqrtf.h) or accept its error, so the exact value is a
+ * valid result. __cntlzw(0) is 32, which __builtin_clz leaves undefined. */
+#ifdef __cplusplus
+#define PC_INTRINSIC static inline
+/* CodeWarrior's sqrtf returns zero, negative and NaN inputs as they are. Game code
+ * gets that version under its own name, so the host's stays the host's. */
+extern "C" inline float pcSqrtf(float x) { return x > 0.0f ? __builtin_sqrtf(x) : x; }
+#define sqrtf pcSqrtf
+#else
+#define PC_INTRINSIC static __inline__
+#endif
+PC_INTRINSIC double __fabs(double x) { return __builtin_fabs(x); }
+PC_INTRINSIC double __frsqrte(double x) { return 1.0 / __builtin_sqrt(x); }
+PC_INTRINSIC int __abs(int x) { return x < 0 ? -x : x; }
+PC_INTRINSIC unsigned int __cntlzw(unsigned int x) { return x ? (unsigned int)__builtin_clz(x) : 32u; }
+#undef PC_INTRINSIC
+
+#endif

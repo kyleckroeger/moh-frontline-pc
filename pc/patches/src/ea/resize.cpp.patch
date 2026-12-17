@@ -1,0 +1,19 @@
+--- a/src/ea/resize.cpp
++++ b/src/ea/resize.cpp
+@@ -1,6 +1,7 @@
+ // resize.cpp, the whole file: MEM_resize shrinks or grows a block in place (a size of -1 means as
+ // large as possible), absorbing a free block after it, moving the block's tail data to the new end,
+ // and splitting off the rest as a free block when it is large enough.
++#include "game/GameAddr.h"
+ #include "game/REALMemory.h"
+ 
+ extern "C" {
+@@ -53,7 +54,7 @@
+     }
+     MEM_move(p + newsize, p + block->size, tail);
+     block->size = size;
+-    rest = (MEMBLOCK*)(((int)p + newsize + tail + align) & ~align);
++    rest = (MEMBLOCK*)(((GameAddr)p + newsize + tail + align) & ~(GameAddr)align);
+     if (((char*)next - (char*)rest) / 16 > 48) {
+         MEM_initblock(rest, 0, 0, 0, 0, block, next);
+         FREE_add(mc, rest);

@@ -1,0 +1,62 @@
+--- a/src/ea/hlsfile.cpp
++++ b/src/ea/hlsfile.cpp
+@@ -2,6 +2,7 @@
+ // and BIG archive headers, each run as an atomic FILESYS operation. Allocation goes through
+ // gFileSysOpts. The request record's members are inferred from offsets and are not original.
+ #include "game/FILESYS.h"
++#include "game/GamePtr32.h"
+ 
+ struct FILEREQUEST {
+     const char* name;
+@@ -73,7 +74,7 @@
+         if (buffer) {
+             FILESYS_readsync(handle, 0, buffer, size, priority - 1);
+             FILESYS_closesync(handle, priority - 1);
+-            return (int)buffer;
++            return GAME_ADDR32(buffer);
+         }
+         FILESYS_closesync(handle, priority - 1);
+         return 0;
+@@ -87,7 +88,7 @@
+     request.name = name;
+     request.memflags = memflags;
+     request.sync = 0;
+-    return (void*)FILESYS_atomic(loadfileatom, 0, sync_priority, &request);
++    return GAME_FROM_ADDR32(void, FILESYS_atomic(loadfileatom, 0, sync_priority, &request));
+ }
+ 
+ static int loadfilesizeatom(int priority, void* data) {
+@@ -106,7 +107,7 @@
+             FILESYS_readsync(handle, 0, buffer, size, priority - 1);
+             FILESYS_closesync(handle, priority - 1);
+             request->size = size;
+-            return (int)buffer;
++            return GAME_ADDR32(buffer);
+         }
+         FILESYS_closesync(handle, priority - 1);
+         return 0;
+@@ -121,7 +122,7 @@
+     request.name = name;
+     request.memflags = memflags;
+     request.sync = 1;
+-    buffer = (void*)FILESYS_atomic(loadfilesizeatom, 0, sync_priority, &request);
++    buffer = GAME_FROM_ADDR32(void, FILESYS_atomic(loadfilesizeatom, 0, sync_priority, &request));
+     if (size)
+         *size = request.size;
+     return buffer;
+@@ -159,7 +160,7 @@
+                 }
+             }
+             FILESYS_closesync(handle, priority - 1);
+-            return (int)header;
++            return GAME_ADDR32(header);
+         }
+         FILESYS_closesync(handle, priority - 1);
+         return 0;
+@@ -173,5 +174,5 @@
+     request.name = name;
+     request.size = memflags;
+     request.sync = 1;
+-    return (void*)FILESYS_atomic(loadbigheaderatom, 0, sync_priority, &request);
++    return GAME_FROM_ADDR32(void, FILESYS_atomic(loadbigheaderatom, 0, sync_priority, &request));
+ }

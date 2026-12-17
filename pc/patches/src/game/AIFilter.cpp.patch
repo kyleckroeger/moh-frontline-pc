@@ -1,0 +1,50 @@
+--- a/src/game/AIFilter.cpp
++++ b/src/game/AIFilter.cpp
+@@ -19,6 +19,7 @@
+ struct aistatus_match;
+ struct BPDPathFindingNode;
+ 
++#include "game/GameAddr.h"
+ #include "game/CVector3.h"
+ #include "game/CMatrix.h"
+ #include "game/CLine3.h"
+@@ -60,7 +61,7 @@
+ 
+ // A sound heard lately (the name from the fast_vec<NoiseInfo> destructor; the members inferred).
+ struct NoiseInfo {
+-    unsigned int source;
++    const void* source;
+     unsigned short priority;
+     float time;
+ };
+@@ -155,7 +156,7 @@
+ // keeps the list below 15 by dropping the oldest, then tells every AI object.
+ void CAIFilterGlobal::PropagateSoundToAllObjects(const CAIFilterSoundInfo& info) {
+     NoiseInfo noise;
+-    noise.source = (unsigned int)info.m_source;
++    noise.source = info.m_source;
+     float now = g_aigAIFilterGlobalObject.m_time;
+     noise.priority = info.m_sound;
+     noise.time = now;
+@@ -758,8 +759,8 @@
+ // The AI object is constructed right after the filter, 16-byte aligned, in the memory the owner reserves for both.
+ CAIFilterSoldierObject::CAIFilterSoldierObject() {
+     char* place = (char*)(this + 1);
+-    if ((unsigned int)place & 15)
+-        place = (char*)((unsigned int)place & ~15) + 16;
++    if ((GameAddr)place & 15)
++        place = (char*)((GameAddr)place & ~(GameAddr)15) + 16;
+     m_aiObject = new (place) CAISoldierObject(this);
+ }
+ 
+@@ -1025,8 +1026,8 @@
+ 
+ CAIFilterTankObject::CAIFilterTankObject() {
+     char* place = (char*)(this + 1);
+-    if ((unsigned int)place & 15)
+-        place = (char*)((unsigned int)place & ~15) + 16;
++    if ((GameAddr)place & 15)
++        place = (char*)((GameAddr)place & ~(GameAddr)15) + 16;
+     m_aiObject = new (place) CAITankObject(this);
+ }
+ 

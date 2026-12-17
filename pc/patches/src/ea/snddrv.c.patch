@@ -1,0 +1,170 @@
+--- a/src/ea/snddrv.c
++++ b/src/ea/snddrv.c
+@@ -23,7 +23,7 @@
+ void SNDDRV_callbackdropvoice(void* data);
+ int SNDDRV_allocateaxvoice(int voice);
+ void SNDDRV_freeaxvoice(int channel, int mode);
+-void SNDDRV_dmcallback(unsigned int request);
++void SNDDRV_dmcallback(GameAddr request);
+ void SNDDRV_audiocallback(void* buffers, void* context);
+ void SNDDRV_initmixer();
+ void SNDDRV_fillbufwithpackets(int handle, SNDDRVPKTCHAN* chan, CHANPUB* pub);
+@@ -194,7 +194,7 @@
+         drv->idle = 1;
+ }
+ 
+-void SNDDRV_dmcallback(unsigned int request) {
++void SNDDRV_dmcallback(GameAddr request) {
+     int i;
+ 
+     snddrv.lastdma = (int)((ARQRequest*)request)->owner;
+@@ -251,7 +251,7 @@
+     for (i = 0; i < params.outputs; i++) {
+         SNDSYS_entercritical();
+         snddrv.mixalloc[i] = SNDMEMI_allocz(672);
+-        snddrv.mixbuffer[i] = (void*)(((unsigned int)snddrv.mixalloc[i] + 31) & ~31);
++        snddrv.mixbuffer[i] = (void*)(((GameAddr)snddrv.mixalloc[i] + 31) & ~(GameAddr)31);
+         SNDSYS_leavecritical();
+     }
+     snddrv.mixerinited = 1;
+@@ -354,7 +354,7 @@
+     }
+     for (i = 0; i < pub->channels; i++) {
+         DCFlushRange(chan->staging[i], 1536);
+-        transfer((char*)chan->staging[i], (char*)chan->dsp[i] + chan->half * 1536, 1536);
++        transfer((char*)chan->staging[i], (char*)(GameAddr)chan->dsp[i] + chan->half * 1536, 1536);
+     }
+ }
+ 
+@@ -499,13 +499,13 @@
+         SNDARAM_init(sndgs.opts.bankCount + 32);
+         SNDARAM_setpool(sndgs.opts.aramBase, sndgs.opts.aramSize);
+     }
+-    aram = (unsigned int)SNDPLATFORM_memalloc(0, 1280);
++    aram = (unsigned int)(GameAddr)SNDPLATFORM_memalloc(0, 1280);
+     snddrv.silence = aram;
+     snddrv.silencePcm = aram >> 1;
+     snddrv.silenceAdpcm = aram << 1;
+-    snddrv.silencebuffer = (unsigned char*)((unsigned int)(snddrv.buffer + 31) & ~31);
+-    postrestoredma(snddrv.silencebuffer, (void*)snddrv.silence, 1280);
+-    postrestoredma(snddrv.silencebuffer, (void*)ARGetBaseAddress(), 256);
++    snddrv.silencebuffer = (unsigned char*)((GameAddr)(snddrv.buffer + 31) & ~(GameAddr)31);
++    postrestoredma(snddrv.silencebuffer, (void*)(GameAddr)snddrv.silence, 1280);
++    postrestoredma(snddrv.silencebuffer, (void*)(GameAddr)ARGetBaseAddress(), 256);
+     AIInit(0);
+     AXInit();
+     if (sndgs.opts.speakers == 3)
+@@ -675,12 +675,12 @@
+ int SNDPLATFORM_asyncresolvetimbre(SNDIPATCHHEADER* header, char* buffer, int* offset) {
+     if (*offset == 0)
+         *offset = header->offsets[0];
+-    *header->data = (unsigned char*)(buffer + (header->offsets[0] - *offset));
++    *header->data = (unsigned int)(GameAddr)(buffer + (header->offsets[0] - *offset));
+     return 0;
+ }
+ void SNDPLATFORM_setfxlevel(int, int);
+ extern "C" {
+-void MIX_playinit(int, int, int, void*, int, int, int, unsigned int, unsigned int, int, int, int, int);
++void MIX_playinit(int, int, int, void*, int, unsigned char*, int, int, int, int, int, int, int);
+ void MIX_play(int);
+ }
+ 
+@@ -727,14 +727,14 @@
+             adpcm.yn1 = 0;
+             adpcm.yn2 = 0;
+             step = ((header->length + 13) / 14 * 14 << 3) / 7;
+-            offset = (unsigned int)GAME_ADDR32(*header->data) << 1;
++            offset = (unsigned int)*header->data << 1;
+             start = start * 8 / 7;
+             end = end * 8 / 7;
+         } else if (voice->type == 7) {
+             addr.format = 10;
+             adpcm.gain = 0x800;
+             step = header->length;
+-            offset = (unsigned int)GAME_ADDR32(*header->data) >> 1;
++            offset = (unsigned int)*header->data >> 1;
+         }
+         drv->start = offset;
+         if (!SNDDRV_allocateaxvoice(index))
+@@ -745,7 +745,9 @@
+         SNDPLATFORM_setfxlevel(voice->channels[0], 0);
+         for (i = 0; i < header->channels; i++) {
+             if (voice->type == 18) {
+-                SNDI_memcpy(&adpcm, header->coefs[i], 32);
++                /* PC: the coefficients are the file's, big-endian */
++                for (int c = 0; c < 16; c++)
++                    ((unsigned short*)&adpcm)[c] = pc::readBE<unsigned short>(header->coefs[i] + c * 2);
+                 adpcm.pred_scale = header->coefs[i][32];
+                 if (header->loopEnd > 0) {
+                     loop.loop_pred_scale = *(unsigned char*)&header->loopContext[i][2];
+@@ -849,15 +851,15 @@
+     SNDDRVPKTCHAN* packet = (SNDDRVPKTCHAN*)memory;
+ 
+     memset(packet, 0, sizeof(SNDDRVPKTCHAN));
+-    packet->dsp[0] = (unsigned int)SNDPLATFORM_memalloc(0, 3072);
++    packet->dsp[0] = (unsigned int)(GameAddr)SNDPLATFORM_memalloc(0, 3072);
+     if (!packet->dsp[0])
+         return -9;
+-    packet->dsp[1] = (unsigned int)SNDPLATFORM_memalloc(0, 3072);
++    packet->dsp[1] = (unsigned int)(GameAddr)SNDPLATFORM_memalloc(0, 3072);
+     if (!packet->dsp[1])
+         return -9;
+-    packet->staging[0] = (unsigned char*)(((unsigned int)packet->buffer + 31) & ~31);
+-    packet->staging[1] = (unsigned char*)(((unsigned int)packet->buffer + 1631) & ~31);
+-    packet->staging[2] = (unsigned char*)(((unsigned int)packet->buffer + 3231) & ~31);
++    packet->staging[0] = (unsigned char*)(((GameAddr)packet->buffer + 31) & ~(GameAddr)31);
++    packet->staging[1] = (unsigned char*)(((GameAddr)packet->buffer + 1631) & ~(GameAddr)31);
++    packet->staging[2] = (unsigned char*)(((GameAddr)packet->buffer + 3231) & ~(GameAddr)31);
+     packet->voice = -1;
+     snddrv.packets[index] = packet;
+     return 0;
+@@ -869,7 +871,7 @@
+ // for each channel clear the staging area, flush it and queue its DMA to the channel's ARAM buffer
+ // (through a free DMA request slot), then set the AX sample-rate converter. The DMA helpers are
+ // inferred.
+-extern void (*MIXplayinitfn)(int, int, int, int, int, void*, int, int, int, int, int, int, int);
++extern void (*MIXplayinitfn)(int, int, int, void*, int, unsigned char*, int, int, int, int, int, int, int);
+ extern void (*MIXplayfn)(int);
+ 
+ extern "C" {
+@@ -910,7 +912,7 @@
+     voice->channelCount = format->channels;
+     if (voice->rendermode & 4) {
+         for (i = 0; i < voice->channelCount; i++)
+-            MIXplayinitfn(voice->channels[i] - sndgs.opts.dspVoices, voice->type, 0, 0, -1, data[i],
++            MIXplayinitfn(voice->channels[i] - sndgs.opts.dspVoices, voice->type, 0, 0, -1, (unsigned char*)data[i],
+                           voice->channelCount, 0, -1, -1, 0, 0, i);
+         SNDPLATFORM_setpitch(voice->channels[0]);
+         SNDPLATFORM_set3dpos(voice->channels[0]);
+@@ -1184,11 +1186,11 @@
+ // holds it any more) and re-posts every slot of a request that has been pending for more than 200
+ // ticks. The slot, posting and re-posting inline helpers are inferred. A slot's id is volatile: the
+ // DMA callback frees the slot.
+-void* SNDARAM_alloc(int);
++int SNDARAM_alloc(int);
+ void SNDARAM_free(unsigned int);
+ 
+ /* inferred: posts a transfer, in a new slot when slot is -1 */
+-static inline int postmemdma(int slot, int priority, unsigned int source, unsigned int dest, int length) {
++static inline int postmemdma(int slot, int priority, GameAddr source, GameAddr dest, int length) {
+     int level = OSDisableInterrupts();
+     int id;
+     int index;
+@@ -1218,7 +1220,7 @@
+     size = (size + 31) & ~31;
+     if (sndgs.hooks.memalloc)
+         return sndgs.hooks.memalloc(size);
+-    return SNDARAM_alloc(size);
++    return (void*)(GameAddr)(unsigned int)SNDARAM_alloc(size);
+ }
+ 
+ int SNDPLATFORM_memfree(int, unsigned int memory) {
+@@ -1232,7 +1234,7 @@
+ 
+ int SNDPLATFORM_download(int, void* source, void* dest, int length) {
+     DCFlushRange(source, length);
+-    return postmemdma(-1, 0, (unsigned int)source, (unsigned int)dest, length);
++    return postmemdma(-1, 0, (GameAddr)source, (GameAddr)dest, length);
+ }
+ static inline void repostdma(int id) {
+     int j;

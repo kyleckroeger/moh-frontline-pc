@@ -1,0 +1,174 @@
+--- a/src/game/UISStack.c
++++ b/src/game/UISStack.c
+@@ -65,6 +65,13 @@
+ inline unsigned char* UISScrAddr(UISScreen_t* screen, int offset) {
+     return (unsigned char*)screen->data + offset;
+ }
++// PC: the words at a screen file offset, and those a slot's value (after the scripts' own address arithmetic) points to.
++inline UISWord* UISScrWords(UISScreen_t* screen, int offset) {
++    return (UISWord*)UISScrAddr(screen, offset);
++}
++inline UISWord* UISSlotWords(int slot) {
++    return pc::scriptPointer<UISWord>(slot);
++}
+ int UISStackProcess(UISInfo_t* info, UISParam_t* param, UISStackInfo_t* stack, UISScreen_t* screen,
+                      UISControlInfo_t* control) {
+     UISThreadGroupInfoT group;
+@@ -157,7 +164,7 @@
+             int b = POP().value;
+             int a = POP().value;
+             UISParam_t* params = stack->sp - n;
+-            info->plugins[idx]((void*)a, b, n, params, params - 1);
++            info->plugins[idx](pc::scriptPointer(a), b, n, params, params - 1);
+             break;
+         }
+         case 0x76: {
+@@ -224,8 +231,7 @@
+             sp[-2].f = (float)sp[-2].value;
+             break;
+         case 106:
+-            sp[-1].p = (void*)sp[-1].value;
+-            break;
++            break;  // PC: nothing to do, as a slot holds an int and a pointer alike
+         case 24:
+             sp[-1].value = *sp[-1].words;
+             break;
+@@ -426,7 +432,7 @@
+         case 69: {
+             unsigned char count = *stack->pc;
+             stack->pc++;
+-            unsigned int id = *(unsigned int*)(*POP().words + (int)screen->data);
++            unsigned int id = (unsigned int)*UISScrWords(screen, *POP().words);
+             if (id != -1) {
+                 group.screen.group = id;
+                 group.screen.id = id >> 16;
+@@ -440,13 +446,13 @@
+         }
+         case 70: {
+             int v;
+-            int* entry = (int*)(*POP().words + (int)screen->data);
++            UISWord* entry = UISScrWords(screen, *POP().words);
+             if (POP().value < entry[0]) {
+-                v = entry[1] + (int)screen->data;
++                v = entry[1] + pc::scriptSlot(screen->data);
+                 group.control.index = 0;
+                 group.control.done = 0;
+                 group.control.control = v;
+-                group.control.list = (int)(entry);
++                group.control.list = pc::scriptSlot(entry);
+                 group.screen.screenGroup = screen->group;
+                 group.screen.screenId = screen->id;
+                 UISAddThreadAction(info, (UISThreadActionT)6, &group, 0, 0);
+@@ -454,7 +460,7 @@
+             break;
+         }
+         case 9:
+-            group.control.control = (int)UISFindSiblingEnableControl(screen, control);
++            group.control.control = pc::scriptSlot(UISFindSiblingEnableControl(screen, control));
+             group.control.index = 0;
+             group.control.done = 0;
+             group.control.list = 0;
+@@ -464,17 +470,17 @@
+             break;
+         case 71: {
+             int v = POP().value;
+-            int* list = POP().words;
++            UISWord* list = POP().words;
+             arg.value = POP().value;
+-            int* entry = (int*)(*list + (int)screen->data);
++            UISWord* entry = UISScrWords(screen, *list);
+             if (arg.value < entry[0]) {
+                 int c = entry[arg.value + 2];
+-                UISControlInfo_t* ctl = (UISControlInfo_t*)(c + (int)screen->data);
++                UISControlInfo_t* ctl = (UISControlInfo_t*)UISScrAddr(screen, c);
+                 if (control != ctl || ctl->enable == 0) {
+                     group.control.index = v;
+                     group.control.done = 0;
+-                    group.control.control = (int)ctl;
+-                    group.control.list = (int)(entry);
++                    group.control.control = pc::scriptSlot(ctl);
++                    group.control.list = pc::scriptSlot(entry);
+                     group.screen.screenGroup = screen->group;
+                     group.screen.screenId = screen->id;
+                     UISAddThreadAction(info, (UISThreadActionT)5, &group, 1, &arg);
+@@ -604,7 +610,7 @@
+                 top->value = offset;
+                 stack->sp++;
+             } else {
+-                *top = *(UISParam_t*)offset;
++                *top = *pc::scriptPointer<UISParam_t>(offset);
+                 stack->sp++;
+             }
+             break;
+@@ -614,7 +620,7 @@
+             LONG(offset);
+             short index = SHORT();
+             offset += stack->sp[index].value;
+-            *(int*)offset = sp[-1].value;
++            *UISSlotWords(offset) = sp[-1].value;
+             stack->sp--;
+             break;
+         }
+@@ -638,7 +644,7 @@
+         case 0x6c:
+         case 0x6d:
+         case 0x6e: {
+-            int* array = 0;
++            UISWord* array = 0;
+             int index = 0;
+             int scale = 1;
+             int dims;
+@@ -665,7 +671,7 @@
+                 LONG(offset);
+                 short slot = SHORT();
+                 offset += stack->sp[slot].value;
+-                array = (int*)offset;
++                array = UISSlotWords(offset);
+                 break;
+             }
+             }
+@@ -690,7 +696,7 @@
+         case 96:
+         case 98: {
+             int i;
+-            int* array = 0;
++            UISWord* array = 0;
+             int index = 0;
+             int scale = 1;
+             int extra = 0;
+@@ -714,7 +720,7 @@
+                 LONG(offset);
+                 short slot = SHORT();
+                 offset += stack->sp[slot].value;
+-                array = (int*)offset;
++                array = UISSlotWords(offset);
+                 break;
+             }
+             }
+@@ -758,7 +764,7 @@
+         case 102:
+         case 103:
+         case 104: {
+-            int* array = 0;
++            UISWord* array = 0;
+             int dims;
+             int total = 1;
+             int extra = 0;
+@@ -778,7 +784,7 @@
+                 LONG(offset);
+                 short slot = SHORT();
+                 offset += stack->sp[slot].value;
+-                array = (int*)offset;
++                array = UISSlotWords(offset);
+                 break;
+             }
+             }
+@@ -806,7 +812,7 @@
+             unsigned char show = *stack->pc;
+             stack->pc++;
+             offset += stack->sp[index].value;
+-            UISUpdateVisibility(info, screen, show, (void*)offset, sp[-1].u);
++            UISUpdateVisibility(info, screen, show, pc::scriptPointer(offset), sp[-1].u);
+             stack->sp--;
+             break;
+         }

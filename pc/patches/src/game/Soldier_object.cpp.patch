@@ -1,0 +1,38 @@
+--- a/src/game/Soldier_object.cpp
++++ b/src/game/Soldier_object.cpp
+@@ -119,6 +119,8 @@
+     int m_event;
+ };
+ 
++#include "game/GamePtr32.h"
++
+ /* inferred: a joint's target (the address a skeleton joint holds); its parent's index at +2 of
+    the info */
+ struct BoneInfoView {
+@@ -128,15 +130,10 @@
+ 
+ struct BoneDataView {
+     unsigned char unknown0[4];
+-    BoneInfoView* m_info;
++    GAME_PTR32(BoneInfoView) m_info;
+ };
+ 
+-/* inferred: the soldier's animated sphere volume, its owner at +1968 */
+-class CAnimatedSphereView {
+-public:
+-    unsigned char unknown000[1968];
+-    CAnimObject* m_owner;
+-};
++#include "game/CAnimatedVolume.h"
+ 
+ void DebugMsg(const char*, ...);
+ float MathFunRandomReal(float, float);
+@@ -202,7 +199,7 @@
+     CVolSphere* sphere = (CVolSphere*)AllocateAnimatedVolume();
+     sphere->SetRadius(1.2f);
+     sphere->SetCenter(CVector3(0.0f, 0.0f, 0.9f));
+-    ((CAnimatedSphereView*)sphere)->m_owner = this;
++    ((CAnimatedVolume*)sphere)->m_object = this;
+     m_volume = (CAnimatedVolume*)sphere;
+     m_localVolume = sphere;
+     m_worldVolume = (IVolume*)AllocateAnimatedVolume();

@@ -1,0 +1,11 @@
+--- a/src/game/propdat.cpp
++++ b/src/game/propdat.cpp
+@@ -153,7 +153,7 @@
+ 
+ #include "game/MGTriggerObject.h"
+ 
+-int CreateBSObject(const char*, BSObject**, BSGO_Basic*, TriggerObject_struct*, void**);
++int CreateBSObject(const char*, BSObject**, BSGO_Basic*, TriggerObject_struct*, pc::ScriptPtr<void>*);
+ bool BSObjectTriggerEvent(BSObject*, unsigned short, void*, BSObject*, bool);
+ void CreateObject(TriggerObject_struct*, int, void*);
+ 

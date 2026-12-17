@@ -1,0 +1,19 @@
+--- a/src/ea/stretch.c
++++ b/src/ea/stretch.c
+@@ -236,9 +236,14 @@
+     float* out = (float*)destination;
+     int done;
+ 
+-    if (state->m_available == 0)
+-        return state->in[0]->process(state->in[0], 200, out, in, state->port);
++    if (state->m_available == 0) {
++        /* PC: not more than asked for, as the caller's buffer may hold no more */
++        done = state->in[0]->process(state->in[0], 200, out, in, state->port);
++        return done > count ? count : done;
++    }
+     needed = stretchframesneeded(state, count);
++    if (needed > STRETCHMAXFRAMES - 16)
++        return 0; /* PC: the work buffers would overflow (only bad stretch data gets here) */
+     if (state->m_packet >= 0 && needed > SNDPKTPLAY_framesoutstanding(state->m_packet))
+         return 0;
+     if (needed > 0) {

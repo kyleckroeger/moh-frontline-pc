@@ -1,0 +1,22 @@
+--- a/src/game/renderlist.cpp
++++ b/src/game/renderlist.cpp
+@@ -52,6 +52,10 @@
+ 
+ 
+ #include "game/CRenderList.h"
++#include "game/CDmaPacket.h"
++#include <stddef.h>
++
++static_assert(offsetof(CRenderList, m_current) == offsetof(CDmaPacket, m_cur), "the list is the bins' packet");
+ 
+ bool CRenderList::Finish() {
+     for (CRenderBin* bin = m_bins; bin; bin = bin->m_next)
+@@ -181,7 +185,7 @@
+     m_buffer = 0;
+     m_end = 0;
+     m_current = 0;
+-    m_count = count;
++    m_count = count * 2; // PC: tags and the pointers in packets are wider than the GameCube's
+     m_maxUsed = 0;
+     m_bins = 0;
+     m_tag = 0;

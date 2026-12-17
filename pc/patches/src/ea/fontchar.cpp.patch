@@ -1,0 +1,11 @@
+--- a/src/ea/fontchar.cpp
++++ b/src/ea/fontchar.cpp
+@@ -473,7 +473,7 @@
+ extern "C" void* FONT_bsearch(int ch, char* table, int count, int stride) {
+     while (count != 0) {
+         char* entry = table + (count >> 1) * stride;
+-        int diff = ch - *(unsigned short*)entry;
++        int diff = ch - pc::readBE<unsigned short>(entry);
+ 
+         if (diff == 0)
+             return entry;

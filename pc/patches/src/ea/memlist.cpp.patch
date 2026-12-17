@@ -1,0 +1,14 @@
+--- a/src/ea/memlist.cpp
++++ b/src/ea/memlist.cpp
+@@ -73,9 +73,9 @@
+ void FREE_add(MEMCLASS* cls, MEMBLOCK* block) {
+     MEMBLOCK* next = &cls->free;
+     MEMBLOCK* prev = next;
+-    int size = (char*)block->next - (char*)block;
++    int size = (char*)(MEMBLOCK*)block->next - (char*)block;
+ 
+-    if ((unsigned int)block > (unsigned int)((char*)next->freenext + ((char*)next->freeprev - (char*)next->freenext) / 2)) {
++    if ((char*)block > ((char*)(MEMBLOCK*)next->freenext + ((char*)(MEMBLOCK*)next->freeprev - (char*)(MEMBLOCK*)next->freenext) / 2)) {
+         do
+             prev = prev->freeprev;
+         while (block < prev);

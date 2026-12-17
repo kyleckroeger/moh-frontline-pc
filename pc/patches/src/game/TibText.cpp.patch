@@ -1,0 +1,158 @@
+--- a/src/game/TibText.cpp
++++ b/src/game/TibText.cpp
+@@ -37,22 +37,25 @@
+ 
+ #include "game/UISParam_t.h"
+ 
++// PC: big-endian, in the screen file; the text is an offset, then a script slot's value.
+ struct TibTextGraphicDataT {
+-    int text;
++    pc::BE<int> text;
+     unsigned char unknown04[4];
+-    short id;
+-    short library;
++    pc::BE<short> id;
++    pc::BE<short> library;
+     unsigned char unknown0c[4];
+-    int align;
+-    float color0[4];
+-    float color1[4];
+-    float x;
+-    float y;
++    pc::BE<int> align;
++    pc::BE<float> color0[4];
++    pc::BE<float> color1[4];
++    pc::BE<float> x;
++    pc::BE<float> y;
+     unsigned char unknown3c[4];
+-    float value40[3];
+-    short height;
++    pc::BE<float> value40[3];
++    pc::BE<short> height;
+ };
+ 
++static inline UISString_t* TextString(TibTextGraphicDataT* text) { return GAME_FROM_ADDR32(UISString_t, text->text); }
++
+ #include "game/TibLibraryObject.h"
+ 
+ #include "game/ScreenExport.h"
+@@ -126,7 +129,7 @@
+     float* mul = UISGetColorMultipler();
+     if (text->library < 0)
+         return;
+-    CFont* font = (CFont*)LibraryInfo[text->library].objects[text->id];
++    CFont* font = GAME_FROM_ADDR32(CFont, LibraryInfo[text->library].objects[text->id]);
+     font->SetColor(CColor(mul[0] * (text->color0[0] + add[0]), mul[1] * (text->color0[1] + add[1]),
+                           mul[2] * (text->color0[2] + add[2]), 0.5f * (mul[3] * (text->color0[3] + add[3]))));
+     font->SetScale(1.0f, 1.0f);
+@@ -138,37 +141,37 @@
+     g_matStack->Current().TransformPoint(screen, point);
+     if (text->align == 16) {
+         float left, top, width, height;
+-        FONT_getrecta(font->m_font, ((UISString_t*)text->text)->chars, &left, &top, &width, &height);
++        FONT_getrecta(font->m_font, TextString(text)->chars, &left, &top, &width, &height);
+         screen.d.v[0] -= 0.5f * width;
+         screen.d.v[0] -= 0.5f * height;
+         screen.d.v[0] *= g_screen.m_widthScale;
+         screen.d.v[1] *= g_screen.m_heightScale;
+-        if (IsMultiLine(((UISString_t*)text->text)->chars))
+-            DrawLines(font, ((UISString_t*)text->text)->chars, screen.d.v[0], screen.d.v[1], height);
++        if (IsMultiLine(TextString(text)->chars))
++            DrawLines(font, TextString(text)->chars, screen.d.v[0], screen.d.v[1], height);
+         else
+-            font->DrawText(screen.d.v[0], screen.d.v[1], ((UISString_t*)text->text)->chars);
++            font->DrawText(screen.d.v[0], screen.d.v[1], TextString(text)->chars);
+     } else if (text->align == 32) {
+-        bool multi = IsMultiLine(((UISString_t*)text->text)->chars);
++        bool multi = IsMultiLine(TextString(text)->chars);
+         float left, top, width, height;
+-        FONT_getrecta(font->m_font, ((UISString_t*)text->text)->chars, &left, &top, &width, &height);
++        FONT_getrecta(font->m_font, TextString(text)->chars, &left, &top, &width, &height);
+         screen.d.v[0] -= width;
+         screen.d.v[0] -= height;
+         screen.d.v[0] *= g_screen.m_widthScale;
+         screen.d.v[1] *= g_screen.m_heightScale;
+         if (multi)
+-            DrawLines(font, ((UISString_t*)text->text)->chars, screen.d.v[0], screen.d.v[1], height);
++            DrawLines(font, TextString(text)->chars, screen.d.v[0], screen.d.v[1], height);
+         else
+-            font->DrawText(screen.d.v[0], screen.d.v[1], ((UISString_t*)text->text)->chars);
++            font->DrawText(screen.d.v[0], screen.d.v[1], TextString(text)->chars);
+     } else {
+-        bool multi = IsMultiLine(((UISString_t*)text->text)->chars);
++        bool multi = IsMultiLine(TextString(text)->chars);
+         float left, top, width, height;
+-        FONT_getrecta(font->m_font, ((UISString_t*)text->text)->chars, &left, &top, &width, &height);
++        FONT_getrecta(font->m_font, TextString(text)->chars, &left, &top, &width, &height);
+         screen.d.v[0] *= g_screen.m_widthScale;
+         screen.d.v[1] *= g_screen.m_heightScale;
+         if (multi)
+-            DrawLines(font, ((UISString_t*)text->text)->chars, screen.d.v[0], screen.d.v[1], height);
++            DrawLines(font, TextString(text)->chars, screen.d.v[0], screen.d.v[1], height);
+         else
+-            font->DrawText(screen.d.v[0], screen.d.v[1], ((UISString_t*)text->text)->chars);
++            font->DrawText(screen.d.v[0], screen.d.v[1], TextString(text)->chars);
+     }
+ }
+ void TibTextDraw(TibTextGraphicDataT*);
+@@ -186,9 +189,9 @@
+             font->SetColor(color);
+             font->SetDepth(g_screen.GetDepthBufferMax());
+             font->SetHeight(text->height);
+-            LibraryInfo[text->library].objects[text->id] = (int)font;
++            LibraryInfo[text->library].objects[text->id] = GAME_ADDR32(font);
+         }
+-        text->text = (int)text + text->text;
++        text->text = GAME_ADDR32(text) + text->text;
+         break;
+     }
+     case (unsigned int)-2:
+@@ -197,10 +200,10 @@
+     case (unsigned int)-3: {
+         int font = LibraryInfo[text->library].objects[text->id];
+         if (font) {
+-            delete (TibLibraryObject*)font;
++            delete GAME_FROM_ADDR32(CFont, font);  // PC: the class itself, for its virtual table
+             LibraryInfo[text->library].objects[text->id] = 0;
+         }
+-        text->text -= (int)text;
++        text->text -= GAME_ADDR32(text);
+         break;
+     }
+     case 0:
+@@ -216,24 +219,24 @@
+         text->color1[0] = params[0].value;
+         break;
+     case 2:
+-        text->value40[0] = *(float*)&params[2].value;
+-        text->value40[1] = *(float*)&params[1].value;
+-        text->value40[2] = *(float*)&params[0].value;
++        text->value40[0] = params[2].f;
++        text->value40[1] = params[1].f;
++        text->value40[2] = params[0].f;
+         break;
+     case 3: {
+-        UISString_t* source = (UISString_t*)params[0].value;
+-        UISString_t* string = (UISString_t*)text->text;
+-        strncpy(((UISString_t*)text->text)->chars, source->chars, string->length);
+-        if (source->length < ((UISString_t*)text->text)->length)
+-            ((UISString_t*)text->text)->chars[source->length] = 0;
++        UISString_t* source = params[0].string;
++        UISString_t* string = TextString(text);
++        strncpy(TextString(text)->chars, source->chars, string->length);
++        if (source->length < TextString(text)->length)
++            TextString(text)->chars[source->length] = 0;
+         break;
+     }
+     case 6:
+-        text->x = *(float*)&params[0].value;
+-        text->y = *(float*)&params[1].value;
++        text->x = params[0].f;
++        text->y = params[1].f;
+         break;
+     case 5:
+-        text->x = *(float*)&params[0].value;
++        text->x = params[0].f;
+         break;
+     }
+ }

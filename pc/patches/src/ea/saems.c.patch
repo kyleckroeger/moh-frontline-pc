@@ -1,0 +1,576 @@
+--- a/src/ea/saems.c
++++ b/src/ea/saems.c
+@@ -7,6 +7,7 @@
+    members and every other view are inferred (AEMS.h, AEMSModuleBank.h). SNDAEMSI_destroyinstance
+    returns int: it ends with li r3,0 (its callers ignore the value). */
+ #include "game/AEMS.h"
++#include "game/GameAddr.h"
+ #include "game/SNDSystem.h"
+ 
+ struct AEMSCOMPDYNAMIC;
+@@ -26,52 +27,52 @@
+ /* inferred: a parameter or trigger reference, by ids as loaded, then
+    resolved to the bank id and module and component indices */
+ struct AEMSPARAMREFVIEW {
+-    int min;
+-    int max;
+-    unsigned short bank;
+-    unsigned short module;
+-    unsigned int component;
+-    unsigned short resolvedBank;
++    pc::BE<int> min;
++    pc::BE<int> max;
++    pc::BE<unsigned short> bank;
++    pc::BE<unsigned short> module;
++    pc::BE<unsigned int> component;
++    pc::BE<unsigned short> resolvedBank;
+     unsigned char unknown12[2];
+-    unsigned short resolvedModule;
+-    unsigned short resolvedComponent;
++    pc::BE<unsigned short> resolvedModule;
++    pc::BE<unsigned short> resolvedComponent;
+ };
+ 
+ struct AEMSTRIGREFVIEW {
+-    unsigned short bank;
+-    unsigned short module;
+-    unsigned int component;
+-    unsigned short resolvedBank;
++    pc::BE<unsigned short> bank;
++    pc::BE<unsigned short> module;
++    pc::BE<unsigned int> component;
++    pc::BE<unsigned short> resolvedBank;
+     unsigned char unknown0a[2];
+-    unsigned short resolvedModule;
+-    unsigned short resolvedComponent;
++    pc::BE<unsigned short> resolvedModule;
++    pc::BE<unsigned short> resolvedComponent;
+ };
+ 
+ /* inferred: a reference list (offset, then count) */
+ struct AEMSREFLISTVIEW {
+-    GAME_PTR32(int) refs;
+-    short count;
++    pc::BEPtr32<pc::BE<int>> refs;
++    pc::BE<short> count;
+ };
+ 
+ /* inferred: a trigger record (parameter lists, then three trigger lists) */
+ struct AEMSTRIGGERVIEW {
+-    short paramCount;
++    pc::BE<short> paramCount;
+     unsigned char unknown02[2];
+-    GAME_PTR32(AEMSREFLISTVIEW) params;
++    pc::BEPtr32<AEMSREFLISTVIEW> params;
+     AEMSREFLISTVIEW lists[3];
+ };
+ 
+ /* inferred: a loaded AEMS system (counts, then tables stored as offsets) */
+ struct AEMSSYSTEMVIEW {
+     unsigned char unknown00[8];
+-    short paramCount;
+-    short refCount;
+-    short triggerCount;
+-    short globalCount;
+-    GAME_PTR32(AEMSPARAMREFVIEW) params;
+-    GAME_PTR32(AEMSTRIGREFVIEW) refs;
+-    GAME_PTR32(AEMSTRIGGERVIEW) triggers;
+-    GAME_PTR32(AEMSREFLISTVIEW) globals;
++    pc::BE<short> paramCount;
++    pc::BE<short> refCount;
++    pc::BE<short> triggerCount;
++    pc::BE<short> globalCount;
++    pc::BEPtr32<AEMSPARAMREFVIEW> params;
++    pc::BEPtr32<AEMSTRIGREFVIEW> refs;
++    pc::BEPtr32<AEMSTRIGGERVIEW> triggers;
++    pc::BEPtr32<AEMSREFLISTVIEW> globals;
+ };
+ 
+ SNDAEMSVIEW sndaems;
+@@ -102,10 +103,10 @@
+ 
+ /* inferred: the definitions by kind */
+ struct AEMSCOMPDEFVIEW : AEMSDEFVIEW {
+-    int param0;
+-    int param1;
++    pc::BE<int> param0;
++    pc::BE<int> param1;
+     union {
+-        unsigned int value;
++        pc::BE<unsigned int> value;
+         unsigned char flag;
+     } param2;
+     unsigned char mode;
+@@ -113,66 +114,66 @@
+ 
+ /* inferred: the same members while the bank is resolved: offsets made pointers */
+ struct AEMSCOMPRECVIEW : AEMSDEFVIEW {
+-    GAME_PTR32(int) data0;
+-    GAME_PTR32(void) data1;
+-    GAME_PTR32(void) data2;
++    pc::BEPtr32<pc::BE<int>> data0;
++    pc::BEPtr32<void> data1;
++    pc::BEPtr32<void> data2;
+ };
+ 
+ struct AEMSTABLEDEFVIEW : AEMSDEFVIEW {
+-    short* table;
+-    short count;
+-    short min;
+-    short max;
++    pc::BEPtr32<pc::BE<short>> table;
++    pc::BE<short> count;
++    pc::BE<short> min;
++    pc::BE<short> max;
+ };
+ 
+ struct AEMSTABLE2DEFVIEW : AEMSDEFVIEW {
+-    void* table;
+-    int count;
+-    int min;
+-    int max;
+-    int width;
++    pc::BEPtr32<void> table;
++    pc::BE<int> count;
++    pc::BE<int> min;
++    pc::BE<int> max;
++    pc::BE<int> width;
+ };
+ 
+ struct AEMSCOUNTERDEFVIEW : AEMSDEFVIEW {
+-    int min;
+-    int max;
++    pc::BE<int> min;
++    pc::BE<int> max;
+     unsigned char up;
+ };
+ 
+ struct AEMSOSCDEFVIEW : AEMSDEFVIEW {
+-    short waveform;
+-    short polarity;
++    pc::BE<short> waveform;
++    pc::BE<short> polarity;
+ };
+ 
+ struct AEMSRANGETRIGDEFVIEW : AEMSDEFVIEW {
+-    int onMin;
+-    int onMax;
+-    int offMin;
+-    int offMax;
++    pc::BE<int> onMin;
++    pc::BE<int> onMax;
++    pc::BE<int> offMin;
++    pc::BE<int> offMax;
+ };
+ 
+ struct AEMSENVPOINTVIEW {
+-    int duration;
+-    int level;
++    pc::BE<int> duration;
++    pc::BE<int> level;
+ };
+ 
+ struct AEMSENVDEFVIEW : AEMSDEFVIEW {
+-    AEMSENVPOINTVIEW* points;
+-    short count;
+-    short release;
+-    int initial;
++    pc::BEPtr32<AEMSENVPOINTVIEW> points;
++    pc::BE<short> count;
++    pc::BE<short> release;
++    pc::BE<int> initial;
+ };
+ 
+ struct AEMSRANDOMDEFVIEW : AEMSDEFVIEW {
+-    int min;
+-    int max;
+-    unsigned char* weights;
++    pc::BE<int> min;
++    pc::BE<int> max;
++    pc::BEPtr32<unsigned char> weights;
+     unsigned char mode;
+ };
+ 
+ struct AEMSSTATEGENDEFVIEW : AEMSDEFVIEW {
+-    int count;
+-    short* values;
++    pc::BE<int> count;
++    pc::BEPtr32<pc::BE<short>> values;
+ };
+ 
+ union AEMSOUTPUTVIEW {
+@@ -245,6 +246,11 @@
+     AEMSCOMPDYNAMIC* destroy;        /* the component that ends the instance when its input is set */
+ };
+ 
++/* PC: a component of an instance, by its index */
++static inline AEMSCOMPDYNAMIC* componentat(MODULE* module, MODULEINSTANCE* instance, int index) {
++    return (AEMSCOMPDYNAMIC*)(instance->data + module->list->offsets[index]);
++}
++
+ extern int (*SNDAEMS_beginevent)(void*);
+ 
+ int SNDAEMSI_destroyinstance(MODULE*, int);
+@@ -276,19 +282,19 @@
+ 
+         trigger->params = GAME_FROM_ADDR32(AEMSREFLISTVIEW, GAME_ADDR32(system) + GAME_ADDR32(trigger->params));
+         for (j = 0; j < trigger->paramCount; j++)
+-            trigger->params[j].refs = GAME_FROM_ADDR32(int, GAME_ADDR32(system) + GAME_ADDR32(trigger->params[j].refs));
+-        trigger->lists[0].refs = GAME_FROM_ADDR32(int, GAME_ADDR32(system) + GAME_ADDR32(trigger->lists[0].refs));
+-        trigger->lists[1].refs = GAME_FROM_ADDR32(int, GAME_ADDR32(system) + GAME_ADDR32(trigger->lists[1].refs));
+-        trigger->lists[2].refs = GAME_FROM_ADDR32(int, GAME_ADDR32(system) + GAME_ADDR32(trigger->lists[2].refs));
++            trigger->params[j].refs = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(system) + GAME_ADDR32(trigger->params[j].refs));
++        trigger->lists[0].refs = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(system) + GAME_ADDR32(trigger->lists[0].refs));
++        trigger->lists[1].refs = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(system) + GAME_ADDR32(trigger->lists[1].refs));
++        trigger->lists[2].refs = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(system) + GAME_ADDR32(trigger->lists[2].refs));
+     }
+     for (i = 0; i < sndaems.system->globalCount; i++)
+-        sndaems.system->globals[i].refs = GAME_FROM_ADDR32(int, GAME_ADDR32(system) + GAME_ADDR32(sndaems.system->globals[i].refs));
++        sndaems.system->globals[i].refs = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(system) + GAME_ADDR32(sndaems.system->globals[i].refs));
+     if (sndaems.system->globalCount > 0) {
+         sndaems.globalState = (int*)SNDMEMI_allocz(sndaems.system->globalCount * 4);
+         memset(sndaems.globalState, 0, sndaems.system->globalCount * 4);
+     }
+-    sndaems.banks = (MODULEBANK**)SNDMEMI_allocz(64);
+-    memset(sndaems.banks, 0, 64);
++    sndaems.banks = (MODULEBANK**)SNDMEMI_allocz(16 * sizeof(MODULEBANK*));
++    memset(sndaems.banks, 0, 16 * sizeof(MODULEBANK*));
+     SNDSYS_leavecritical();
+     return 0;
+ }
+@@ -320,8 +326,8 @@
+     int i;
+ 
+     SNDSYS_entercritical();
+-    bank->info = (AEMSBANKINFOVIEW*)SNDMEMI_allocz(16);
+-    memset(bank->info, 0, 16);
++    bank->info = (AEMSBANKINFOVIEW*)SNDMEMI_allocz(sizeof(AEMSBANKINFOVIEW));
++    memset(bank->info, 0, sizeof(AEMSBANKINFOVIEW));
+     if (bank->globalLinks) {
+         bank->globalLinks = GAME_FROM_ADDR32(AEMSGLOBALLINKVIEW, GAME_ADDR32(bank->globalLinks) + GAME_ADDR32(bank));
+         for (i = 0; i < bank->globalLinkCount; i++) {
+@@ -339,9 +345,9 @@
+         int offset;
+         int c;
+ 
+-        module->list = (MODULEINSTANCELISTVIEW*)SNDMEMI_allocz(12);
++        module->list = (MODULEINSTANCELISTVIEW*)SNDMEMI_allocz(sizeof(MODULEINSTANCELISTVIEW));
+         module->list->live = 0;
+-        module->list->instances = (MODULEINSTANCE**)SNDMEMI_allocz(module->slots * 4);
++        module->list->instances = (MODULEINSTANCE**)SNDMEMI_allocz(module->slots * sizeof(MODULEINSTANCE*));
+         for (c = 0; c < module->slots; c++)
+             module->list->instances[c] = 0;
+         module->list->offsets = (int*)SNDMEMI_allocz(module->components * 4);
+@@ -353,20 +359,22 @@
+ 
+             def->links = GAME_FROM_ADDR32(AEMSLINKDEFVIEW, GAME_ADDR32(def->links) + GAME_ADDR32(bank));
+             for (k = 0; k < def->outputs; k++)
+-                def->links[k].targets = GAME_FROM_ADDR32(unsigned short, GAME_ADDR32(bank) + GAME_ADDR32(def->links[k].targets));
++                def->links[k].targets = GAME_FROM_ADDR32(pc::BE<unsigned short>, GAME_ADDR32(bank) + GAME_ADDR32(def->links[k].targets));
+             if (def->kind == 4) {
+-                def->data0 = GAME_FROM_ADDR32(int, GAME_ADDR32(def->data0) + GAME_ADDR32(bank));
++                def->data0 = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(def->data0) + GAME_ADDR32(bank));
++                /* PC: a bank never loads this near the start of game memory (this data is under 8 KB), so the test still tells an
++                   offset from an address */
+                 if ((unsigned int)*def->data0 < (unsigned int)GAME_ADDR32(bank))
+                     *def->data0 = *def->data0 + GAME_ADDR32(bank);
+                 def->data1 = bank;
+             } else if (def->kind == 6) {
+-                def->data0 = GAME_FROM_ADDR32(int, GAME_ADDR32(def->data0) + GAME_ADDR32(bank));
++                def->data0 = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(def->data0) + GAME_ADDR32(bank));
+             } else if (def->kind == 8 && def->data2) {
+                 def->data2 = GAME_FROM_ADDR32(void, GAME_ADDR32(def->data2) + GAME_ADDR32(bank));
+             } else if (def->kind == 17) {
+-                def->data0 = GAME_FROM_ADDR32(int, GAME_ADDR32(def->data0) + GAME_ADDR32(bank));
++                def->data0 = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(def->data0) + GAME_ADDR32(bank));
+             } else if (def->kind == 30) {
+-                def->data0 = GAME_FROM_ADDR32(int, GAME_ADDR32(def->data0) + GAME_ADDR32(bank));
++                def->data0 = GAME_FROM_ADDR32(pc::BE<int>, GAME_ADDR32(def->data0) + GAME_ADDR32(bank));
+             } else if (def->kind == 25) {
+                 def->data1 = GAME_FROM_ADDR32(void, GAME_ADDR32(def->data1) + GAME_ADDR32(bank));
+             }
+@@ -577,7 +585,7 @@
+ 
+                 if (instance) {
+                     field = instance->data + module->list->offsets[ref->resolvedComponent];
+-                    *(int*)(field + 16) = value;
++                    ((AEMSCOMPDYNAMIC*)field)->out.value = value;
+                     instance->active = 1;
+                 }
+             }
+@@ -622,7 +630,7 @@
+ 
+                     if (instance && instance->id == instanceId) {
+                         result = 0;
+-                        *(int*)(instance->data + module->list->offsets[ref->resolvedComponent] + 16) = value;
++                        componentat(module, instance, ref->resolvedComponent)->out.value = value;
+                         instance->active = 1;
+                     }
+                 }
+@@ -632,7 +640,7 @@
+ 
+                     if (instance) {
+                         result = 0;
+-                        *(int*)(instance->data + module->list->offsets[ref->resolvedComponent] + 16) = value;
++                        componentat(module, instance, ref->resolvedComponent)->out.value = value;
+                         instance->active = 1;
+                     }
+                 }
+@@ -686,7 +694,7 @@
+                                 instance = module->list->instances[b];
+ 
+                                 if (instance && instance->id == instanceId) {
+-                                    *(int*)(instance->data + module->list->offsets[ref->resolvedComponent] + 16) = 1;
++                                    componentat(module, instance, ref->resolvedComponent)->out.value = 1;
+                                     instance->active = 1;
+                                 }
+                             }
+@@ -698,7 +706,7 @@
+ 
+                         if (instance && instance->id == instanceId) {
+                             result = 0;
+-                            *(int*)(instance->data + module->list->offsets[ref->resolvedComponent] + 16) = 1;
++                            componentat(module, instance, ref->resolvedComponent)->out.value = 1;
+                             instance->active = 1;
+                         }
+                     }
+@@ -709,7 +717,7 @@
+ 
+                     if (instance) {
+                         result = 0;
+-                        *(int*)(instance->data + module->list->offsets[ref->resolvedComponent] + 16) = 1;
++                        componentat(module, instance, ref->resolvedComponent)->out.value = 1;
+                         instance->active = 1;
+                     }
+                 }
+@@ -1068,11 +1076,11 @@
+         comp->out.value = def->max;
+     comp->out.value = (def->count * (comp->out.value - def->min)) / (def->max - def->min + 1);
+     if (def->width == 4)
+-        comp->out.value = ((int*)def->table)[comp->out.value];
++        comp->out.value = ((pc::BE<int>*)(void*)def->table)[comp->out.value];
+     else if (def->width == 2)
+-        comp->out.value = ((short*)def->table)[comp->out.value];
++        comp->out.value = ((pc::BE<short>*)(void*)def->table)[comp->out.value];
+     else {
+-        signed char* bytes = (signed char*)def->table;
++        signed char* bytes = (signed char*)(void*)def->table;
+         comp->out.value = bytes[comp->out.value];
+     }
+ }
+@@ -1227,8 +1235,8 @@
+         if (!module->list->instances[slot])
+             break;
+     }
+-    size = 28;
+-    def = (AEMSCOMPDEFVIEW*)module->definitions;
++    size = sizeof(MODULEINSTANCE);
++    def = (AEMSCOMPDEFVIEW*)(char*)module->definitions;
+     for (c = 0; c < module->components; c++) {
+         size += aemscompinfo[def->kind].componentSize;
+         dataSize += aemscompinfo[def->kind].componentSize;
+@@ -1251,10 +1259,10 @@
+     memset(memory, 0, size);
+     instance->active = 0;
+     instance->id = id;
+-    buffer = memory + 28;
++    buffer = memory + sizeof(MODULEINSTANCE);
+     instance->data = buffer;
+     buffer += dataSize;
+-    def = (AEMSCOMPDEFVIEW*)module->definitions;
++    def = (AEMSCOMPDEFVIEW*)(char*)module->definitions;
+     comp = instance->data;
+     for (c = 0; c < module->components; c++) {
+         AEMSCOMPDYNAMIC* dyn = (AEMSCOMPDYNAMIC*)comp;
+@@ -1268,7 +1276,7 @@
+         } else if (def->kind == 19) {
+             dyn->state0.samples = (short*)buffer;
+             buffer += (def->param0 / sndaems.period + 1) * 2;
+-            if ((int)buffer & 2)
++            if ((GameAddr)buffer & 2)
+                 buffer += 2;
+             dyn->state1.samples = dyn->state0.samples;
+             dyn->state2.read = dyn->state0.samples;
+@@ -1277,12 +1285,12 @@
+ 
+             dyn->state0.samples = (short*)buffer;
+             buffer += count * 2;
+-            if ((int)buffer & 2)
++            if ((GameAddr)buffer & 2)
+                 buffer += 2;
+         } else if (def->kind == 25) {
+             dyn->state0.samples = (short*)buffer;
+             buffer += def->param0 * 2;
+-            if ((int)buffer & 2)
++            if ((GameAddr)buffer & 2)
+                 buffer += 2;
+         } else if (def->kind == 18) {
+             dyn->state0.value = -1;
+@@ -1293,7 +1301,7 @@
+             dyn->state1.values = (int*)buffer;
+             buffer += def->param0 * 4;
+         } else if (def->kind == 31) {
+-            dyn->step = (long long*)(((int)dyn + 39) & ~7);
++            dyn->step = (long long*)(((GameAddr)dyn->ramp + 7) & ~(GameAddr)7);
+             dyn->current = dyn->step + 1;
+         } else if (def->kind == 7) {
+             if (def->param2.flag)
+@@ -1358,7 +1366,7 @@
+ }
+ 
+ /* inferred: where a component's output i lives (its own outputs, the
+-   definition's constant or its output buffer) */
++   output buffer; PC: a definition's constant is big-endian, so its readers convert it) */
+ static inline int* GetOutput(AEMSCOMPDYNAMIC* comp, int i) {
+     unsigned short mode;
+     AEMSCOMPDEFVIEW* def;
+@@ -1366,11 +1374,17 @@
+     def = (AEMSCOMPDEFVIEW*)comp->def;
+     mode = aemscompinfo[def->kind].outputMode;
+     if (mode == 1) {
+-        output = &comp->out.value;
+-        if (i > 0)
+-            output += i;
+-    } else if (mode == 0) {
+-        output = &def->param0;
++        /* PC: the members after out aren't consecutive ints, except a player's */
++        if (def->kind == 4)
++            output = &((AEMSCOMPDYNAMICPLAYER*)comp)->out + i;
++        else if (i == 0)
++            output = &comp->out.value;
++        else if (i == 1)
++            output = &comp->state0.value;
++        else if (i == 2)
++            output = &comp->state1.value;
++        else
++            output = &comp->state2.value;
+     } else if (mode == 2) {
+         output = comp->out.values;
+         output += i;
+@@ -1383,7 +1397,7 @@
+     AEMSCOMPDYNAMIC* comp;
+     AEMSCOMPDEFVIEW* def;
+     AEMSCOMPDYNAMIC* target;
+-    unsigned short* link;
++    pc::BE<unsigned short>* link;
+     int total;
+     int c;
+     int o;
+@@ -1408,9 +1422,9 @@
+         comp->placed = 0;
+         comp = (AEMSCOMPDYNAMIC*)((char*)comp + aemscompinfo[def->kind].componentSize);
+     }
+-    instance->order = (AEMSCOMPDYNAMIC**)SNDMEMI_allocz(module->components * 4 + total * 8);
++    instance->order = (AEMSCOMPDYNAMIC**)SNDMEMI_allocz(module->components * sizeof(AEMSCOMPDYNAMIC*) + total * sizeof(AEMSLINKVIEW));
+     if (total != 0)
+-        instance->links = (AEMSLINKVIEW*)((char*)instance->order + module->components * 4);
++        instance->links = (AEMSLINKVIEW*)((char*)instance->order + module->components * sizeof(AEMSCOMPDYNAMIC*));
+     else
+         instance->links = 0;
+     total = 0;
+@@ -1428,7 +1442,7 @@
+                     target = (AEMSCOMPDYNAMIC*)(instance->data + module->list->offsets[def->links[o].targets[l * 2]]);
+                     target->connected++;
+                     if (def->kind == 20) {
+-                        target->in[def->links[o].targets[l * 2 + 1]] = *GetOutput(comp, o);
++                        target->in[def->links[o].targets[l * 2 + 1]] = def->param0; /* PC: the constant, from the file */
+                     } else {
+                         total++;
+                         comp->links[comp->linkCount].to = &target->in[def->links[o].targets[l * 2 + 1]];
+@@ -1483,10 +1497,10 @@
+     int l;
+ 
+     instance->count = module->orderCount;
+-    order = (AEMSCOMPDYNAMIC**)SNDMEMI_allocz(module->orderCount * 4 + module->linkTotal * 8);
++    order = (AEMSCOMPDYNAMIC**)SNDMEMI_allocz(module->orderCount * sizeof(AEMSCOMPDYNAMIC*) + module->linkTotal * sizeof(AEMSLINKVIEW));
+     instance->order = order;
+     if (module->linkTotal != 0)
+-        instance->links = (AEMSLINKVIEW*)((char*)instance->order + module->orderCount * 4);
++        instance->links = (AEMSLINKVIEW*)((char*)instance->order + module->orderCount * sizeof(AEMSCOMPDYNAMIC*));
+     else
+         instance->links = 0;
+     total = 0;
+@@ -1504,7 +1518,7 @@
+                 for (l = 0; l < links->count; l++) {
+                     target = (AEMSCOMPDYNAMIC*)(instance->data + module->list->offsets[links->targets[l * 2]]);
+                     if (def->kind == 20) {
+-                        target->in[links->targets[l * 2 + 1]] = *GetOutput(comp, o);
++                        target->in[links->targets[l * 2 + 1]] = def->param0; /* PC: the constant, from the file */
+                     } else {
+                         total++;
+                         comp->links[comp->linkCount].to = &target->in[links->targets[l * 2 + 1]];
+@@ -1542,39 +1556,43 @@
+ int (*SNDAEMS_endevent)(int, void*) = SNDAEMSI_endevent;
+ int (*SNDAEMS_setglobal)(int, int) = SNDAEMSI_setglobal;
+ 
+-/* Component kinds: update function, definition and component sizes, output mode. */
++/* Component kinds: update function, definition and component sizes, output mode. The definition sizes are the file's. PC: every kind
++   but the player gets the whole component record (the original sizes it to the members the kind uses). */
++static_assert(sizeof(AEMSCOMPDYNAMIC) < 256 && sizeof(AEMSCOMPDYNAMICPLAYER) < 256, "componentSize is a byte");
++static_assert(__builtin_offsetof(AEMSCOMPDYNAMIC, out) == __builtin_offsetof(AEMSCOMPDYNAMICPLAYER, out) &&
++              __builtin_offsetof(AEMSCOMPDYNAMIC, in) == __builtin_offsetof(AEMSCOMPDYNAMICPLAYER, in), "a player is read as either");
+ AEMSCOMPINFOVIEW aemscompinfo[33] = {
+     {0, 0, 0, 0}, // 0
+-    {AEMSI_updateinparam, 12, 24, 1}, // 1
+-    {AEMSI_updatetrigger, 12, 24, 1}, // 2
+-    {AEMSI_updatetrigger, 12, 24, 1}, // 3
+-    {SNDAEMSI_updateplayer, 20, 68, 1}, // 4
+-    {AEMSI_updaterangetrig, 28, 28, 1}, // 5
+-    {AEMSI_updateenvelope, 24, 32, 1}, // 6
+-    {AEMSI_updatecounter, 24, 24, 1}, // 7
+-    {AEMSI_updaterandom, 28, 32, 1}, // 8
+-    {AEMSI_updatemux, 16, 20, 1}, // 9
+-    {AEMSI_updatedemux, 16, 20, 2}, // 10
+-    {AEMSI_updateadd, 20, 20, 1}, // 11
+-    {AEMSI_updatesubtract, 16, 20, 1}, // 12
+-    {AEMSI_updatescale, 20, 20, 1}, // 13
+-    {AEMSI_updatemultiply, 16, 20, 1}, // 14
+-    {AEMSI_updatedivide, 12, 20, 1}, // 15
+-    {AEMSI_updatemodulo, 12, 20, 1}, // 16
+-    {AEMSI_updatetable, 24, 20, 1}, // 17
+-    {AEMSI_updatedelaytrig, 16, 28, 1}, // 18
+-    {AEMSI_updatedelayline, 16, 32, 1}, // 19
+-    {AEMSI_updatestatic, 16, 16, 0}, // 20
+-    {AEMSI_updateoscillator, 16, 28, 1}, // 21
+-    {AEMSI_updatewarp, 12, 20, 1}, // 22
+-    {AEMSI_updatemax, 16, 20, 1}, // 23
+-    {AEMSI_updatemin, 16, 20, 1}, // 24
+-    {AEMSI_updatestategen, 20, 24, 1}, // 25
++    {AEMSI_updateinparam, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 1
++    {AEMSI_updatetrigger, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 2
++    {AEMSI_updatetrigger, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 3
++    {SNDAEMSI_updateplayer, 20, sizeof(AEMSCOMPDYNAMICPLAYER), 1}, // 4
++    {AEMSI_updaterangetrig, 28, sizeof(AEMSCOMPDYNAMIC), 1}, // 5
++    {AEMSI_updateenvelope, 24, sizeof(AEMSCOMPDYNAMIC), 1}, // 6
++    {AEMSI_updatecounter, 24, sizeof(AEMSCOMPDYNAMIC), 1}, // 7
++    {AEMSI_updaterandom, 28, sizeof(AEMSCOMPDYNAMIC), 1}, // 8
++    {AEMSI_updatemux, 16, sizeof(AEMSCOMPDYNAMIC), 1}, // 9
++    {AEMSI_updatedemux, 16, sizeof(AEMSCOMPDYNAMIC), 2}, // 10
++    {AEMSI_updateadd, 20, sizeof(AEMSCOMPDYNAMIC), 1}, // 11
++    {AEMSI_updatesubtract, 16, sizeof(AEMSCOMPDYNAMIC), 1}, // 12
++    {AEMSI_updatescale, 20, sizeof(AEMSCOMPDYNAMIC), 1}, // 13
++    {AEMSI_updatemultiply, 16, sizeof(AEMSCOMPDYNAMIC), 1}, // 14
++    {AEMSI_updatedivide, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 15
++    {AEMSI_updatemodulo, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 16
++    {AEMSI_updatetable, 24, sizeof(AEMSCOMPDYNAMIC), 1}, // 17
++    {AEMSI_updatedelaytrig, 16, sizeof(AEMSCOMPDYNAMIC), 1}, // 18
++    {AEMSI_updatedelayline, 16, sizeof(AEMSCOMPDYNAMIC), 1}, // 19
++    {AEMSI_updatestatic, 16, sizeof(AEMSCOMPDYNAMIC), 0}, // 20
++    {AEMSI_updateoscillator, 16, sizeof(AEMSCOMPDYNAMIC), 1}, // 21
++    {AEMSI_updatewarp, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 22
++    {AEMSI_updatemax, 16, sizeof(AEMSCOMPDYNAMIC), 1}, // 23
++    {AEMSI_updatemin, 16, sizeof(AEMSCOMPDYNAMIC), 1}, // 24
++    {AEMSI_updatestategen, 20, sizeof(AEMSCOMPDYNAMIC), 1}, // 25
+     {0, 0, 0, 0}, // 26
+     {0, 0, 0, 0}, // 27
+-    {SNDAEMSI_updatedestroy, 12, 24, 1}, // 28
+-    {SNDAEMSI_updatesend, 20, 28, 1}, // 29
+-    {AEMSI_updatetable2, 32, 20, 1}, // 30
+-    {SNDAEMSI_updateramp, 12, 60, 1}, // 31
+-    {SNDAEMSI_updatemerge, 12, 20, 1}, // 32
++    {SNDAEMSI_updatedestroy, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 28
++    {SNDAEMSI_updatesend, 20, sizeof(AEMSCOMPDYNAMIC), 1}, // 29
++    {AEMSI_updatetable2, 32, sizeof(AEMSCOMPDYNAMIC), 1}, // 30
++    {SNDAEMSI_updateramp, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 31
++    {SNDAEMSI_updatemerge, 12, sizeof(AEMSCOMPDYNAMIC), 1}, // 32
+ };

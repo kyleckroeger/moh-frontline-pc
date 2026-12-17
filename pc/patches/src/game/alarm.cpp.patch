@@ -1,0 +1,29 @@
+--- a/src/game/alarm.cpp
++++ b/src/game/alarm.cpp
+@@ -28,7 +28,7 @@
+ 
+ class CAIFilterRealPosition : public CVector3 {
+ public:
+-    CAIFilterRealPosition();
++    CAIFilterRealPosition() {}
+ };
+ 
+ #include "game/BIFFile.h"
+@@ -137,7 +137,7 @@
+         return node;
+     }
+     list_iter<T> begin() { return list_iter<T>(m_head.m_next); }
+-    list_iter<T> end() { return list_iter<T>((list_node<T>*)((char*)this + 16)); }
++    list_iter<T> end() { return list_iter<T>(&m_head); }
+     void clear() {
+         list_node<T>* node = m_head.m_next;
+         list_node<T>* next;
+@@ -324,7 +324,7 @@
+     BSObject* script;
+     int* args = *stack;
+     short count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
+-    alarm = *(BSObject**)(args - (count - 1));
++    alarm = pc::scriptPointer<BSObject>(*(args - (count - 1)));
+     occupy = *(args - (count - 2)) != 0;
+     script = ((ISceneNode*)((ISceneNode*)object)->AsSoldierObject())->GetScriptObject();
+     end = &g_alarms.m_head;

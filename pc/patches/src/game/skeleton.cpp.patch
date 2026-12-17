@@ -1,0 +1,12 @@
+--- a/src/game/skeleton.cpp
++++ b/src/game/skeleton.cpp
+@@ -144,7 +144,8 @@
+ 
+ static void _SkelRelocateHierarchyNode(CharJointHierarchy_t* node, void* base) {
+     EndianSwap(*node);
+-    node->parent = GAME_FROM_ADDR32(CharJointHierarchy_t, GAME_ADDR32(base) + GAME_ADDR32(node->parent));
++    // PC: raw, as the root's parent is garbage in the files; CharRelocateSkeleton sets it afterwards.
++    node->parent.setRaw(node->parent.raw() + GAME_ADDR32(base));
+     for (int i = 0; i < node->childcount; i++)
+         node->children[i] = GAME_FROM_ADDR32(CharJointHierarchy_t, GAME_ADDR32(base) + GAME_ADDR32(node->children[i]));
+ }

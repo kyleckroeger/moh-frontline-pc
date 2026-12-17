@@ -1,0 +1,20 @@
+--- a/src/game/static_obj.cpp
++++ b/src/game/static_obj.cpp
+@@ -24,7 +24,7 @@
+ #include <math.h>
+ }
+ #undef fabs
+-inline double fabs(double x) { return __fabs(x); }
++// PC: fabs is the one in <math.h>
+ 
+ struct BSObject;
+ class BPDLightVolume;
+@@ -75,7 +75,7 @@
+ 
+ /* inferred: the collision-damage event block (script event 192) */
+ struct CollisionDamageEvent {
+-    BSObject* m_owner;  // the object's script object
++    pc::ScriptPtr<BSObject> m_owner;  // PC: the object's script object; scripts read 4-byte slots
+     int m_damage;
+     int m_value08;
+     int m_value0c;

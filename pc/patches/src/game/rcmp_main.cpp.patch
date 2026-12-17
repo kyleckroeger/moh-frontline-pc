@@ -1,0 +1,40 @@
+--- a/src/game/rcmp_main.cpp
++++ b/src/game/rcmp_main.cpp
+@@ -52,6 +52,7 @@
+ 
+ extern "C" bool FILE_exists(const char*);
+ extern "C" {
++unsigned int OSGetTick(void);
+ void DCStoreRange(void*, unsigned int);
+ void VISetBlack(int);
+ void VIFlush();
+@@ -65,7 +66,7 @@
+ }
+ extern int TIMERhz;
+ void PRINT_string(const char*, ...);
+-#define OS_BUS_CLOCK (*(unsigned int*)0x800000fc)
++#define OS_BUS_CLOCK pcCoreClock()
+ 
+ #include "game/CScreen.h"
+ 
+@@ -100,9 +101,7 @@
+ };
+ 
+ static inline unsigned int Ticks() {
+-    register unsigned int t;
+-    asm { mftb t }
+-    return t * 12;
++    return OSGetTick() * 12;  /* PC: the time base */
+ }
+ 
+ class OPTION_PARSING_PLAYER {
+@@ -355,8 +354,8 @@
+     if (CurentOPPlayer->Load(name)) {
+         CurentOPPlayer->m_playing = true;
+         CurentOPPlayer->Play(loop);
+-        delete CurentOPPlayer;
+         CurentOPPlayer->m_playing = false;
++        delete CurentOPPlayer;
+     }
+ }
+ 

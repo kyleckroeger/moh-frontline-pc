@@ -1,0 +1,36 @@
+--- a/src/game/bsschedule.cpp
++++ b/src/game/bsschedule.cpp
+@@ -48,14 +48,14 @@
+ // object stamp has changed, resuming from where it stopped next time.
+ 
+ int BSScheduleGetMemoryRequirements() {
+-    return 4096;
++    return 128 * sizeof(BSScheduleRegistrationRecord_struct);
+ }
+ 
+ void BSInitSchedule() {
+     BSScheduleRegistrationRecord_struct* record;
+     int i;
+ 
+-    g_AllRecords = (BSScheduleRegistrationRecord_struct*)BSUtilGetMemory(4096, 0);
++    g_AllRecords = (BSScheduleRegistrationRecord_struct*)BSUtilGetMemory(128 * sizeof(BSScheduleRegistrationRecord_struct), 0);
+     record = g_AllRecords;
+     for (i = 0; i < 127; i++, record++) {
+         record->next = record + 1;
+@@ -178,13 +178,13 @@
+             if (++processed <= m_maxPerUpdate) {
+                 BSScheduleRegistrationRecord_struct* current = record;
+                 record = record->next;
+-                int data;
++                int data = 0;  // PC: most callbacks leave it unset
+                 int delay = 0;
+                 if (m_callback(current->object, current->argument0, current->argument1, current->argument2, &data, &delay)) {
+                     if (delay)
+-                        BSRegisterTimerEvent(delay, current->eventNumber, current->object, (void*)data, (ETimerReplaceMethod)1);
++                        BSRegisterTimerEvent(delay, current->eventNumber, current->object, pc::scriptPointer(data), (ETimerReplaceMethod)1);
+                     else
+-                        BSObjectTriggerEvent(current->object, current->eventNumber, (void*)data, 0, false);
++                        BSObjectTriggerEvent(current->object, current->eventNumber, pc::scriptPointer(data), 0, false);
+                     if (current->once)
+                         Unregister(current);
+                 }

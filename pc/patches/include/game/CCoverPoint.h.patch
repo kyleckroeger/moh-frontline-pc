@@ -1,0 +1,27 @@
+--- a/include/game/CCoverPoint.h
++++ b/include/game/CCoverPoint.h
+@@ -25,6 +25,16 @@
+     union {
+         int word;
+         struct {
++#ifdef GAME_LITTLE_ENDIAN  // PC: bit-fields start at the low bit
++            unsigned char m_flag01 : 1;
++            unsigned char m_flag02 : 1;
++            unsigned char m_flag04 : 1;
++            unsigned char m_flag08 : 1;
++            unsigned char m_flag10 : 1;
++            unsigned char m_flag20 : 1;
++            unsigned char m_flag40 : 1;
++            unsigned char m_flag80 : 1;
++#else
+             unsigned char m_flag80 : 1;
+             unsigned char m_flag40 : 1;
+             unsigned char m_flag20 : 1;
+@@ -33,6 +43,7 @@
+             unsigned char m_flag04 : 1;
+             unsigned char m_flag02 : 1;
+             unsigned char m_flag01 : 1;
++#endif
+         } bits;
+     } flags;
+ 

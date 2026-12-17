@@ -1,0 +1,273 @@
+--- a/src/ea/path.c
++++ b/src/ea/path.c
+@@ -25,30 +25,33 @@
+     unsigned short node;
+ };
+ 
+-/* a node in the map's node data (named by PATHI_choosebeat's symbol) */
++/* a node in the map's node data (named by PATHI_choosebeat's symbol). PC: the bit fields are declared from the low bit up, as clang lays
++   them out on a little-endian host; convertnodes turns the file's big-endian halfwords into the host's once, when the map is added. */
+ struct PATHFINDNODE {
+     short type;                             // above 0: the file's number; 0 event, -1 loop, -2 random
+-    unsigned short track : 5;
+-    unsigned short beat : 6;
+-    unsigned short sync : 1;
+     signed short count : 4;
+-    unsigned short map : 8;                 // +0x04
++    unsigned short sync : 1;
++    unsigned short beat : 6;
++    unsigned short track : 5;
++    unsigned short mode : 3;                // +0x04
+     unsigned short branches : 5;
+-    unsigned short mode : 3;
+-    unsigned short beats : 4;               // +0x06
+-    unsigned short repeats : 4;
++    unsigned short map : 8;
++    unsigned short start : 4;               // +0x06
+     unsigned short step : 4;
+-    unsigned short start : 4;
+-    unsigned short unit : 4;                // +0x08
+-    unsigned short branchsync : 2;
++    unsigned short repeats : 4;
++    unsigned short beats : 4;
++    unsigned short fadein : 5;              // +0x08
+     unsigned short fadeout : 5;
+-    unsigned short fadein : 5;
+-    unsigned char overlap : 1;              // +0x0a
+-    unsigned char unknown0a : 7;
++    unsigned short branchsync : 2;
++    unsigned short unit : 4;
++    unsigned char unknown0a : 7;            // +0x0a
++    unsigned char overlap : 1;
+     unsigned char unknown0b;
+     PATHBRANCH branch[1];                   // +0x0c
+ };
+ 
++static_assert(sizeof(PATHFINDNODE) == 16 && sizeof(PATHBRANCH) == 4, "a node, as in the file");
++
+ /* inferred: a transition word (also the track's play and restore words) */
+ struct PATHTRANS {
+     signed int fade : 8;
+@@ -115,7 +118,7 @@
+ 
+ /* inferred: a map file's header */
+ struct PATHMAP {
+-    unsigned int magic;
++    pc::BE<unsigned int> magic;
+     unsigned char version;
+     unsigned char subversion;
+     unsigned char unknown06[6];
+@@ -125,19 +128,19 @@
+     unsigned char events;
+     unsigned char transitions;              // +0x10
+     unsigned char maps;
+-    unsigned short nodes;                   // +0x12
++    pc::BE<unsigned short> nodes;           // +0x12
+ };
+ 
+ /* inferred: a file's place in the track's stream file */
+ struct PATHFILE {
+-    int offset;
+-    int length;
++    pc::BE<int> offset;
++    pc::BE<int> length;
+ };
+ 
+ /* inferred: a fade of the map's fade table */
+ struct PATHFADE {
++    unsigned int reverse : 1;               // PC: from the low bit up, as PATHFINDNODE
+     unsigned int shape : 7;
+-    unsigned int reverse : 1;
+     unsigned int unknown1 : 8;
+     unsigned int duration : 16;
+ };
+@@ -155,12 +158,12 @@
+     char unknown1d[3];
+     unsigned int id;                        // +0x20 1 << (28 + project), 1 << (24 + song)
+     PATHMAP* map;
+-    short* nodeindex;
+-    short* nodeindexEnd;
++    pc::BE<short>* nodeindex;
++    pc::BE<short>* nodeindexEnd;
+     unsigned char* transitionIndex;         // +0x30
+     PATHTRANS* transitions;
+-    int* maps;
+-    int* tracktable;                        // +0x3c
++    pc::BE<int>* maps;
++    pc::BE<int>* tracktable;                // +0x3c
+     PATHFILE* files;
+     PATHFADE* fades;
+     PATHFINDEVENT events[PATH_EVENTS];      // +0x48
+@@ -173,15 +176,15 @@
+ int sprintf(char*, const char*, ...);
+ void PATHX_initservice(void (*)(), void (*)());
+ void PATHX_endservice(void);
+-int PATHX_createtrack(char*, char*, int, int, int, char*, int, int);
++int PATHX_createtrack(char*, char*, void*, int, int, char*, int, void*);
+ void PATHX_destroytrack(int);
+-int PATHX_overheadtrack(int);
++int PATHX_overheadtrack(int, int);
+ int PATHX_milliseconds(void);
+ void PATHX_statusall(int);
+ int PATHX_status(int, int*, int*);
+ int PATHX_timeremaining(int, int);
+ int PATHX_readyfornewrequest(int);
+-int PATHX_queuefile(int, int, void*, int, int, signed char, int, unsigned int);
++int PATHX_queuefile(int, int, char*, int, int, signed char, int, unsigned int);
+ int PATHX_modifyhold(int, int);
+ int PATHX_getvolume(int);
+ void PATHX_volume(int, int);
+@@ -213,6 +216,35 @@
+ unsigned int pfactive;
+ unsigned int milliseconds;
+ 
++/* PC: a transition of the map's table: its node is big-endian in the file (the other two members are bytes) */
++static inline PATHTRANS maptransition(int cell) {
++    PATHTRANS entry = pfstate->transitions[pfstate->transitionIndex[cell]];
++    entry.node = __builtin_bswap16(entry.node);
++    return entry;
++}
++
++/* PC: turns the halfwords of the map's nodes into the host's. Nodes may share an index entry's data, so each is done once; the flag in
++   the header's unused bytes keeps a map that is added twice from being swapped back. */
++static void convertnodes(PATHMAP* map, pc::BE<short>* nodeindex) {
++    int i;
++    int j;
++    if (map->unknown06[5] == 0xFE)
++        return;
++    map->unknown06[5] = 0xFE;
++    for (i = 0; i < map->nodes; i++) {
++        for (j = 0; j < i && nodeindex[j] != nodeindex[i]; j++)
++            ;
++        if (j < i)
++            continue;
++        PATHFINDNODE* node = (PATHFINDNODE*)((int*)map + nodeindex[i]);
++        unsigned short* half = (unsigned short*)node;
++        for (j = 0; j < 5; j++)
++            half[j] = __builtin_bswap16(half[j]);
++        for (j = 0; j < node->branches; j++)
++            node->branch[j].node = __builtin_bswap16(node->branch[j].node);
++    }
++}
++
+ #define getnode(node) ((PATHFINDNODE*)&((int*)pfstate->map)[pfstate->nodeindex[(node)]])
+ 
+ static inline int selectstate(int index) {
+@@ -542,7 +574,7 @@
+                         index = beats * (j * map->events);
+                         index = a + index;
+                         index += pfstate->beat;
+-                        PATHTRANS record = pfstate->transitions[pfstate->transitionIndex[index]];
++                        PATHTRANS record = maptransition(index);
+                         if ((record.flags & 3) || record.fade >= 0)
+                             event.mask -= 1 << j;
+                         if (hold || (record.flags & 8))
+@@ -640,9 +672,11 @@
+     return 0;
+ }
+ 
+-extern "C" int PATH_overheadtrack(int nodes) {
+-    int size = PATHX_overheadtrack(nodes) + 232;
+-    size += nodes * 16;
++/* PC: the original declares neither function's second parameter, the number of stream packets; it reaches PATHX_overheadtrack in its
++   register */
++extern "C" int PATH_overheadtrack(int nodes, int streams) {
++    int size = PATHX_overheadtrack(nodes, streams) + sizeof(PATHTRACK);
++    size += nodes * sizeof(PATHQUEUE);
+     size += 16 - size % 16;
+     return size;
+ }
+@@ -688,7 +722,7 @@
+     return i;
+ }
+ 
+-extern "C" int PATH_createtrackfrombuf(unsigned int handle, int slot, char* name, unsigned int latency, int p5, int nodes, int p7, char* buffer, int size, int p10) {
++extern "C" int PATH_createtrackfrombuf(unsigned int handle, int slot, char* name, unsigned int latency, void* p5, int nodes, int p7, char* buffer, int size, void* p10) {
+     char* start = buffer;
+     int result;
+ 
+@@ -801,8 +835,8 @@
+     inited = 1;
+     paused = 0;
+ }
+-extern "C" int PATH_createtrack(int a, int b, int c, int d, int e, int f, int g, int h, int i) {
+-    return PATH_createtrackfrombuf(a, b, (char*)c, d, e, f, g, (char*)h, i, 0);
++extern "C" int PATH_createtrack(int a, int b, char* c, int d, void* e, int f, int g, void* h, int i) {
++    return PATH_createtrackfrombuf(a, b, c, d, e, f, g, (char*)h, i, 0);
+ }
+ 
+ extern "C" int PATH_addmapfile(PATHMAP* map) {
+@@ -837,16 +871,17 @@
+         pfstates[slot].id = (0x1000000 << project) | (0x10000000 << count);
+         selectid(pfstates[slot].id);
+         result = project;
+-        pfstate->nodeindex = (short*)((char*)pfstate->map + 36);
++        pfstate->nodeindex = (pc::BE<short>*)((char*)pfstate->map + 36);
+         pfstate->nodeindexEnd = pfstate->nodeindex + pfstate->map->nodes;
++        convertnodes(map, pfstate->nodeindex);
+         node = (PATHFINDNODE*)((int*)pfstate->map + pfstate->nodeindex[pfstate->map->nodes - 1]);
+         cells = pfstate->map->events * pfstate->map->beats * pfstate->map->tracks;
+         node = (PATHFINDNODE*)((int*)node + node->branches);
+         pfstate->transitionIndex = (unsigned char*)node + 12;
+         cells = (cells + 3) & ~3;
+         pfstate->transitions = (PATHTRANS*)(pfstate->transitionIndex + cells);
+-        pfstate->maps = (int*)(pfstate->transitions + pfstate->map->transitions);
+-        pfstate->tracktable = (int*)pfstate->map + pfstate->maps[pfstate->map->maps];
++        pfstate->maps = (pc::BE<int>*)(pfstate->transitions + pfstate->map->transitions);
++        pfstate->tracktable = (pc::BE<int>*)pfstate->map + pfstate->maps[pfstate->map->maps];
+         pfstate->files = (PATHFILE*)(pfstate->tracktable + 1 + pfstate->map->tracks);
+         pfstate->fades = (PATHFADE*)((int*)pfstate->map + pfstate->tracktable[pfstate->map->tracks]);
+         pfstate->events[0].mask = 0;
+@@ -1251,7 +1286,7 @@
+         return 0;
+     node = getnode(leader->play.node);
+     length = getfile(node->type)->length;
+-    fromlength = ((int*)pfstate->files)[(from->type - 1) * 2 + 1];
++    fromlength = ((pc::BE<int>*)pfstate->files)[(from->type - 1) * 2 + 1];
+     beat = length;
+     if (node->repeats)
+         beat = length / (node->repeats * node->beats);
+@@ -1312,7 +1347,7 @@
+         return 0;
+     node = getnode(track->play.node);
+     index = node->type - 1;
+-    length = ((int*)pfstate->files)[index * 2 + 1];
++    length = ((pc::BE<int>*)pfstate->files)[index * 2 + 1];
+     if (node->repeats)
+         length /= node->repeats * node->beats;
+     PATHX_status(track->handle, &played, &remaining);
+@@ -1534,7 +1569,7 @@
+         if (pfstate->leader < 0)
+             findleader();
+         cell += pfstate->beat;
+-        entry = pfstate->transitions[pfstate->transitionIndex[cell]];
++        entry = maptransition(cell);
+         if (entry.node >= 0 && getnode(entry.node)->sync)
+             entry.flags |= 4;
+         if ((short)cell < 0) {
+@@ -1630,7 +1665,7 @@
+ static inline int remapnode(int from, int node) {
+     int start;
+     int count;
+-    int* entry;
++    pc::BE<int>* entry;
+     int i;
+     int result = node;
+ 
+@@ -1639,7 +1674,7 @@
+     if (!getnode(from)->map)
+         return result;
+     start = pfstate->maps[getnode(from)->map - 1];
+-    entry = &((int*)pfstate->map)[start];
++    entry = &((pc::BE<int>*)pfstate->map)[start];
+     count = pfstate->maps[getnode(from)->map] - start;
+     for (i = 0; i < count; i++, entry++) {
+         if (result == *entry >> 16)
+@@ -1693,6 +1728,7 @@
+ 
+     if (track->fade > 0) {
+         fade = pfstate->fades[track->fade - 1];
++        fade.duration = __builtin_bswap16(fade.duration); /* PC: big-endian in the file */
+     } else {
+         fade.duration = pfstate->fadetime;
+         fade.shape = pfstate->fadeshape;

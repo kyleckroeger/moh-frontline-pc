@@ -1,0 +1,29 @@
+--- a/src/game/IStudio.cpp
++++ b/src/game/IStudio.cpp
+@@ -29,7 +29,7 @@
+ 
+ extern "C" {
+ int UISSetScreenActive(UISInfo_t*, unsigned short, unsigned short);
+-int UISLoadScreen(UISInfo_t*, unsigned short, unsigned short, int, int);
++int UISLoadScreen(UISInfo_t*, unsigned short, unsigned short, unsigned char, UISParam_t*);
+ void UISIdleProcess(UISInfo_t*, unsigned int);
+ void UISDrawObjects(UISInfo_t*, unsigned int);
+ void UISShutdown(UISInfo_t*);
+@@ -43,7 +43,7 @@
+ void UISRegisterPluginFnc(UISInfo_t*, int, int (*)(void*, unsigned int, unsigned int, UISParam_t*, UISParam_t*));
+ void* memset(void*, int, unsigned int);
+ void MEM_free(void*);
+-int UISProcessEvent(UISInfo_t*, unsigned int, int, int, float*, int);
++void UISProcessEvent(UISInfo_t*, int, unsigned int, unsigned int, pc::BE<float>*, unsigned char);
+ }
+ 
+ #include "game/CInputManager.h"
+@@ -60,7 +60,7 @@
+ #include "game/IStudio.h"
+ 
+ void IStudio::iSirenEventProcessFnc() {
+-    float value;
++    pc::BE<float> value;  // PC: a script slot (UISParam_t)
+     for (int i = 0; i < 4; i++) {
+         if (g_PauseScreenLockedController != -1 && i != g_PauseScreenLockedController)
+             continue;

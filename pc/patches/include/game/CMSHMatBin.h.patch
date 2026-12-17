@@ -1,0 +1,51 @@
+--- a/include/game/CMSHMatBin.h
++++ b/include/game/CMSHMatBin.h
+@@ -24,6 +24,9 @@
+ 
+ struct ShapeFile;
+ struct MSHChunk;
++namespace pc {
++struct GxTexture;
++}
+ 
+ // The on-disc image of a CMSHMatBin (0x70 bytes): ruling 8 (Q7, disc-formats.md) declares it as a
+ // plain record; the PC builds native CMSHMatBin objects from it at load (the game constructs the
+@@ -36,8 +39,8 @@
+     unsigned int tlutObj[3];          // +0x48 GXTlutObj
+     int hasTlut;                       // +0x54
+     unsigned char unknown58[8];
+-    GAME_PTR32(ShapeFile) shape;       // +0x60 a file offset, rebased by the constructor
+-    unsigned int flags;                // +0x64 bit 0 two-sided, 3 wrap, 0x10 unlit
++    pc::BEPtr32<ShapeFile> shape;      // +0x60 a file offset, rebased by the constructor
++    pc::BE<unsigned int> flags;        // +0x64 bit 0 two-sided, 3 wrap, 0x10 unlit
+     GAME_PTR32(MSHChunk) chunks;       // +0x68 (run time: the chunks queued for drawing)
+     unsigned char unknown6c[4];
+ };
+@@ -54,20 +57,16 @@
+     virtual int Render(CDmaPacket&, void*);
+     virtual void Link(CDmaTag*, CDmaPacket&);
+ 
+-    unsigned char unknown20[8];
+-#ifdef _DOLPHIN_GX_GXSTRUCT_H_
+-    GXTexObj m_texObj;
+-    GXTlutObj m_tlutObj;
+-#else /* files without the SDK's GX types: the same bytes */
+-    unsigned int m_texObj[8];
+-    unsigned int m_tlutObj[3];
+-#endif
+-    int m_hasTlut;
++    // PC: the bin is constructed over its record, so the GX objects are outside it (pc/gx_data.h).
++    pc::GxTexture* m_gx;                // +0x38
++    unsigned char unknown40[20];
++    int m_hasTlut;                     // +0x54
+     unsigned char unknown58[8];
+-    GAME_PTR32(ShapeFile) m_shape;
+-    unsigned int m_flags;
++    pc::BEPtr32<ShapeFile> m_shape;
++    pc::BE<unsigned int> m_flags;
+     GAME_PTR32(MSHChunk) m_chunks;
+     unsigned char unknown6c[4];
+ };
++static_assert(sizeof(CMSHMatBin) == sizeof(CMSHMatBinRecord), "constructed over its record");
+ 
+ #endif

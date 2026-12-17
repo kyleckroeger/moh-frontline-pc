@@ -1,0 +1,20 @@
+--- a/src/game/light.cpp
++++ b/src/game/light.cpp
+@@ -52,7 +52,7 @@
+     {2, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {128.0f, 128.0f, 128.0f}, {1.0f}, 0},
+ };
+ 
+-BPDLightVolume g_DefaultLightVolume = {{0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0, 0, 4, g_DefaultLights, 0, 0};
++BPDLightVolume g_DefaultLightVolume = {{0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0, 0, 4, 0, 0, 0}; // PC: lights: GetDefaultLightVolume
+ 
+ class CTriangle;
+ class CPlane;
+@@ -247,6 +247,8 @@
+ }
+ 
+ BPDLightVolume* CLight::GetDefaultLightVolume() {
++    // PC: the lights aren't in game memory, so the 32-bit field holds a handle (as its readers expect).
++    g_DefaultLightVolume.lights.setRaw(pc::scriptSlot(g_DefaultLights));
+     return &g_DefaultLightVolume;
+ }
+ 

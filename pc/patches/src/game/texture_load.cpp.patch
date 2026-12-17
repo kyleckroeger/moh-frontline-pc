@@ -1,0 +1,104 @@
+--- a/src/game/texture_load.cpp
++++ b/src/game/texture_load.cpp
+@@ -30,6 +30,7 @@
+ void DebugMsg(const char*, ...);
+ 
+ #include "game/CTexture.h"
++#include <pc/gx_data.h>
+ 
+ 
+ /* inferred: the shape's palette record, when its type is known */
+@@ -43,9 +44,11 @@
+ }
+ 
+ int CTexture::Load(CDmaPacket&, CRenderList*) {
++    if (!m_gx)
++        return 0;
+     if (m_hasPalette != 0)
+-        GXLoadTlut(&m_tlutObj, GX_TLUT0);
+-    GXLoadTexObj(&m_texObj, GX_TEXMAP0);
++        GXLoadTlut(&m_gx->tlut, GX_TLUT0);
++    GXLoadTexObj(&m_gx->tex, GX_TEXMAP0);
+     return 0;
+ }
+ 
+@@ -55,6 +58,7 @@
+     GXTexFmt format;
+     int entries;
+ 
++    m_gx = pc::gxNewTexture(this);
+     m_width = shape->width;
+     m_height = shape->height;
+     m_mips = shape->mips + 1;
+@@ -85,7 +89,7 @@
+         break;
+     }
+     if (m_hasPalette == 0) {
+-        GXInitTexObj(&m_texObj, shape->data, shape->width, shape->height, format, GX_CLAMP, GX_CLAMP, mipmap);
++        GXInitTexObj(&m_gx->tex, shape->data, shape->width, shape->height, format, GX_CLAMP, GX_CLAMP, mipmap);
+     } else {
+         unsigned char* palette = GetPalette(shape);
+         GXTlutFmt tlutFormat;
+@@ -100,20 +104,26 @@
+             tlutFormat = GX_TL_IA8;
+             break;
+         }
+-        GXInitTlutObj(&m_tlutObj, palette + 16, tlutFormat, entries);
+-        GXInitTexObjCI(&m_texObj, shape->data, shape->width, shape->height, indexFormat, GX_CLAMP, GX_CLAMP, mipmap, 0);
++        GXInitTlutObj(&m_gx->tlut, palette + 16, tlutFormat, entries);
++        GXInitTexObjCI(&m_gx->tex, shape->data, shape->width, shape->height, indexFormat, GX_CLAMP, GX_CLAMP, mipmap, 0);
+     }
+     if (mipmap == true)
+-        GXInitTexObjLOD(&m_texObj, m_hasPalette ? GX_LIN_MIP_NEAR : GX_LIN_MIP_LIN, GX_LINEAR, 0.0f, m_mips, 9.0f, GX_TRUE,
++        GXInitTexObjLOD(&m_gx->tex, m_hasPalette ? GX_LIN_MIP_NEAR : GX_LIN_MIP_LIN, GX_LINEAR, 0.0f, m_mips, 9.0f, GX_TRUE,
+                         GX_TRUE, m_hasPalette == 0 ? GX_ANISO_2 : GX_ANISO_1);
+     if (m_mips > 1)
+         printf("Mipmaps! - [%d]\n", m_mips);
+ }
+ 
+ void CTexture::Set(ShapeFile* file, bool) {
++    if (!file) { // PC: the GameCube reads low memory here and finds no "SHPG"
++        DebugMsg("Non GAMECUBE shape format!\n");
++        m_gx = 0;
++        return;
++    }
+     Shape* shape = (Shape*)((char*)file + file->shapeOffset);
+     if (strncmp((char*)file, "SHPG", 4)) {
+         DebugMsg("Non GAMECUBE shape format!\n");
++        m_gx = 0;
+         return;
+     }
+     GXTexFmt format;
+@@ -122,7 +132,7 @@
+     int entries;
+     GXBool mipmap = false;
+ 
+-
++    m_gx = pc::gxNewTexture(this);
+     m_width = shape->width;
+     m_height = shape->height;
+     m_mips = shape->mips + 1;
+@@ -153,7 +163,7 @@
+         break;
+     }
+     if (m_hasPalette == 0) {
+-        GXInitTexObj(&m_texObj, shape->data, shape->width, shape->height, format, GX_CLAMP, GX_CLAMP, mipmap);
++        GXInitTexObj(&m_gx->tex, shape->data, shape->width, shape->height, format, GX_CLAMP, GX_CLAMP, mipmap);
+     } else {
+         unsigned char* palette = GetPalette(shape);
+         switch (*palette) {
+@@ -167,11 +177,11 @@
+             tlutFormat = GX_TL_IA8;
+             break;
+         }
+-        GXInitTlutObj(&m_tlutObj, palette + 16, tlutFormat, entries);
+-        GXInitTexObjCI(&m_texObj, shape->data, shape->width, shape->height, indexFormat, GX_CLAMP, GX_CLAMP, mipmap, 0);
++        GXInitTlutObj(&m_gx->tlut, palette + 16, tlutFormat, entries);
++        GXInitTexObjCI(&m_gx->tex, shape->data, shape->width, shape->height, indexFormat, GX_CLAMP, GX_CLAMP, mipmap, 0);
+     }
+     if (mipmap == true)
+-        GXInitTexObjLOD(&m_texObj, m_hasPalette ? GX_LIN_MIP_NEAR : GX_LIN_MIP_LIN, GX_LINEAR, 0.0f, m_mips, 9.0f, GX_TRUE,
++        GXInitTexObjLOD(&m_gx->tex, m_hasPalette ? GX_LIN_MIP_NEAR : GX_LIN_MIP_LIN, GX_LINEAR, 0.0f, m_mips, 9.0f, GX_TRUE,
+                         GX_TRUE, m_hasPalette == 0 ? GX_ANISO_2 : GX_ANISO_1);
+     if (m_mips > 1)
+         printf("Mipmaps! - [%d]\n", m_mips);

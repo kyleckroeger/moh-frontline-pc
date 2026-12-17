@@ -1,0 +1,25 @@
+--- a/src/ea/memclass.cpp
++++ b/src/ea/memclass.cpp
+@@ -1,5 +1,6 @@
+ // REAL memory classes. MEMCLASS_create lays out a class in a block of memory: the LOW block holds
+ // the class record, one free block covers the rest, and an empty HIGH block ends the range.
++#include "game/GameAddr.h"
+ #include "game/REALMemory.h"
+ 
+ extern "C" int sprintf(char*, const char*, ...);
+@@ -23,12 +24,12 @@
+         flags |= MB_SENTINEL;
+     if (named)
+         flags |= MB_NAME;
+-    block = (MEMBLOCK*)(((unsigned int)((char*)low + tailsize + 156) + (align2 - 1) & (unsigned int)~(align2 - 1)) - 16);
+-    high = (MEMBLOCK*)((int)low + size - 48 - tailsize);
++    block = (MEMBLOCK*)(((GameAddr)((char*)low + tailsize + 156) + (align2 - 1) & ~(GameAddr)(align2 - 1)) - 16);
++    high = (MEMBLOCK*)((GameAddr)low + size - 48 - tailsize);
+     cls = (MEMCLASS*)((char*)low + 16);
+     sprintf(buffer, "%s LOW", name);
+     MEM_initblock(low, buffer, 92, tailsize, flags | MB_FIXED, 0, block);
+-    MEM_initblock(block, 0, (int)high - (int)block - 16, tailsize, flags, low, high);
++    MEM_initblock(block, 0, (int)((char*)high - (char*)block) - 16, tailsize, flags, low, high);
+     sprintf(buffer, "%s HIGH", name);
+     MEM_initblock(high, buffer, 0, tailsize, flags | MB_FIXED | MB_FROMTOP, block, 0);
+     memclass[index & 0x3f] = cls;

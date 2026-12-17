@@ -1,0 +1,13 @@
+--- a/src/game/thrownbullet.cpp
++++ b/src/game/thrownbullet.cpp
+@@ -133,8 +133,8 @@
+ 
+ /* the grenade warning's event block */
+ struct GrenadeWarningInfo {
+-    BSObject* m_firedBy;
+-    CThrownBullet* m_bullet;
++    pc::ScriptPtr<BSObject> m_firedBy;  // PC: scripts read this struct as 4-byte slots
++    pc::ScriptPtr<CThrownBullet> m_bullet;
+     int m_count;
+ };
+ 

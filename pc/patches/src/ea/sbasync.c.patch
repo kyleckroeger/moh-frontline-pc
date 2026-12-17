@@ -1,0 +1,76 @@
+--- a/src/ea/sbasync.c
++++ b/src/ea/sbasync.c
+@@ -29,6 +29,7 @@
+    load's error. The symbol table lists these two functions without a file;
+    that they belong to sbasync.c is inferred: they follow its last function
+    and start the loader it implements. */
++#include "game/GameAddr.h"
+ #include "game/SNDBank.h"
+ #include "game/SNDSystem.h"
+ 
+@@ -80,6 +81,8 @@
+     SndBankReadView reads[4];
+ };
+ 
++static_assert(sizeof(SndBankLoadView) <= 0xc0, "the read buffers start 0xc0 into the caller's memory");
++
+ struct SndBankAsyncView {
+     SndBankLoadView* load;
+     int priority;
+@@ -252,7 +255,7 @@
+     SNDBANKSLOT* slot;
+     int i;
+     BANKVER5* header;
+-    unsigned int* p;
++    pc::BE<unsigned int>* p;
+ 
+     resolved = i = 0;
+     slot = &sndgs.banks[sndbas.load->bank];
+@@ -262,7 +265,7 @@
+     if (header->samplesize) {
+         resolved = i; /* stored again */
+         /* the patch offsets (words 5..) are walked with a word pointer from the header */
+-        for (p = (unsigned int*)header; i < header->patchcount; p++, i++) {
++        for (p = (pc::BE<unsigned int>*)header; i < header->patchcount; p++, i++) {
+             if (p[5])
+                 SNDBANKI_asyncresolvepatch(0x200, (TAGGEDPATCH*)((char*)&p[5] + p[5]), slot->samples, &resolved);
+         }
+@@ -343,7 +346,7 @@
+     }
+ }
+ 
+-extern "C" int FILESYS_open(const char*, int, int, int);
++extern "C" int FILESYS_open(const char*, int, int, void*);
+ void iSNDserveraddclient(void (*)(void));
+ 
+ extern "C" int SNDBANK_asyncload(const char* name, int offset, void* memory, int size, void* (*alloc)(int)) {
+@@ -377,25 +380,25 @@
+     load->reads[0].state = 0;
+     load->reads[0].buffer = (char*)memory + 0xc0;
+     load->reads[0].buffer += 0x40;
+-    load->reads[0].buffer = (char*)((unsigned int)load->reads[0].buffer & ~0x3f);
++    load->reads[0].buffer = (char*)((GameAddr)load->reads[0].buffer & ~(GameAddr)0x3f);
+     load = sndbas.load;
+     load->reads[1].download = -1;
+     load->reads[1].state = 0;
+     load->reads[1].buffer = (char*)memory + (sndbas.load->chunkSize + 0x40) * 1 + 0xc0;
+     load->reads[1].buffer += 0x40;
+-    load->reads[1].buffer = (char*)((unsigned int)load->reads[1].buffer & ~0x3f);
++    load->reads[1].buffer = (char*)((GameAddr)load->reads[1].buffer & ~(GameAddr)0x3f);
+     load = sndbas.load;
+     load->reads[2].download = -1;
+     load->reads[2].state = 0;
+     load->reads[2].buffer = (char*)memory + (sndbas.load->chunkSize + 0x40) * 2 + 0xc0;
+     load->reads[2].buffer += 0x40;
+-    load->reads[2].buffer = (char*)((unsigned int)load->reads[2].buffer & ~0x3f);
++    load->reads[2].buffer = (char*)((GameAddr)load->reads[2].buffer & ~(GameAddr)0x3f);
+     load = sndbas.load;
+     load->reads[3].download = -1;
+     load->reads[3].state = 0;
+     load->reads[3].buffer = (char*)memory + (sndbas.load->chunkSize + 0x40) * 3 + 0xc0;
+     load->reads[3].buffer += 0x40;
+-    load->reads[3].buffer = (char*)((unsigned int)load->reads[3].buffer & ~0x3f);
++    load->reads[3].buffer = (char*)((GameAddr)load->reads[3].buffer & ~(GameAddr)0x3f);
+     count = sndgs.opts.bankCount;
+     slot = sndgs.banks;
+     for (; count > 0; count--, slot++, index++) {

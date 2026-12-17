@@ -1,0 +1,148 @@
+// The host side of the game: options, Aurora, the disc, game memory, and
+// presenting frames. Then it hands over to the game's own main(), renamed
+// pcGameMain by the build, on this thread.
+
+#include "frame_dump.hpp"
+#include "game_memory.hpp"
+#include "keyboard.hpp"
+#include "options.hpp"
+#include "restart.hpp"
+
+#include <aurora/aurora.h>
+#include <aurora/dvd.h>
+#include <aurora/event.h>
+#include <dolphin/dvd.h>
+#include <dolphin/os.h>
+#include <pc/gx.h>
+#include <pc/os.h>
+#include <pc/vi.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <thread>
+
+int pcGameMain();  // Moh2.cpp's main()
+
+namespace {
+
+constexpr u32 kAudioMemory = 16u * 1024 * 1024;  // ARAM, as on the GameCube
+
+pc::Options g_options;
+int g_frames = 0;
+bool g_black = true;
+
+void log(AuroraLogLevel level, const char* module, const char* message, unsigned int length) {
+  static constexpr const char* kNames[] = {"debug", "info", "warning", "error", "fatal"};
+  std::fprintf(stderr, "[%s] %s: %.*s\n", kNames[level], module, static_cast<int>(length), message);
+  if (level == LOG_FATAL) {
+    std::fflush(nullptr);
+    std::abort();
+  }
+}
+
+// Other game threads may be parked anywhere, so nothing is unwound.
+[[noreturn]] void quit(int code) {
+  std::fflush(nullptr);
+  std::_Exit(code);
+}
+
+void pumpEvents() {
+  for (const AuroraEvent* e = aurora_update(); e != nullptr && e->type != AURORA_NONE; ++e) {
+    if (e->type == AURORA_EXIT) {
+      quit(0);
+    }
+  }
+  pc::updateKeyboardPad(g_frames);
+}
+
+void beginFrame() {
+  // False while there is nothing to draw to, e.g. a minimised window. The game
+  // waits; its interrupts still run, so sound goes on.
+  while (!aurora_begin_frame()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    pumpEvents();
+    pcOSSafePoint();
+  }
+}
+
+// The game handed VI a finished frame (VISetNextFrameBuffer), or only turned
+// the picture black or back on.
+void onFrame(void*, BOOL black) {
+  const bool wasBlack = g_black;
+  g_black = black != FALSE;
+  if (g_black != wasBlack) {
+    return;
+  }
+  ++g_frames;
+  aurora_end_frame();
+  pumpEvents();
+  if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter && !pc::frameDumpPending()) {
+    std::fprintf(stderr, "stopping after %d frames\n", g_frames);
+    quit(0);
+  }
+  beginFrame();
+}
+
+void onDisplayCopy() { pc::dumpFrame(g_frames); }
+
+void openDisc(const std::string& path) {
+  if (!aurora_dvd_open(path.c_str())) {
+    std::fprintf(stderr, "not a disc image Aurora can read: %s\n", path.c_str());
+    quit(2);
+  }
+  DVDInit();
+  const DVDDiskID* id = DVDGetCurrentDiskID();
+  if (std::memcmp(id->gameName, "GMFE", 4) != 0 || std::memcmp(id->company, "69", 2) != 0) {
+    std::fprintf(stderr, "this disc is %.4s%.2s; the game needs Medal of Honor: Frontline (USA), GMFE69\n",
+                 id->gameName, id->company);
+    quit(2);
+  }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  g_options = pc::parseOptions(argc, argv);
+
+  if (!pc::setScriptedPresses(g_options.presses)) {
+    std::fprintf(stderr, "--press: not a FRAME:BUTTON,... list: %s\n", g_options.presses.c_str());
+    return 2;
+  }
+
+  AuroraConfig config{};
+  config.appName = "Medal of Honor Frontline";
+  config.userPath = g_options.userPath.empty() ? nullptr : g_options.userPath.c_str();
+  config.vsync = g_options.vsync;
+  config.startFullscreen = g_options.fullscreen;
+  config.windowPosX = -1;
+  config.windowPosY = -1;
+  config.windowWidth = 1280;
+  config.windowHeight = 960;
+  config.allowCpuAdapter = true;  // Windows' software renderer, where there is no GPU
+  config.emulateXfb = true;       // the copy to the display clears the EFB
+  config.logCallback = log;
+  config.logLevel = g_options.verbose ? LOG_DEBUG : LOG_WARNING;
+  config.mem1Size = pc::kGameMemory;
+  config.mem2Size = kAudioMemory;
+  if (g_options.headless) {
+    config.surface.type = AURORA_SURFACE_HEADLESS;
+    config.surface.width = 640;
+    config.surface.height = 448;
+  }
+  const AuroraInfo info = aurora_initialize(argc, argv, &config);
+
+  pc::setRestartArguments(argc, argv, info.userPath);
+  pc::loadRestartState(g_options);
+  pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
+  pc::initOS();
+  openDisc(g_options.disc);
+
+  pcVISetFrameHook(onFrame);
+  pcGXSetCopyHook(onDisplayCopy);
+  pumpEvents();
+  beginFrame();
+  quit(pcGameMain());
+}

@@ -1,0 +1,12 @@
+--- a/include/game/CTankObject.h
++++ b/include/game/CTankObject.h
+@@ -57,7 +57,8 @@
+     CVolSphere m_sphere1;                       // +0x7f0
+     CVector3 m_aimTarget;                       // +0x810
+     CVector3 m_altAimTarget;                    // +0x820
+-    unsigned char m_aiFilterStorage[0x7cc];     // +0x830: the doodad's CAIFilterTankObject
++    // PC: the doodad's CAIFilterTankObject and, 16-byte aligned after it, its CAITankObject (AITankDoodad.cpp checks the size)
++    unsigned char m_aiFilterStorage[0x1000];     // +0x830 (0x7cc bytes in the original)
+ };
+ 
+ #endif

@@ -1,0 +1,113 @@
+--- a/src/ea/filesys.cpp
++++ b/src/ea/filesys.cpp
+@@ -44,10 +44,12 @@
+ // when none is free; iFILE_perror does nothing. FILESYS_close and FILESYS_callbackop are inlined
+ // into FILESYS_delbig. FileMutex, gFileDevice and the record helpers are file-static.
+ #include "game/FILEHANDLE.h"
++#include "game/GamePtr32.h"
++#include "game/GameAddr.h"
+ #include "game/FILESYS.h"
+ 
+ extern "C" {
+-bool THREAD_iscurrent(int);
++bool THREAD_iscurrent(void*);
+ void SYNCTASK_run(int);
+ void THREAD_yield(int);
+ char* strncpy(char*, const char*, unsigned int);
+@@ -189,7 +191,7 @@
+         gFileDevice.memory = (char*)memory;
+         OSInitMutex(&FileMutex);
+         MEM_fill(gFileDevice.memory, 0, FILESYS_overhead(handles, bufferSize, operations));
+-        gFileDevice.handleMemory = gFileDevice.memory + gFileDevice.operations * 48;
++        gFileDevice.handleMemory = gFileDevice.memory + gFileDevice.operations * sizeof(FILEOPERATION_def);
+         initfiledev();
+         return 1;
+     }
+@@ -201,7 +203,7 @@
+         handles = 24;
+     if (!operations)
+         operations = 10;
+-    return operations * 48 + handles * 324;
++    return operations * sizeof(FILEOPERATION_def) + handles * sizeof(HANDLE_def);
+ }
+ 
+ extern "C" void FILESYS_restore() {
+@@ -346,7 +348,7 @@
+         switch (record->id.parts.kind) {
+         case 2:
+         case 9:
+-            result = (int)record->handle;
++            result = GAME_ADDR32(record->handle);
+             break;
+         case 3:
+         case 7:
+@@ -416,7 +418,8 @@
+     return op->id.value;
+ }
+ 
+-extern "C" int FILESYS_close(HANDLE_def* handle, int priority, void* callbackData) {
++extern "C" int FILESYS_close(int handleAddr, int priority, void* callbackData) {
++    HANDLE_def* handle = GAME_FROM_ADDR32(HANDLE_def, handleAddr);
+     FILEOPERATION_def* op = reserveop();
+     BIGFILEVIEW* link = gFileDevice.links;
+ 
+@@ -445,7 +448,7 @@
+         op->error = 6;
+         iFILE_perror(op);
+     }
+-    op->handle = (HANDLE_def*)handle;
++    op->handle = GAME_FROM_ADDR32(HANDLE_def, handle);
+     if (position + count > op->handle->size)
+         count = op->handle->size - position;
+     op->count = count;
+@@ -465,7 +468,7 @@
+         op->error = 6;
+         iFILE_perror(op);
+     }
+-    op->handle = (HANDLE_def*)handle;
++    op->handle = GAME_FROM_ADDR32(HANDLE_def, handle);
+     iFILE_ExecCommand(op);
+     return op->id.value;
+ }
+@@ -493,7 +496,7 @@
+         MEM_copy(buffer, temp, big->size);
+         gFileSysOpts.mfree(temp);
+         big->buffer = buffer;
+-        op = FILESYS_read((int)big->handle, big->size, (char*)big->buffer + big->size, size - big->size,
++        op = FILESYS_read(GAME_ADDR32(big->handle), big->size, (char*)big->buffer + big->size, size - big->size,
+                           priority, big);
+         FILESYS_callbackop(op, iFILE_addbigreadcallback);
+         big->size = size;
+@@ -530,7 +533,7 @@
+         if (!strncmp(name, link->handle->name, 255)) {
+             op->handle = link->handle;
+             iFILE_ExecCommand(op);
+-            return (int)op;
++            return GAME_ADDR32(op);
+         }
+     }
+     big = (BIGFILEVIEW*)gFileSysOpts.malloc(name, sizeof(BIGFILEVIEW), memflags);
+@@ -547,7 +550,8 @@
+     iFILE_ExecCommand((FILEOPERATION_def*)data);
+ }
+ 
+-extern "C" int FILESYS_delbig(HANDLE_def* handle, int priority, void* callbackData) {
++extern "C" int FILESYS_delbig(int handleAddr, int priority, void* callbackData) {
++    HANDLE_def* handle = GAME_FROM_ADDR32(HANDLE_def, handleAddr);
+     BIGFILEVIEW* prev;
+     BIGFILEVIEW* link = gFileDevice.links;
+     FILEOPERATION_def* op;
+@@ -579,11 +583,11 @@
+         gFileDevice.links = gFileDevice.links->next;
+     gFileSysOpts.mfree(link->buffer);
+     gFileSysOpts.mfree(link);
+-    FILESYS_callbackop(FILESYS_close(handle, priority, op), iFILE_delbigclosecallback);
++    FILESYS_callbackop(FILESYS_close(handleAddr, priority, op), iFILE_delbigclosecallback);
+     return op->id.value;
+ }
+ 
+-extern "C" int FILESYS_atomic(int (*function)(int, int), int, int a, int b) {
++extern "C" int FILESYS_atomic(int (*function)(int, void*), int, int a, void* b) {
+     int result;
+     int saved = gFileDevice.maxPriority;
+ 

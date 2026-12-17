@@ -1,0 +1,19 @@
+--- a/src/ea/sfecho.c
++++ b/src/ea/sfecho.c
+@@ -7,6 +7,7 @@
+    installs the echo and restore functions and clears the state, and modifying sets the feedback
+    gain from the first parameter (in 1/127 steps), sizes a 16-byte-aligned delay buffer from the
+    other two and clears it (its float constants are entries of the file's .sdata2 pool). */
++#include "game/GameAddr.h"
+ #include "game/SNDFilter.h"
+ 
+ extern "C" void* memset(void*, int, unsigned int);
+@@ -103,7 +104,7 @@
+     {
+         int size = state->length * 4;
+         state->memory = SNDMEMI_allocz(size + 16);
+-        state->buffer = (float*)(((int)state->memory + 15) & ~15);
++        state->buffer = (float*)(((GameAddr)state->memory + 15) & ~(GameAddr)15);
+         memset(state->buffer, 0, size);
+     }
+     state->position = 0;

@@ -1,0 +1,11 @@
+--- a/src/game/cdbgeom.cpp
++++ b/src/game/cdbgeom.cpp
+@@ -24,7 +24,7 @@
+ #include "game/CPlane.h"
+ 
+ #undef fabs
+-inline double fabs(double x) { return __fabs(x); }
++// PC: fabs is the one in <math.h>
+ 
+ extern const float CONTACT_EPSILON;
+ 

@@ -1,0 +1,116 @@
+--- a/src/game/staticobjfactory.cpp
++++ b/src/game/staticobjfactory.cpp
+@@ -47,9 +47,9 @@
+     int field164;
+ };
+ 
+-struct TEMPLATEDATAVIEW {
++struct TEMPLATEDATAVIEW {  // a LevelFileContentsStruct_
+     unsigned char unknown0[8];
+-    HELMETVIEW* helmet;
++    GAME_PTR32(HELMETVIEW) helmet;
+ };
+ 
+ /* inferred: the template's mesh slot (an index, -1 when empty, and storage
+@@ -64,7 +64,7 @@
+     CStaticMesh* Get() { return m_index >= 0 ? (CStaticMesh*)m_mesh : 0; }
+ 
+     int m_index;
+-    unsigned char m_mesh[16];
++    unsigned char m_mesh[sizeof(CStaticAnimMesh)] __attribute__((aligned(8)));
+ };
+ 
+ struct StaticObjectTemplate {
+@@ -275,7 +275,7 @@
+             bool cached;
+             void* data = TLT_LoadFromRepository(DEF(TLTPlayerWeaponResource, r)->staticMesh.value, &size, &cached);
+             int flags = g_pStaticObjectTemplates[count].m_flags;
+-            DebugMsg("Loading static mesh file %s\n", DEF(TLTPlayerWeaponResource, r)->staticMesh.value);
++            DebugMsg("Loading static mesh file %s\n", (const char*)DEF(TLTPlayerWeaponResource, r)->staticMesh.value);
+             if (flags & 2)
+                 g_pStaticObjectTemplates[count].CreateAnimMesh(data, !cached);
+             else
+@@ -344,26 +344,31 @@
+     g_pAttachableObjectArray = new CAttachableObject[g_iAttachObjectPoolSize];
+     g_pThrownObjectArray = new CThrownObject[g_iMaxThrownObjects];
+     g_pRecycledThrownObjectArray = new CThrownObject[g_iMaxRecycledThrownObjects];
+-    g_pStaticObjectFreeList = g_pStaticObjectArray;
+-    g_pHierObjectFreeList = g_pHierObjectArray;
+-    g_pStaticAIObjectFreeList = g_pStaticAIObjectArray;
+-    g_pAttachableObjectFreeList = g_pAttachableObjectArray;
+-    g_pThrownObjectFreeList = g_pThrownObjectArray;
++    g_pStaticObjectFreeList = g_iStaticObjectPoolSize > 0 ? g_pStaticObjectArray : 0;
++    g_pHierObjectFreeList = g_iHierObjectPoolSize > 0 ? g_pHierObjectArray : 0;
++    g_pStaticAIObjectFreeList = g_iStaticAIObjectPoolSize > 0 ? g_pStaticAIObjectArray : 0;
++    g_pAttachableObjectFreeList = g_iAttachObjectPoolSize > 0 ? g_pAttachableObjectArray : 0;
++    g_pThrownObjectFreeList = g_iMaxThrownObjects > 0 ? g_pThrownObjectArray : 0;
+     for (int i = 0; i < g_iStaticObjectPoolSize - 1; i++)
+         g_pStaticObjectArray[i].m_link = &g_pStaticObjectArray[i + 1];
+-    g_pStaticObjectArray[g_iStaticObjectPoolSize - 1].m_link = 0;
++    if (g_iStaticObjectPoolSize > 0)
++        g_pStaticObjectArray[g_iStaticObjectPoolSize - 1].m_link = 0;
+     for (int i = 0; i < g_iHierObjectPoolSize - 1; i++)
+         g_pHierObjectArray[i].m_link = &g_pHierObjectArray[i + 1];
+-    g_pHierObjectArray[g_iHierObjectPoolSize - 1].m_link = 0;
++    if (g_iHierObjectPoolSize > 0)
++        g_pHierObjectArray[g_iHierObjectPoolSize - 1].m_link = 0;
+     for (int i = 0; i < g_iAttachObjectPoolSize - 1; i++)
+         g_pAttachableObjectArray[i].m_link = &g_pAttachableObjectArray[i + 1];
+-    g_pAttachableObjectArray[g_iAttachObjectPoolSize - 1].m_link = 0;
++    if (g_iAttachObjectPoolSize > 0)
++        g_pAttachableObjectArray[g_iAttachObjectPoolSize - 1].m_link = 0;
+     for (int i = 0; i < g_iMaxThrownObjects; i++)
+         g_pThrownObjectArray[i].m_link = &g_pThrownObjectArray[i + 1];
+-    g_pThrownObjectArray[g_iMaxThrownObjects - 1].m_link = 0;
++    if (g_iMaxThrownObjects > 0)
++        g_pThrownObjectArray[g_iMaxThrownObjects - 1].m_link = 0;
+     for (int i = 0; i < g_iStaticAIObjectPoolSize; i++)
+         g_pStaticAIObjectArray[i].m_link = &g_pStaticAIObjectArray[i + 1];
+-    g_pStaticAIObjectArray[g_iStaticAIObjectPoolSize - 1].m_link = 0;
++    if (g_iStaticAIObjectPoolSize > 0)
++        g_pStaticAIObjectArray[g_iStaticAIObjectPoolSize - 1].m_link = 0;
+     qsort(g_pStaticObjectTemplates, g_numTemplates, sizeof(StaticObjectTemplate), CompareStaticObjectDefinitions);
+     g_currentAlternateAllocatorArrayIndex = 0;
+     g_ppAllocatorFreeLists[0] = (void**)&g_pHierObjectFreeList;
+@@ -377,26 +382,31 @@
+ }
+ 
+ void CStaticObjectFactory::Reset() {
+-    g_pStaticObjectFreeList = g_pStaticObjectArray;
+-    g_pHierObjectFreeList = g_pHierObjectArray;
+-    g_pStaticAIObjectFreeList = g_pStaticAIObjectArray;
+-    g_pAttachableObjectFreeList = g_pAttachableObjectArray;
+-    g_pThrownObjectFreeList = g_pThrownObjectArray;
++    g_pStaticObjectFreeList = g_iStaticObjectPoolSize > 0 ? g_pStaticObjectArray : 0;
++    g_pHierObjectFreeList = g_iHierObjectPoolSize > 0 ? g_pHierObjectArray : 0;
++    g_pStaticAIObjectFreeList = g_iStaticAIObjectPoolSize > 0 ? g_pStaticAIObjectArray : 0;
++    g_pAttachableObjectFreeList = g_iAttachObjectPoolSize > 0 ? g_pAttachableObjectArray : 0;
++    g_pThrownObjectFreeList = g_iMaxThrownObjects > 0 ? g_pThrownObjectArray : 0;
+     for (int i = 0; i < g_iStaticObjectPoolSize - 1; i++)
+         g_pStaticObjectArray[i].m_link = &g_pStaticObjectArray[i + 1];
+-    g_pStaticObjectArray[g_iStaticObjectPoolSize - 1].m_link = 0;
++    if (g_iStaticObjectPoolSize > 0)
++        g_pStaticObjectArray[g_iStaticObjectPoolSize - 1].m_link = 0;
+     for (int i = 0; i < g_iHierObjectPoolSize - 1; i++)
+         g_pHierObjectArray[i].m_link = &g_pHierObjectArray[i + 1];
+-    g_pHierObjectArray[g_iHierObjectPoolSize - 1].m_link = 0;
++    if (g_iHierObjectPoolSize > 0)
++        g_pHierObjectArray[g_iHierObjectPoolSize - 1].m_link = 0;
+     for (int i = 0; i < g_iAttachObjectPoolSize - 1; i++)
+         g_pAttachableObjectArray[i].m_link = &g_pAttachableObjectArray[i + 1];
+-    g_pAttachableObjectArray[g_iAttachObjectPoolSize - 1].m_link = 0;
++    if (g_iAttachObjectPoolSize > 0)
++        g_pAttachableObjectArray[g_iAttachObjectPoolSize - 1].m_link = 0;
+     for (int i = 0; i < g_iMaxThrownObjects; i++)
+         g_pThrownObjectArray[i].m_link = &g_pThrownObjectArray[i + 1];
+-    g_pThrownObjectArray[g_iMaxThrownObjects - 1].m_link = 0;
++    if (g_iMaxThrownObjects > 0)
++        g_pThrownObjectArray[g_iMaxThrownObjects - 1].m_link = 0;
+     for (int i = 0; i < g_iStaticAIObjectPoolSize; i++)
+         g_pStaticAIObjectArray[i].m_link = &g_pStaticAIObjectArray[i + 1];
+-    g_pStaticAIObjectArray[g_iStaticAIObjectPoolSize - 1].m_link = 0;
++    if (g_iStaticAIObjectPoolSize > 0)
++        g_pStaticAIObjectArray[g_iStaticAIObjectPoolSize - 1].m_link = 0;
+     g_iRecycledThrownObjectsIndex = 0;
+     g_currentAlternateAllocatorArrayIndex = 0;
+     g_ppAllocatorFreeLists[0] = (void**)&g_pHierObjectFreeList;

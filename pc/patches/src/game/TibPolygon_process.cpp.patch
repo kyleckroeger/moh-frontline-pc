@@ -1,0 +1,93 @@
+--- a/src/game/TibPolygon_process.cpp
++++ b/src/game/TibPolygon_process.cpp
+@@ -59,12 +59,13 @@
+ #include "game/UISParam_t.h"
+ 
+ 
++// PC: big-endian, in the screen file.
+ struct TibVertex_t {
+-    float x0;
+-    float y0;
+-    float x1;
+-    float y1;
+-    float z;
++    pc::BE<float> x0;
++    pc::BE<float> y0;
++    pc::BE<float> x1;
++    pc::BE<float> y1;
++    pc::BE<float> z;
+     unsigned char r;
+     unsigned char b;
+     unsigned char g;
+@@ -72,10 +73,10 @@
+ };
+ 
+ struct TibPolyData_t {
+-    short id;
+-    short library;
+-    short flags;
+-    short value06;
++    pc::BE<short> id;
++    pc::BE<short> library;
++    pc::BE<short> flags;
++    pc::BE<short> value06;
+     TibVertex_t vertices[4];
+ };
+ 
+@@ -140,7 +141,7 @@
+     verts[3].v = 1.0f;
+     if (poly->flags & 2) {
+         if (poly->library >= 0)
+-            ((CSprite*)LibraryInfo[poly->library].objects[poly->id])->DrawPoly(verts, 4, (CSprite::EPolyPrimType)5);
++            GAME_FROM_ADDR32(CSprite, LibraryInfo[poly->library].objects[poly->id])->DrawPoly(verts, 4, (CSprite::EPolyPrimType)5);
+     } else {
+         CSprite::DrawPolyNoTex(verts, 4, (CSprite::EPolyPrimType)5);
+     }
+@@ -179,7 +180,7 @@
+                 sprite = SPRITE(2, 12);
+         } else
+             sprite = SPRITE(2, 12);
+-        LibraryInfo[poly->library].objects[poly->id] = (int)sprite;
++        LibraryInfo[poly->library].objects[poly->id] = GAME_ADDR32(sprite);
+     }
+ }
+ 
+@@ -204,7 +205,7 @@
+         if (data->library >= 0) {
+             int library = LibraryInfo[data->library].objects[data->id];
+             if (library) {
+-                delete (TibLibraryObject*)library;
++                delete GAME_FROM_ADDR32(CSprite, library);  // PC: the class itself, for its virtual table
+                 LibraryInfo[data->library].objects[data->id] = 0;
+             }
+         }
+@@ -212,16 +213,16 @@
+     }
+     case 0: {
+         int index = params[0].value;
+-        float y = *(float*)&params[2].value;
+-        float x = *(float*)&params[1].value;
++        float y = params[2].f;
++        float x = params[1].f;
+         poly->vertices[index].x1 = x;
+         poly->vertices[index].y1 = y;
+         break;
+     }
+     case 1: {
+         int index = params[0].value;
+-        float y = *(float*)&params[2].value;
+-        float x = *(float*)&params[1].value;
++        float y = params[2].f;
++        float x = params[1].f;
+         poly->vertices[index].x0 = x;
+         poly->vertices[index].y0 = y;
+         break;
+@@ -263,7 +264,7 @@
+     case 5:
+         if (count == 1) {
+             poly->id = params[0].value;
+-            poly->library = (unsigned int)params[0].value >> 16;
++            poly->library = params[0].u >> 16;
+         } else {
+             poly->id = params[1].value;
+             poly->library = params[0].value;

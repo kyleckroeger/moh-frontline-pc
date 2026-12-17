@@ -1,0 +1,18 @@
+--- a/src/game/Screen.cpp
++++ b/src/game/Screen.cpp
+@@ -22,6 +22,7 @@
+ 
+ #include <dolphin/gx.h>
+ #include <dolphin/vi.h>
++#include <pc/os.h>
+ 
+ #include "game/CScreen.h"
+ 
+@@ -192,6 +193,7 @@
+ 
+ int CScreen::Wait() {
+     while (g_bSwap == 1) {
++        pcOSWaitForInterrupt();  // PC: the retrace handler clears it
+     }
+     unsigned int frames = g_FrameNum - g_WaitFrameNum;
+     g_WaitFrameNum = g_FrameNum;

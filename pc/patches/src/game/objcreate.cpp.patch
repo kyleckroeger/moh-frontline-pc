@@ -1,0 +1,116 @@
+--- a/src/game/objcreate.cpp
++++ b/src/game/objcreate.cpp
+@@ -71,7 +71,7 @@
+ 
+ void DebugMsg(const char*, ...);
+ void* BSUtilGetMemory(int, int);
+-int CreateBSObject(const char*, BSObject**, BSGO_Basic*, TriggerObject_struct*, void**);
++int CreateBSObject(const char*, BSObject**, BSGO_Basic*, TriggerObject_struct*, pc::ScriptPtr<void>*);
+ void DestroyBSObject(BSObject*);
+ bool BSObjectTriggerEvent(BSObject*, unsigned short, void*, BSObject*, bool);
+ void BSSendMessage(unsigned short, BSObject*, TriggerObject_struct*, BSObject*, void*);
+@@ -201,37 +201,41 @@
+     m_nodes = 0;
+ }
+ 
++// PC: element sizes from the classes, which the original gives as numbers (248, 80).
++#define POOL1_SIZE (sizeof(BSGO_Soldier) > sizeof(BSGO_Tank) ? sizeof(BSGO_Soldier) : sizeof(BSGO_Tank))
++#define VOLUME_SIZE (sizeof(CVolBox) > sizeof(CVolSphere) ? sizeof(CVolBox) : sizeof(CVolSphere))
++
+ // The memory needed by the file's allocators, each block after the first
+ // two padded to 16 bytes.
+ int CreateObjectGetMemoryRequirements() {
+     int size = 0;
+-    size += g_pObjectAllocators[0].ComputeNeededSize(48, 200, 0);
+-    size += g_pObjectAllocators[1].ComputeNeededSize(248, 25, 0);
++    size += g_pObjectAllocators[0].ComputeNeededSize(sizeof(BSGO_Destructable), 200, 8);
++    size += g_pObjectAllocators[1].ComputeNeededSize(POOL1_SIZE, 25, 8);
+     size += (16 - (size & 15)) & 15;
+-    size += g_pVolumeAllocator.ComputeNeededSize(80, 450, 16);
++    size += g_pVolumeAllocator.ComputeNeededSize(VOLUME_SIZE, 450, 16);
+     size += (16 - (size & 15)) & 15;
+-    size += g_pEnvModMechAllocator.ComputeNeededSize(128, 50, 16);
++    size += g_pEnvModMechAllocator.ComputeNeededSize(sizeof(CCollisionVolume), 50, 16);
+     size += (16 - (size & 15)) & 15;
+-    size += g_pAnimatedVolumeAllocator.ComputeNeededSize(1984, 50, 16);
++    size += g_pAnimatedVolumeAllocator.ComputeNeededSize(sizeof(CAnimatedVolume), 50, 16);
+     return size;
+ }
+ 
+ void InitObjectCreators() {
+     int size = CreateObjectGetMemoryRequirements();
+     char* memory = (char*)BSUtilGetMemory(size, 16);
+-    g_pObjectAllocators[0].Init(memory, 48, 200, 0);
+-    memory += g_pObjectAllocators[0].ComputeNeededSize(48, 200, 0);
+-    g_pObjectAllocators[1].Init(memory, 248, 25, 0);
+-    memory += g_pObjectAllocators[1].ComputeNeededSize(248, 25, 0);
+-    memory += (16 - ((int)memory & 15)) & 15;
+-    g_pVolumeAllocator.Init(memory, 80, 450, 16);
+-    memory += g_pVolumeAllocator.ComputeNeededSize(80, 450, 16);
+-    memory += (16 - ((int)memory & 15)) & 15;
+-    g_pEnvModMechAllocator.Init(memory, 128, 50, 16);
+-    memory += g_pEnvModMechAllocator.ComputeNeededSize(128, 50, 16);
+-    memory += (16 - ((int)memory & 15)) & 15;
+-    g_pAnimatedVolumeAllocator.Init(memory, 1984, 50, 16);
+-    memory += g_pAnimatedVolumeAllocator.ComputeNeededSize(1984, 50, 16);
++    g_pObjectAllocators[0].Init(memory, sizeof(BSGO_Destructable), 200, 8);
++    memory += g_pObjectAllocators[0].ComputeNeededSize(sizeof(BSGO_Destructable), 200, 8);
++    g_pObjectAllocators[1].Init(memory, POOL1_SIZE, 25, 8);
++    memory += g_pObjectAllocators[1].ComputeNeededSize(POOL1_SIZE, 25, 8);
++    memory += (16 - ((GameAddr)memory & 15)) & 15;
++    g_pVolumeAllocator.Init(memory, VOLUME_SIZE, 450, 16);
++    memory += g_pVolumeAllocator.ComputeNeededSize(VOLUME_SIZE, 450, 16);
++    memory += (16 - ((GameAddr)memory & 15)) & 15;
++    g_pEnvModMechAllocator.Init(memory, sizeof(CCollisionVolume), 50, 16);
++    memory += g_pEnvModMechAllocator.ComputeNeededSize(sizeof(CCollisionVolume), 50, 16);
++    memory += (16 - ((GameAddr)memory & 15)) & 15;
++    g_pAnimatedVolumeAllocator.Init(memory, sizeof(CAnimatedVolume), 50, 16);
++    memory += g_pAnimatedVolumeAllocator.ComputeNeededSize(sizeof(CAnimatedVolume), 50, 16);
+     for (int i = 0; i < 10; i++) {
+         g_pDelayDestroyList[i].m_frame = 0;
+         g_pDelayDestroyList[i].m_object = 0;
+@@ -295,7 +299,7 @@
+     switch (trigger->core->crc) {
+     case 0x271bd574:
+     case (int)0xfd092133:
+-        return CreatePlayer(trigger, (int)data);
++        return CreatePlayer(trigger, (int)(GameAddr)data);
+     }
+     return CreateDestructable(trigger, index);
+ }
+@@ -333,7 +337,7 @@
+     return object;
+ }
+ 
+-inline BSObject* CPlayerObject::GetScriptObject() const {
++__declspec(weak) BSObject* CPlayerObject::GetScriptObject() const {
+     return m_script;
+ }
+ 
+@@ -514,7 +518,7 @@
+     }
+ }
+ 
+-inline void CAnimObject::SetScript(BSObject* script) {
++__declspec(weak) void CAnimObject::SetScript(BSObject* script) {
+     m_script = script;
+ }
+ 
+@@ -635,7 +639,7 @@
+     return object;
+ }
+ 
+-inline void CCollisionVolume::SetScript(BSObject* script) {
++__declspec(weak) void CCollisionVolume::SetScript(BSObject* script) {
+     m_script = script;
+ }
+ 
+@@ -906,7 +910,7 @@
+     object->GetSubObject(sub)->CleanUp();
+ }
+ 
+-inline void CStaticObject::SetScript(BSObject* script) {
++__declspec(weak) void CStaticObject::SetScript(BSObject* script) {
+     m_script = script;
+ }
+ 

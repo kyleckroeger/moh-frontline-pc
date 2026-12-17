@@ -1,0 +1,19 @@
+--- a/src/game/bigyuvswizzler.cpp
++++ b/src/game/bigyuvswizzler.cpp
+@@ -19,6 +19,7 @@
+ extern "C" {
+ void* MEM_alloc(const char*, int, int);
+ void DCFlushRange(void*, unsigned int);
++void GXSetTevIndRepeat(GXTevStageID); // PC: Aurora has it but doesn't declare it
+ }
+ 
+ #include "game/RCMP.h"
+@@ -147,6 +148,8 @@
+ extern "C" void MEM_free(void*);
+ 
+ void DELETE_tBigYUVSwizzler(tBigYUVSwizzler* swizzler) {
++    for (int i = 0; i < 3; i++)
++        GXDestroyTlutObj(&swizzler->tlut[i]);
+     DELETE_tBigSwizzler(swizzler->swizzler0);
+     DELETE_tBigSwizzler(swizzler->swizzler1);
+     MEM_free(swizzler);

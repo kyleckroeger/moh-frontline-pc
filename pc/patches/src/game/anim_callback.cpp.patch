@@ -1,0 +1,48 @@
+--- a/src/game/anim_callback.cpp
++++ b/src/game/anim_callback.cpp
+@@ -5,6 +5,7 @@
+ // A callback gets the state's animation list, the object's header and channels, the animated object, an event (0 the
+ // state starts, 2 a frame, 1 it ends) and the time; AnimCallback_Init registers them by state id. The names come from
+ // the mangled symbols; the record views, the events' meaning and the result types are inferred.
++#include "game/GameAddr.h"
+ #include "game/AnimFile.h"
+ #include "game/CAnimCallbacks.h"
+ #include "game/CVector3.h"
+@@ -86,7 +87,7 @@
+ extern "C" void* AnimStGetStateUserMemory(AnimStInfo_t*, unsigned short);
+ extern "C" void AnimStSetStateFlags(AnimStInfo_t*, unsigned short, int);
+ extern "C" unsigned short AnimStGetCurrentState(AnimStInfo_t*);
+-extern "C" void AnimWgtSet(void*, int, int, float, float);
++extern "C" void AnimWgtSet(AnimWgtInfo_t*, float, float, int, void*);
+ void _find_aim_blend_values(float, float, float*);
+ 
+ #define X(a) (a).d.v[0]
+@@ -618,7 +619,7 @@
+     case 0: {
+         unsigned int i;
+         for (i = 0; i < list->count; i++) {
+-            if ((unsigned int)weapon == ((AnimWeaponPlugin_t*)list->entries[i].data)->weapon)
++            if ((unsigned int)pc::scriptSlot(weapon) == ((AnimWeaponPlugin_t*)list->entries[i].data)->weapon)  // PC: an id, through a script slot
+                 break;
+         }
+         if (i >= list->count)
+@@ -764,8 +765,8 @@
+             w1 = (speed - low) / (high - low);
+             w0 = 1.0f - w1;
+         }
+-        AnimWgtSet(&channel[memory->channel0].weight, 0, 0, w0, w0);
+-        AnimWgtSet(&channel[memory->channel1].weight, 0, 0, w1, w1);
++        AnimWgtSet(&channel[memory->channel0].weight, w0, w0, 0, 0);
++        AnimWgtSet(&channel[memory->channel1].weight, w1, w1, 0, 0);
+         memory->speed0 = 1.0f + w0;
+         memory->speed1 = 0.5f * w1 + 0.5f;
+         animated->SetAnimSpeed(memory->channel0, memory->speed0);
+@@ -892,7 +893,7 @@
+                 float scale = 1.0f / (tanHalf * d);
+                 _find_aim_blend_values(scale * (horizontal - 0.2f), scale * (vertical - 1.15f), weights);
+                 for (i = 0, v = weights; i < 5; i++, v++) {
+-                    AnimWgtSet(&channel[memory->slots[i].channel].weight, 0, 0, *v, *v);
++                    AnimWgtSet(&channel[memory->slots[i].channel].weight, *v, *v, 0, 0);
+                     memory->slots[i].weight = *v;
+                 }
+             }

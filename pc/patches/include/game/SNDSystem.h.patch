@@ -1,0 +1,29 @@
+--- a/include/game/SNDSystem.h
++++ b/include/game/SNDSystem.h
+@@ -9,6 +9,8 @@
+ #ifndef GAME_SNDSYSTEM_H
+ #define GAME_SNDSYSTEM_H
+ 
++#include "game/GameAddr.h"
++
+ struct SNDBANKSLOT; /* game/SNDBank.h */
+ 
+ /* a voice: one playing channel. A sound with several channels takes several voices; the first one (the group's
+@@ -57,7 +59,7 @@
+     unsigned char pitchLfoPhase;   /* 0x5c */
+     signed char state;             /* 0x5d: 0 free, 1 playing, 2 finished but its patch still plays */
+     unsigned short timeMult;       /* 0x5e: 4096 is 1.0 */
+-    int* envelope;                 /* 0x60: pairs of (ticks, level) */
++    pc::BE<int>* envelope;         /* 0x60: pairs of (ticks, level) */
+     signed char* volumeCurve;      /* 0x64: maps the resulting volume */
+     signed char* wheelCurve;       /* 0x68: maps the pitch wheel */
+     signed char* volLfo;           /* 0x6c: one cycle of each oscillator */
+@@ -158,7 +160,7 @@
+     short type;
+     unsigned char level;
+     unsigned char unknown03;
+-    int param1;
++    GameAddr param1;                 /* PC: an address, so as wide as one. type 1: the effect's settings (MIX_initreverb) */
+     int param2;
+     char unknown0c[8];
+ };

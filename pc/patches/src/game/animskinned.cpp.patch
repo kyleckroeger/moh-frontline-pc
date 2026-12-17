@@ -1,0 +1,40 @@
+--- a/src/game/animskinned.cpp
++++ b/src/game/animskinned.cpp
+@@ -47,6 +47,9 @@
+ /* inferred: the animation data; its first flag bit is copied to +3264 */
+ struct AnimDataView {
+     unsigned char unknown00[16];
++#ifdef GAME_LITTLE_ENDIAN  // PC: the high bit (0x80) of the first frame's flags byte
++    unsigned char unknown10 : 7;
++#endif
+     unsigned char flag : 1;
+ };
+ 
+@@ -94,6 +97,8 @@
+ 
+ 
+ 
++#include "game/AnimMotFrame.h"
++
+ class CAnimMorph;
+ class CAnimSkinned;
+ 
+@@ -192,6 +197,18 @@
+ CAnimSkinned::~CAnimSkinned() {
+ }
+ 
++// PC: the members from m_frame on are read as a CharFrame_t.
++#define FRAME_MEMBER(member, frameMember) \
++    static_assert(__builtin_offsetof(CAnimSkinned, member) - __builtin_offsetof(CAnimSkinned, m_frame) == \
++                  __builtin_offsetof(CharFrame_t, frameMember))
++FRAME_MEMBER(m_offset, m_pos);
++FRAME_MEMBER(m_headOffset, m_floatPos);
++FRAME_MEMBER(m_value0cf8, m_rot);
++FRAME_MEMBER(m_headAngleX, m_floatOrient);
++FRAME_MEMBER(m_boneOffsets, m_orients);
++FRAME_MEMBER(m_storage, m_storage);
++#undef FRAME_MEMBER
++
+ CAnimSkinned::CAnimSkinned() {
+     m_frameCount = 80;
+     m_storagePtr = m_storage;

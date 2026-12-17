@@ -1,0 +1,11 @@
+--- a/src/ea/getbits.cpp
++++ b/src/ea/getbits.cpp
+@@ -53,7 +53,7 @@
+ 
+ unsigned int Show_Bits(int N)
+ {
+-  return MPDld->Bfr >> (32-N);
++  return N ? MPDld->Bfr >> (32-N) : 0;  /* PC: PowerPC shifts by 32 to 0, x86 not at all */
+ }
+ 
+ unsigned int Get_Bits1()

@@ -1,0 +1,11 @@
+--- a/src/ea/inittmr.cpp
++++ b/src/ea/inittmr.cpp
+@@ -37,7 +37,7 @@
+     TIMERhz = hz;
+ 
+     OSTime now = OSGetTime();
+-    int period = (float)(*(unsigned int*)0x800000F8 / 4) * (1.0f / hz);
++    int period = (float)(pcBusClock() / 4) * (1.0f / hz);
+     ttInit();
+     OSSetPeriodicAlarm(&Alarm, now, period, AlarmHandler);
+     bIsTimerInited = 1;

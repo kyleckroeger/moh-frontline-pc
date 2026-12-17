@@ -1,0 +1,11 @@
+--- a/src/game/fiber.cpp
++++ b/src/game/fiber.cpp
+@@ -20,7 +20,7 @@
+ // written last to first.
+ #include <math.h>
+ #undef fabs
+-inline double fabs(double x) { return __fabs(x); }
++// PC: fabs is the one in <math.h>
+ 
+ class CDrawContext;
+ class CTriangle;

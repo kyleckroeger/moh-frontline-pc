@@ -1,0 +1,15 @@
+--- a/src/game/bstimer.cpp
++++ b/src/game/bstimer.cpp
+@@ -200,6 +200,12 @@
+         return;
+     }
+ 
++    if (!g_pFreeTimerEventHead) {  // PC: with all 256 timers in use the original writes through a null pointer
++        if (ownsEventMemory) {
++            BSEventDecrimentReferenceCount(context);
++        }
++        return;
++    }
+     event = BSGetFreeTimerEvent();
+     event->eventNumber = number;
+     event->object = object;

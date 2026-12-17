@@ -1,0 +1,62 @@
+--- a/include/game/CScene.h
++++ b/include/game/CScene.h
+@@ -52,8 +52,13 @@
+             ISceneNode* second;
+             signed char order;
+         } nodes;
+-        unsigned long long key;
+-        unsigned char data[16];
++        // Both pointers as one value, the first the high half. PC: a 64-bit integer holds only one of them.
++        struct Key {
++            ISceneNode* first;
++            ISceneNode* second;
++            bool operator==(const Key& o) const { return first == o.first && second == o.second; }
++            bool operator<(const Key& o) const { return first != o.first ? first < o.first : second < o.second; }
++        } key;
+     };
+     // An excluded pair (ExcludeCollision), the two nodes in address order.
+     struct SExclusionEntry {
+@@ -138,6 +143,7 @@
+     int m_lightCount;
+     bool m_updating;
+     int m_playerCount;
++// PC: the untyped forms below are the containers' 64-bit sizes.
+ #ifdef GAME_DWICONTAINERS_H
+     dwi::fast_vec<CLight*> m_lights;
+     dwi::fast_vec<CCharacterShadow*> m_shadows;
+@@ -145,8 +151,8 @@
+     dwi::list<ISceneNode::SExtent> m_extentsX;
+     dwi::list<ISceneNode::SExtent> m_extentsY;
+ #else
+-    unsigned char m_extentsX[0x2c];    // dwi::list<ISceneNode::SExtent> (needs game/ISceneNode.h)
+-    unsigned char m_extentsY[0x2c];
++    __UINTPTR_TYPE__ m_extentsX[9];    // dwi::list<ISceneNode::SExtent> (needs game/ISceneNode.h)
++    __UINTPTR_TYPE__ m_extentsY[9];
+ #endif
+     dwi::fast_vec<UNodePair> m_pairsX;
+     dwi::fast_vec<UNodePair> m_pairsY;
+@@ -154,15 +160,15 @@
+     dwi::fast_vec<SExclusionEntry> m_exclusions;
+     dwi::fast_vec<SModCommand> m_commands;
+ #else
+-    unsigned char m_lights[0x18];      // dwi::fast_vec<CLight*> (typed with game/DwiContainers.h)
+-    unsigned char m_shadows[0x18];     // dwi::fast_vec<CCharacterShadow*>
+-    unsigned char m_extentsX[0x2c];    // dwi::list<ISceneNode::SExtent>
+-    unsigned char m_extentsY[0x2c];
+-    unsigned char m_pairsX[0x18];      // dwi::fast_vec<CScene::UNodePair>
+-    unsigned char m_pairsY[0x18];
+-    unsigned char m_collisions[0x10];  // dwi::vector<CCollision>
+-    unsigned char m_exclusions[0x18];  // dwi::fast_vec<CScene::SExclusionEntry>
+-    unsigned char m_commands[0x18];    // dwi::fast_vec<CScene::SModCommand>
++    __UINTPTR_TYPE__ m_lights[4];      // dwi::fast_vec<CLight*> (typed with game/DwiContainers.h)
++    __UINTPTR_TYPE__ m_shadows[4];     // dwi::fast_vec<CCharacterShadow*>
++    __UINTPTR_TYPE__ m_extentsX[9];    // dwi::list<ISceneNode::SExtent>
++    __UINTPTR_TYPE__ m_extentsY[9];
++    __UINTPTR_TYPE__ m_pairsX[4];      // dwi::fast_vec<CScene::UNodePair>
++    __UINTPTR_TYPE__ m_pairsY[4];
++    __UINTPTR_TYPE__ m_collisions[3];  // dwi::vector<CCollision>
++    __UINTPTR_TYPE__ m_exclusions[4];  // dwi::fast_vec<CScene::SExclusionEntry>
++    __UINTPTR_TYPE__ m_commands[4];    // dwi::fast_vec<CScene::SModCommand>
+ #endif
+ };
+ 

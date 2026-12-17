@@ -1,0 +1,32 @@
+# Private planning documents
+reports/
+research_notes/
+
+# Game data: never commit anything from a game disc
+*.iso
+*.rvz
+*.gcm
+*.ciso
+*.gcz
+*.wbfs
+*.7z
+*.dol
+*.elf
+*.viv
+*.mpc
+*.sin
+*.cbs
+orig/
+extracted/
+
+# Build output and caches
+build/
+.cache/
+__pycache__/
+*.pyc
+
+# Local tools and editors
+compile_commands.json
+.vscode/
+.idea/
+.DS_Store

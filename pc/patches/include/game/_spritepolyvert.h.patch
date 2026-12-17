@@ -1,0 +1,12 @@
+--- a/include/game/_spritepolyvert.h
++++ b/include/game/_spritepolyvert.h
+@@ -15,7 +15,8 @@
+     float y;
+     float z;                                // +0x10
+     union {
+-        unsigned int color;                // +0x14: r, g, b, a
++        pc::BE<unsigned int> color;        // +0x14: r, g, b, a: the tables write it as 0xRRGGBBAA, so the word is
++                                           // big-endian
+         struct {
+             unsigned char r, g, b, a;
+         } rgba;

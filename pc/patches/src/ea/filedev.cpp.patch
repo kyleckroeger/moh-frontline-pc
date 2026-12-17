@@ -1,0 +1,57 @@
+--- a/src/ea/filedev.cpp
++++ b/src/ea/filedev.cpp
+@@ -21,6 +21,7 @@
+ // the requesting thread are volatile, and the read thread reads the handle's type through a
+ // volatile pointer.
+ #include "game/FILEHANDLE.h"
++#include "game/GameAddr.h"
+ 
+ using std::FILE;
+ typedef void* OSMessage;
+@@ -51,13 +52,13 @@
+    aligned bounce buffer */
+ struct READREQUEST {
+     int state;                       // 1 a short read, 2 the head, 3 in place, 4 a chunk, 5 done
+-    int dest;
++    GameAddr dest;
+     int offset;
+     int size;
+-    int destAlignedDown;
+-    int destAlignedUp;
+-    int destEnd;
+-    int destEndAligned;
++    GameAddr destAlignedDown;
++    GameAddr destAlignedUp;
++    GameAddr destEnd;
++    GameAddr destEndAligned;
+     int offsetAligned;
+     int offsetAlignedUp;
+     int offsetEnd;
+@@ -248,11 +249,11 @@
+     }
+     gCurRead.size = size;
+     gCurRead.offset = offset;
+-    gCurRead.dest = (int)buffer;
+-    gCurRead.destAlignedDown = gCurRead.dest & ~31;
+-    gCurRead.destAlignedUp = (gCurRead.dest + 31) & ~31;
++    gCurRead.dest = (GameAddr)buffer;
++    gCurRead.destAlignedDown = gCurRead.dest & ~(GameAddr)31;
++    gCurRead.destAlignedUp = (gCurRead.dest + 31) & ~(GameAddr)31;
+     gCurRead.destEnd = gCurRead.dest + gCurRead.size;
+-    gCurRead.destEndAligned = gCurRead.destEnd & ~31;
++    gCurRead.destEndAligned = gCurRead.destEnd & ~(GameAddr)31;
+     gCurRead.offsetAligned = gCurRead.offset & ~31;
+     gCurRead.offsetAlignedUp = (gCurRead.offset + 31) & ~31;
+     gCurRead.offsetEnd = gCurRead.offset + gCurRead.size;
+@@ -268,9 +269,9 @@
+         gCurRead.state = 2;
+         gCurRead.queued += DVDReadAsyncPrio(info, gCurRead.temp, (gCurRead.headLength + 31) & ~31,
+                                             gCurRead.offsetAligned, AyncDVDCallback, 2);
+-    } else if ((int)buffer == gCurRead.destAlignedUp && (int)buffer < gCurRead.destEndAligned) {
++    } else if ((GameAddr)buffer == gCurRead.destAlignedUp && (GameAddr)buffer < gCurRead.destEndAligned) {
+         gCurRead.state = 3;
+-        gCurRead.queued = DVDReadAsyncPrio(info, buffer, gCurRead.destEndAligned - (int)buffer, offset,
++        gCurRead.queued = DVDReadAsyncPrio(info, buffer, gCurRead.destEndAligned - (GameAddr)buffer, offset,
+                                            AyncDVDCallback, 2);
+     } else if (gCurRead.destEnd > gCurRead.dest) {
+         int length = 16384;

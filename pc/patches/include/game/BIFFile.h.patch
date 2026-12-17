@@ -1,0 +1,11 @@
+--- a/include/game/BIFFile.h
++++ b/include/game/BIFFile.h
+@@ -46,7 +46,7 @@
+ union BSValueView {
+     int i;
+     float f;
+-    void* p;
++    pc::ScriptPtr<void> p;
+ };
+ 
+ #endif

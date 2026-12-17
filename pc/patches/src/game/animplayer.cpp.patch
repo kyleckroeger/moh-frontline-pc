@@ -1,0 +1,24 @@
+--- a/src/game/animplayer.cpp
++++ b/src/game/animplayer.cpp
+@@ -55,11 +55,7 @@
+ 
+ #include "game/CVolSphere.h"
+ 
+-/* inferred: the owner word of the animated volume the sphere is allocated as */
+-struct AnimatedVolumeView {
+-    unsigned char unknown000[1968];
+-    void* m_owner;
+-};
++#include "game/CAnimatedVolume.h"
+ 
+ #include "game/CVolBox.h"
+ 
+@@ -124,7 +120,7 @@
+     CVolSphere* sphere = (CVolSphere*)AllocateAnimatedVolume();
+     sphere->SetRadius(1.2f);
+     sphere->SetCenter(CVector3(0.0f, 0.0f, 0.0f));
+-    ((AnimatedVolumeView*)sphere)->m_owner = this;
++    ((CAnimatedVolume*)sphere)->m_object = this;
+     m_volume = (CAnimatedVolume*)sphere;
+     m_localVolume = (IVolume*)sphere;
+     m_worldVolume = (IVolume*)AllocateAnimatedVolume();

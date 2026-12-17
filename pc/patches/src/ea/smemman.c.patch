@@ -1,0 +1,31 @@
+--- a/src/ea/smemman.c
++++ b/src/ea/smemman.c
+@@ -5,6 +5,7 @@
+    the first gap between records large enough for the 16-byte-rounded size (moving the lower records
+    down to make room for its record) and SNDMEMI_free removes a block's record. The inline record
+    test is inferred. */
++#include "game/GameAddr.h"
+ #include "game/SNDSystem.h"
+ 
+ extern "C" int SNDMEM_gethighwater();
+@@ -13,15 +14,15 @@
+     sndgs.pool = (SNDMEMPOOLVIEW*)memory;
+     ((SNDMEMPOOLVIEW*)memory)->size = size;
+     sndgs.pool->records = (SNDMEMRECORDVIEW*)((char*)memory + size - 8);
+-    sndgs.pool->base = (char*)memory + 24;
++    sndgs.pool->base = (char*)memory + sizeof(SNDMEMPOOLVIEW);
+     sndgs.pool->base += 15;
+-    sndgs.pool->base = (char*)((int)sndgs.pool->base & ~15);
+-    sndgs.pool->free = size - 47;
++    sndgs.pool->base = (char*)((GameAddr)sndgs.pool->base & ~(GameAddr)15);
++    sndgs.pool->free = size - (int)sizeof(SNDMEMPOOLVIEW) - 23;
+     sndgs.pool->lowest = size - 15;
+ }
+ 
+-void SNDMEMI_restore() {
+-    SNDMEM_gethighwater();
++int SNDMEMI_restore() {
++    return SNDMEM_gethighwater();
+ }
+ 
+ void* SNDMEMI_allocz(int size) {

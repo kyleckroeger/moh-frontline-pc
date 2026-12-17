@@ -1,0 +1,11 @@
+--- a/src/game/world_volume.cpp
++++ b/src/game/world_volume.cpp
+@@ -112,7 +112,7 @@
+         node->m_next = next;
+         m_free = node;
+         list_node<T>* tail = m_head.m_prev;
+-        head = (list_node<T>*)((char*)this + 16);
++        head = &m_head;
+         for (; first != last; ++first) {
+             const T& value = *first;
+             list_node<T>* added = new (alloc_node()) list_node<T>(0, 0, value);

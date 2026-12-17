@@ -1,0 +1,99 @@
+--- a/src/ea/sst.c
++++ b/src/ea/sst.c
+@@ -18,6 +18,7 @@
+ // handle, taken from the stream's free request list with a new serial number in the upper bits of
+ // its handle), and the public SNDSTRM_create, SNDSTRM_destroy, SNDSTRM_queuefile and SNDSTRM_purge;
+ // stream lookup goes through an inline range check of the stream index.
++#include "game/GamePtr32.h"
+ #include "game/SNDPacketPlayer.h"
+ #include "game/SNDStream.h"
+ #include "game/SNDSystem.h"
+@@ -33,10 +34,11 @@
+ extern "C" {
+ int SNDSTRM_destroy(int);
+ void STREAM_release(int, unsigned char*);
+-int memcmp(const void*, const void*, unsigned int);
++int memcmp(const void*, const void*, __SIZE_TYPE__);
++void* memcpy(void*, const void*, __SIZE_TYPE__);
+ int SNDPKTPLAY_start(int, SNDSAMPLEFORMAT*, SNDSAMPLEATTR*, SNDPLAYOPTS*);
+ void SNDCTRL_filteradd(int, void*);
+-void* STREAM_gettable(int);
++int STREAM_gettable(int);
+ int STREAM_state(int);
+ void SNDPKTPLAY_submit(int, SNDPKTSUBMIT*);
+ int SNDPKTPLAY_framesoutstanding(int);
+@@ -49,7 +51,7 @@
+ int SNDPKTPLAY_overhead(int);
+ int SNDPKTPLAY_create(void (*)(void*, void*), void (*)(int, int, void*), void*, void*, int);
+ void SNDPKTPLAY_destroy(int);
+-void* STREAM_create(int, int, int, void*, int);
++int STREAM_create(int, int, int, void*, int);
+ int STREAM_buffersize(int);
+ void SNDSTRM_setgreedylevel(int, int);
+ int SNDSTRM_purge(int);
+@@ -93,7 +95,11 @@
+ }
+ 
+ void SNDSTRMI_releasecallback(void* data, void*) {
+-    unsigned char* chunk = *(unsigned char**)((char*)data - 4);
++    GAME_PTR32(unsigned char) stashed;
++    unsigned char* chunk;
++
++    memcpy(&stashed, (char*)data - 4, sizeof(stashed));
++    chunk = stashed;
+ 
+     STREAM_release(sndss[(unsigned char)*(int*)chunk]->handle, chunk);
+ }
+@@ -195,10 +201,10 @@
+     SNDPKTSUBMIT packet;
+     SNDSTREAMREQUEST* request;
+     int i;
+-    int* offsets = (int*)((char*)chunk + 12);
++    pc::BE<int>* offsets = (pc::BE<int>*)((char*)chunk + 12);
+     unsigned char* base;
+ 
+-    packet.frames = ((int*)chunk)[2];
++    packet.frames = ((pc::BE<int>*)chunk)[2];
+     base = (unsigned char*)offsets + stream->format.channels * 4;
+     for (i = 0; i < stream->format.channels; i++)
+         packet.data[i] = base + offsets[i];
+@@ -207,7 +213,11 @@
+         STREAM_release(stream->handle, (unsigned char*)chunk);
+         return;
+     }
+-    ((STREAMCHUNKHDR**)packet.data[0])[-1] = chunk;
++    {
++        GAME_PTR32(STREAMCHUNKHDR) stashed = chunk;
++
++        memcpy((char*)packet.data[0] - 4, &stashed, sizeof(stashed));
++    }
+     *(int*)chunk = request->handle;
+     request->left += packet.frames;
+     packet.first = request->started;
+@@ -251,9 +261,9 @@
+ static inline int parsechunk(int index, STREAMCHUNKHDR* chunk) {
+     SNDSTREAMCHANNEL* stream = sndss[index];
+ 
+-    if (*(int*)chunk == 0x5343446C) {
++    if (pc::readBE<int>(chunk) == 0x5343446C) {
+         SNDSTRMI_parsedata(stream, chunk);
+-    } else if (*(int*)chunk == 0x5343486C) {
++    } else if (pc::readBE<int>(chunk) == 0x5343486C) {
+         SNDSTRMI_parseheader(index, chunk);
+         return 0;
+     } else {
+@@ -349,12 +359,11 @@
+         stream->handle = handle;
+         stream->external = 1;
+     } else {
+-        created = STREAM_create(requests + 2, 1, 1, buffer, size);
+-        if (!created) {
++        stream->handle = STREAM_create(requests + 2, 1, 1, buffer, size);
++        if (!stream->handle) {
+             SNDPKTPLAY_destroy(stream->player);
+             return -9;
+         }
+-        stream->handle = (int)created;
+         stream->external = 0;
+         SNDSTRM_setgreedylevel(stream->handle, STREAM_buffersize(stream->handle) / 3);
+     }

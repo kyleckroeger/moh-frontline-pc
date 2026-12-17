@@ -1,0 +1,18 @@
+--- a/src/game/input.cpp
++++ b/src/game/input.cpp
+@@ -22,9 +22,15 @@
+ };
+ 
+ struct InputKeyView {
++#ifdef GAME_LITTLE_ENDIAN  // PC: masterEventTable (keymap.cpp) writes these four bytes as one word
++    unsigned char field03;
++    unsigned char deadZone;
++    unsigned short flags;
++#else
+     unsigned short flags;
+     unsigned char deadZone;
+     unsigned char field03;
++#endif
+     int previousValue;
+     int value;
+ };

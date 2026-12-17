@@ -1,0 +1,14 @@
+--- a/src/game/SearchNodeList.cpp
++++ b/src/game/SearchNodeList.cpp
+@@ -5,8 +5,9 @@
+ // come from the mangled symbols; the members and the heap view are inferred.
+ #include "game/CSearchNode.h"
+ // The queue keeps a node's heap position in its list link word (+0), which a queued node does not use.
+-static inline int& HeapIndex(CSearchNode* node) {
+-    return *(int*)&node->next;
++// PC: all of the word, or clearing it would leave half a pointer behind.
++static inline __INTPTR_TYPE__& HeapIndex(CSearchNode* node) {
++    return *(__INTPTR_TYPE__*)&node->next;
+ }
+ 
+ #define HEAP(i) (m_nodes[(i) - 1])

@@ -1,0 +1,11 @@
+--- a/src/ea/random.cpp
++++ b/src/ea/random.cpp
+@@ -21,7 +21,7 @@
+     *dst = c;
+     return carry;
+ }
+-extern "C" int random(void) {
++extern "C" int pcGameRandom(void) {  // PC: not random, which would replace the C library's
+     unsigned short carry = 0;
+     carry = addc(&seed[4], seed[5], seed[4]);
+     carry = addc2(&seed[3], seed[4], carry);

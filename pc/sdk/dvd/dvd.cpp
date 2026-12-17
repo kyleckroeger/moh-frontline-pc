@@ -1,0 +1,146 @@
+// Disc reads completing as interrupts, in front of Aurora's DVD layer.
+//
+// On the GameCube, the disc interface raises an interrupt when a read ends.
+// The SDK's handler marks the command block done and calls its callback with
+// interrupts off, so game code sees both at once or neither. Frontline's EA
+// file layer depends on that: AyncDVDCallback (src/ea/filedev_async.cpp) runs
+// a state machine that issues the next read.
+//
+// Aurora reads on a worker thread, marks the block done, then calls the
+// callback on that thread, alongside game code. These wrappers, which game
+// code reaches through pc/game_prelude.h, give Aurora a callback of their own.
+// When it fires, the game's callback is posted as an interrupt (pc/sdk/os), and until that has run the status calls report the
+// command busy, so the game never sees a finished read whose callback hasn't
+// run.
+
+#include <dolphin/dvd.h>
+#include <dolphin/os.h>
+#include <pc/os.h>
+
+#include <mutex>
+#include <unordered_map>
+
+namespace {
+
+struct Read {
+  DVDCallback callback = nullptr;  // the game's
+  u64 serial = 0;
+  bool completed = false;  // Aurora is done; the interrupt hasn't run yet
+  s32 result = 0;
+};
+
+// Shared with Aurora's worker thread.
+std::mutex g_lock;
+std::unordered_map<DVDFileInfo*, Read>& reads() {
+  static auto* r = new std::unordered_map<DVDFileInfo*, Read>;  // never destroyed: the worker outlives main()
+  return *r;
+}
+u64 g_nextSerial = 1;
+
+struct Delivery {
+  DVDFileInfo* fileInfo;
+  u64 serial;
+};
+
+// The disc interrupt: the game's callback, with the command now finished.
+void deliver(void* arg) {
+  const Delivery d = *static_cast<Delivery*>(arg);
+  delete static_cast<Delivery*>(arg);
+  DVDCallback callback;
+  s32 result;
+  {
+    std::lock_guard lk{g_lock};
+    auto it = reads().find(d.fileInfo);
+    if (it == reads().end() || it->second.serial != d.serial) {
+      return;  // superseded by a newer read on the same file info
+    }
+    callback = it->second.callback;
+    result = it->second.result;
+    reads().erase(it);
+  }
+  if (callback != nullptr) {
+    callback(result, d.fileInfo);
+  }
+}
+
+// Aurora's callback: runs on its worker thread, or on a game thread when
+// DVDCancel retires a queued read.
+void completed(s32 result, DVDFileInfo* fileInfo) {
+  u64 serial;
+  {
+    std::lock_guard lk{g_lock};
+    auto it = reads().find(fileInfo);
+    if (it == reads().end()) {
+      return;
+    }
+    it->second.completed = true;
+    it->second.result = result;
+    serial = it->second.serial;
+  }
+  pcOSPostInterrupt(deliver, new Delivery{fileInfo, serial});
+}
+
+// A read stays busy to the game until its interrupt has run. That includes
+// the moment after Aurora marks the block done but before it calls completed().
+bool tracked(const DVDCommandBlock* block) {
+  std::lock_guard lk{g_lock};
+  for (const auto& [fileInfo, read] : reads()) {
+    if (&fileInfo->cb == block) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+extern "C" {
+
+BOOL pcDVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio) {
+  {
+    std::lock_guard lk{g_lock};
+    reads()[fileInfo] = Read{callback, g_nextSerial++};
+  }
+  const BOOL ok = DVDReadAsyncPrio(fileInfo, addr, length, offset, completed, prio);
+  if (!ok) {
+    std::lock_guard lk{g_lock};
+    reads().erase(fileInfo);
+  }
+  return ok;
+}
+
+// Polled in loops (loadelf.cpp's load waits on it), so each call is a safe
+// point: a finished read's interrupt can run here.
+s32 pcDVDGetCommandBlockStatus(const DVDCommandBlock* block) {
+  pcOSSafePoint();
+  const s32 state = DVDGetCommandBlockStatus(block);
+  if (block != nullptr && state != DVD_STATE_BUSY && state != DVD_STATE_WAITING && tracked(block)) {
+    return DVD_STATE_BUSY;
+  }
+  return state;
+}
+
+s32 pcDVDGetFileInfoStatus(const DVDFileInfo* fileInfo) {
+  return pcDVDGetCommandBlockStatus(fileInfo != nullptr ? &fileInfo->cb : nullptr);
+}
+
+// Aurora answers "idle" even mid-read. The GameCube answers with the running
+// command's state, so this reports busy while any read is outstanding.
+s32 pcDVDGetDriveStatus(void) {
+  pcOSSafePoint();
+  {
+    std::lock_guard lk{g_lock};
+    if (!reads().empty()) {
+      return DVD_STATE_BUSY;
+    }
+  }
+  return DVDGetDriveStatus();
+}
+
+s32 pcDVDCancel(volatile DVDCommandBlock* block) {
+  const s32 result = DVDCancel(block);
+  pcOSSafePoint();  // a read cancelled while queued reports CANCELED as an interrupt
+  return result;
+}
+
+}  // extern "C"

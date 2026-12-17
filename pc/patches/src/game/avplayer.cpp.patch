@@ -1,0 +1,20 @@
+--- a/src/game/avplayer.cpp
++++ b/src/game/avplayer.cpp
+@@ -108,7 +108,7 @@
+     }
+     unsigned int GetTime() {
+         Update();
+-        return m_elapsed / (*(unsigned int*)0x800000F8 / 4 / 1000);
++        return m_elapsed / (pcBusClock() / 4 / 1000);
+     }
+ 
+     long long m_last;
+@@ -142,7 +142,7 @@
+         unsigned char* data = (unsigned char*)STREAM_get(stream);
+         SYNCTASK_run(0);
+         if (data) {
+-            id = *(unsigned int*)data;
++            id = pc::readBE<unsigned int>(data);
+             if (MPC_CODEC_is_chunk_for_codec(id))
+                 type = 1;
+             if (type) {

@@ -1,0 +1,126 @@
+--- a/src/game/bsfile.cpp
++++ b/src/game/bsfile.cpp
+@@ -15,15 +15,18 @@
+ void TLT_CloseFile(void*);
+ 
+ inline void ChangeEndian(short& value) {
++#ifndef GAME_LITTLE_ENDIAN
+     unsigned char bytes[2];
+     *reinterpret_cast<short*>(bytes) = value;
+     unsigned char c = bytes[0];
+     bytes[0] = bytes[1];
+     bytes[1] = c;
+     value = *reinterpret_cast<short*>(bytes);
++#endif
+ }
+ 
+ inline void ChangeEndian(int& value) {
++#ifndef GAME_LITTLE_ENDIAN
+     unsigned char bytes[4];
+     *reinterpret_cast<int*>(bytes) = value;
+     unsigned char c = bytes[0];
+@@ -33,6 +36,7 @@
+     bytes[1] = bytes[2];
+     bytes[2] = c;
+     value = *reinterpret_cast<int*>(bytes);
++#endif
+ }
+ 
+ inline void ChangeEndian(unsigned short& value) {
+@@ -48,6 +52,7 @@
+ }
+ 
+ inline void SwapInPlace(int& value) {
++#ifndef GAME_LITTLE_ENDIAN
+     unsigned char* bytes = reinterpret_cast<unsigned char*>(&value);
+     unsigned char c = bytes[0];
+     bytes[0] = bytes[3];
+@@ -55,6 +60,7 @@
+     c = bytes[1];
+     bytes[1] = bytes[2];
+     bytes[2] = c;
++#endif
+ }
+ 
+ #include "game/BSCode.h"
+@@ -84,6 +90,9 @@
+ }
+ // The short swap spelled out (a macro, not the ChangeEndian(short&) inline): its bytes[] is then a local of the
+ // enclosing inline, at that inline's depth, as the original's slots need.
++#ifdef GAME_LITTLE_ENDIAN
++#define CHANGE_ENDIAN_SHORT(value)
++#else
+ #define CHANGE_ENDIAN_SHORT(value) \
+     { \
+         unsigned char bytes[2]; \
+@@ -93,6 +102,7 @@
+         bytes[1] = c; \
+         (value) = *reinterpret_cast<short*>(bytes); \
+     }
++#endif
+ 
+ inline void SwapHeader(BSClass_struct* cls) {
+     ChangeEndian(*reinterpret_cast<int*>(&cls->unknown48));
+@@ -140,11 +150,11 @@
+     (*result)->codeFile = code;
+     cls = *result;
+     if (cls->stringCount > 0) {
+-        cls->strings = (char**)(code + (int)cls->strings);
++        cls->strings = GAME_FROM_ADDR32(GAME_PTR32(char), GAME_ADDR32(code) + (int)cls->strings.raw());
+         offset = (*result)->stringCount * 4 + 200;
+         for (int i = 0; i < (*result)->stringCount; i++) {
+             ChangeEndian(*reinterpret_cast<int*>(&(*result)->strings[i]));
+-            (*result)->strings[i] = code + (int)(*result)->strings[i];
++            (*result)->strings[i] = GAME_FROM_ADDR32(char, GAME_ADDR32(code) + (int)(*result)->strings[i].raw());
+             unsigned int length = strlen((*result)->strings[i]) + 1;
+             if (length & 3)
+                 length += 4 - (length & 3);
+@@ -162,21 +172,21 @@
+         ChangeEndian(level->stateCount);
+         ChangeEndian(*reinterpret_cast<short*>(&level->contextSize));
+         ChangeEndian(*reinterpret_cast<short*>(&level->initialState));
+-        level->codeBases = (int**)(code + offset);
++        level->codeBases = (GAME_PTR32(int)*)(code + offset);
+         offset += (level->parentCount + 1) * 4;
+-        level->states = (BSStateView**)(code + offset);
++        level->states = (GAME_PTR32(BSStateView)*)(code + offset);
+         offset += level->stateCount * 4;
+         for (j = 0; j < level->stateCount; j++) {
+             ChangeEndian(*reinterpret_cast<int*>(&level->states[j]));
+-            if (level->states[j] != (BSStateView*)-1 && level->states[j] != (BSStateView*)-2) {
++            if (level->states[j].raw() != 0xffffffff && level->states[j].raw() != 0xfffffffe) {
+                 level->states[j] = (BSStateView*)(code + offset);
+                 offset += sizeof(BSStateView);
+             }
+         }
+         for (j = 0; j < level->stateCount; j++) {
+-            if (level->states[j] != (BSStateView*)-1 && level->states[j] != (BSStateView*)-2) {
++            if (level->states[j].raw() != 0xffffffff && level->states[j].raw() != 0xfffffffe) {
+                 BSStateView* entry = level->states[j];
+-                ChangeEndian(*reinterpret_cast<void**>(&entry->code));
++                ChangeEndian(*reinterpret_cast<int*>(&entry->code));
+                 ChangeEndian(*reinterpret_cast<short*>(&entry->parent));
+                 ChangeEndian(entry->events);
+                 ChangeEndian(entry->messages);
+@@ -192,7 +202,7 @@
+         }
+         for (j = 0; j < level->stateCount; j++) {
+             BSStateView* entry = level->states[j];
+-            if (entry != (BSStateView*)-1 && entry != (BSStateView*)-2) {
++            if (level->states[j].raw() != 0xffffffff && level->states[j].raw() != 0xfffffffe) {
+                 if (entry->messageCount) {
+                     entry->messages = (BSCode_MessageHandlerEntry_struct*)(code + offset);
+                     int count = level->states[j]->messageCount;
+@@ -233,9 +243,9 @@
+             if (s < parent->codeCount) {
+                 BSCode_struct* other = &parent->codes[s];
+                 for (int j = 0; j < level->stateCount; j++) {
+-                    if (level->states[j] == (BSStateView*)-2)
+-                        level->states[j] = other->states[j];
+-                    else if (level->states[j] == (BSStateView*)-1)
++                    if (level->states[j].raw() == 0xfffffffe)
++                        level->states[j].setRaw(other->states[j].raw());  // PC: maybe -1 or -2 itself
++                    else if (level->states[j].raw() == 0xffffffff)
+                         level->states[j] = 0;
+                 }
+             }

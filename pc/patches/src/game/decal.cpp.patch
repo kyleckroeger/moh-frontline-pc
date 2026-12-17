@@ -1,0 +1,10 @@
+--- a/src/game/decal.cpp
++++ b/src/game/decal.cpp
+@@ -329,6 +329,7 @@
+         SendVertex(decal->m_vertices[2]);
+         SendVertex(decal->m_vertices[3]);
+     }
++    GXEnd();
+     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+ }
+ 

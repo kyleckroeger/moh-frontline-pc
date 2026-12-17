@@ -1,0 +1,24 @@
+--- a/src/game/bulletfactory.cpp
++++ b/src/game/bulletfactory.cpp
+@@ -94,12 +94,6 @@
+ typedef ProjectileBulletProperties_struct ProjectilePropertiesView;
+ typedef ThrownBulletProperties_struct ThrownPropertiesView;
+ 
+-/* inferred: the bullet's kind (1: projectile) */
+-struct BulletKindView {
+-    unsigned char unknown00[40];
+-    int kind;
+-};
+-
+ #include "game/CThrownBullet.h"
+ #include "game/CProjectileBullet.h"
+ #include "game/CBulletFactory.h"
+@@ -272,7 +266,7 @@
+ }
+ 
+ void CBulletFactory::DestroyBullet(CBullet* bullet) {
+-    if (((BulletKindView*)bullet)->kind == 1)
++    if (bullet->m_kind == 1)
+         m_projectiles.DestroyBullet((CProjectileBullet*)bullet);
+     else
+         m_thrown.DestroyBullet((CThrownBullet*)bullet);

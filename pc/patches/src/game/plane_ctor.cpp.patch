@@ -1,0 +1,11 @@
+--- a/src/game/plane_ctor.cpp
++++ b/src/game/plane_ctor.cpp
+@@ -11,7 +11,7 @@
+ // definitions are written last to first, and the compiler emits them in reverse.
+ #include <math.h>
+ #undef fabs
+-inline double fabs(double x) { return __fabs(x); }
++// PC: fabs is the one in <math.h>
+ inline float Abs(float x) { return fabs(x); }
+ 
+ #include "game/CVector3.h"

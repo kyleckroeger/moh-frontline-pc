@@ -1,0 +1,48 @@
+--- a/include/game/REALMemory.h
++++ b/include/game/REALMemory.h
+@@ -4,16 +4,19 @@
+ /* EA's REAL library, memory: blocks and classes (mem*.cpp, resize.cpp) and pools of fixed-size elements (bmem.cpp). The type names
+    come from the mangled symbols (but BNode), the members are inferred. */
+ 
++#include "game/GamePtr32.h"
++
+ /* a block's header (16 bytes, then its data); a free block continues with its links in the free list, which is in address order */
+ struct MEMBLOCK {
+     unsigned short magic;            /* 'BM' allocated, 'BF' free, 'BO' taken off the free list, 'BS' the end of a list */
+     unsigned short flags;            /* MB_..., and the class in the low six bits */
+     int size;                        /* as asked for; a free block's whole length */
+-    MEMBLOCK* next;                  /* the neighbours in memory */
+-    MEMBLOCK* prev;
+-    MEMBLOCK* freenext;
+-    MEMBLOCK* freeprev;
++    GAME_PTR32(MEMBLOCK) next;       /* the neighbours in memory */
++    GAME_PTR32(MEMBLOCK) prev;
++    GAME_PTR32(MEMBLOCK) freenext;
++    GAME_PTR32(MEMBLOCK) freeprev;
+ };
++static_assert(sizeof(MEMBLOCK) == 24, "the allocator steps over a 16-byte header, then the links");
+ 
+ /* The flags. mb_default shows the prefix, the names are inferred. */
+ static const int MB_FROMTOP = 0x100;
+@@ -27,8 +30,8 @@
+ /* a memory class (92 bytes, in its first block) */
+ struct MEMCLASS {
+     char name[8];
+-    MEMBLOCK* low;
+-    MEMBLOCK* high;
++    GAME_PTR32(MEMBLOCK) low;
++    GAME_PTR32(MEMBLOCK) high;
+     MEMBLOCK free;                   /* the free list's ends */
+     int align;                       /* a block's least alignment */
+     int align2;                      /* with MB_ALIGN2 */
+@@ -36,8 +39,9 @@
+     int flags;
+     unsigned char locked;            /* it uses the mutex */
+     int mutex[7];                    /* a MUTEX */
+-    void* osblock;                   /* what MEM_init allocated from the OS, or 0 */
++    GAME_PTR32(void) osblock;        /* what MEM_init allocated from the OS, or 0 */
+ };
++static_assert(sizeof(MEMCLASS) == 92, "MEMCLASS_create reserves 92 bytes");
+ 
+ extern MEMCLASS* memclass[64];
+ 

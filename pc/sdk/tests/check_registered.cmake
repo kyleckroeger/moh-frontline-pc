@@ -1,0 +1,13 @@
+# Fails if pc_sdk_tests knows a test that CMakeLists.txt doesn't run, or the reverse.
+execute_process(COMMAND "${BIN}" --list OUTPUT_VARIABLE out RESULT_VARIABLE rc)
+if (NOT rc EQUAL 0)
+  message(FATAL_ERROR "${BIN} --list failed")
+endif ()
+string(STRIP "${out}" out)
+string(REPLACE "\n" ";" known "${out}")
+list(SORT known)
+set(expected ${EXPECTED})
+list(SORT expected)
+if (NOT known STREQUAL expected)
+  message(FATAL_ERROR "registered tests differ\n binary: ${known}\n cmake:  ${expected}")
+endif ()

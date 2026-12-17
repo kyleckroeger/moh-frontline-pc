@@ -1,0 +1,10 @@
+--- a/src/game/fader.cpp
++++ b/src/game/fader.cpp
+@@ -171,6 +171,7 @@
+     GXPosition3s16(-320, -224, 0);
+     GXColor4u8(MathFunClamp<int>(g_color.r * 2, 0, 255), MathFunClamp<int>(g_color.g * 2, 0, 255),
+                MathFunClamp<int>(g_color.b * 2, 0, 255), MathFunClamp<int>(g_color.a * 2, 0, 255));
++    GXEnd();
+     GXSetProjectionv(projection);
+ }
+ 

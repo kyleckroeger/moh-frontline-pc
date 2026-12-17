@@ -1,0 +1,11 @@
+--- a/include/game/DwiContainers.h
++++ b/include/game/DwiContainers.h
+@@ -85,7 +85,7 @@
+           m_pool((list_node<T>*)DWI_allocalign(name, m_capacity * sizeof(list_node<T>), 16, 1024)), m_free(0),
+           m_head(&m_head, &m_head, T()), m_owned(true) {
+         init_free();
+-        link_range(iterator((list_node<T>*)((char*)this + 16)), first, last);
++        link_range(iterator(&m_head), first, last);
+     }
+     void link_range(list_iter<T> end, list_iter<T> first, list_iter<T> last) {
+         list_node<T>* head = end.m_node;

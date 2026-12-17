@@ -1,0 +1,11 @@
+--- a/include/game/CDmaPacket.h
++++ b/include/game/CDmaPacket.h
+@@ -13,7 +13,7 @@
+         m_cur += sizeof(T);
+     }
+ 
+-    unsigned char unknown00[8];
++    void* unknown00[2];  // PC: pointers, as a packet is a CRenderList (its buffer and end)
+     unsigned char* m_cur;                   // +0x08: the write position
+ };
+ 

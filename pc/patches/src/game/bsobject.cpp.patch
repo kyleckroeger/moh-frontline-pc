@@ -1,0 +1,26 @@
+--- a/src/game/bsobject.cpp
++++ b/src/game/bsobject.cpp
+@@ -65,7 +65,7 @@
+ }
+ 
+ int CreateBSObject(const char* name, BSObject** object, BSGO_Basic* basic, TriggerObject_struct* triggerObject,
+-                   void** handle) {
++                   pc::ScriptPtr<void>* handle) {
+     *object = (BSObject*)g_pBSObjectAllocator.GetFreeElement(true);
+     if (handle)
+         *handle = *object;
+@@ -91,11 +91,11 @@
+ }
+ 
+ int BSInitBSObject() {
+-    void* memory = BSUtilGetMemory(g_pBSObjectAllocator.ComputeNeededSize(24, 880, 0), 0);
+-    g_pBSObjectAllocator.Init(memory, 24, 880, 0);
++    void* memory = BSUtilGetMemory(g_pBSObjectAllocator.ComputeNeededSize(sizeof(BSObject), 880, 0), 0);
++    g_pBSObjectAllocator.Init(memory, sizeof(BSObject), 880, 0);
+     return 0;
+ }
+ 
+ int BSObjectGetMemoryRequirements() {
+-    return g_pBSObjectAllocator.ComputeNeededSize(24, 880, 0);
++    return g_pBSObjectAllocator.ComputeNeededSize(sizeof(BSObject), 880, 0);
+ }

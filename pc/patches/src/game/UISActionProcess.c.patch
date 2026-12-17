@@ -1,0 +1,57 @@
+--- a/src/game/UISActionProcess.c
++++ b/src/game/UISActionProcess.c
+@@ -45,7 +45,7 @@
+     params = entry - 5;
+     group = (UISThreadGroupInfoT*)params;
+     params--;
+-    action = (UISThreadActionT)entry[0].value;
++    action = (UISThreadActionT)entry[0].value.get();
+     count = entry[-6].value;
+     params -= count;
+ 
+@@ -73,15 +73,15 @@
+         break;
+     case 5:
+         if (group->control.done == 0) {
+-            UISInternalActivateControl(info, 1, group->control.index, (UISControlInfo_t*)group->control.control,
+-                                       (UISControlList_t*)group->control.list, group->screen.screenId, group->screen.screenGroup);
++            UISInternalActivateControl(info, 1, group->control.index, pc::scriptPointer<UISControlInfo_t>(group->control.control),
++                                       pc::scriptPointer<UISControlList_t>(group->control.list), group->screen.screenId, group->screen.screenGroup);
+             group->control.done = 1;
+         }
+         break;
+     case 6:
+         if (group->control.done == 0) {
+-            UISInternalActivateControl(info, 0, group->control.index, (UISControlInfo_t*)group->control.control,
+-                                       (UISControlList_t*)group->control.list, group->screen.screenId, group->screen.screenGroup);
++            UISInternalActivateControl(info, 0, group->control.index, pc::scriptPointer<UISControlInfo_t>(group->control.control),
++                                       pc::scriptPointer<UISControlList_t>(group->control.list), group->screen.screenId, group->screen.screenGroup);
+             group->control.done = 1;
+         }
+         break;
+@@ -112,20 +112,20 @@
+             params = entry - 5;
+             group = (UISThreadGroupInfoT*)params;
+             params--;
+-            action = (UISThreadActionT)entry[0].value;
++            action = (UISThreadActionT)entry[0].value.get();
+             params -= entry[-6].value;
+             switch (action) {
+             case 5:
+                 if (group->control.done == 0) {
+-                    UISInternalActivateControl(info, 1, group->control.index, (UISControlInfo_t*)group->control.control,
+-                                               (UISControlList_t*)group->control.list, group->screen.screenId, group->screen.screenGroup);
++                    UISInternalActivateControl(info, 1, group->control.index, pc::scriptPointer<UISControlInfo_t>(group->control.control),
++                                               pc::scriptPointer<UISControlList_t>(group->control.list), group->screen.screenId, group->screen.screenGroup);
+                     group->control.done = 1;
+                 }
+                 break;
+             case 6:
+                 if (group->control.done == 0) {
+-                    UISInternalActivateControl(info, 0, group->control.index, (UISControlInfo_t*)group->control.control,
+-                                               (UISControlList_t*)group->control.list, group->screen.screenId, group->screen.screenGroup);
++                    UISInternalActivateControl(info, 0, group->control.index, pc::scriptPointer<UISControlInfo_t>(group->control.control),
++                                               pc::scriptPointer<UISControlList_t>(group->control.list), group->screen.screenId, group->screen.screenGroup);
+                     group->control.done = 1;
+                 }
+                 break;

@@ -1,0 +1,109 @@
+#include "options.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+
+/* Leaves without running the game's static destructors, which expect a game that started. */
+[[noreturn]] static void quit(int status) {
+  std::fflush(nullptr);
+  std::_Exit(status);
+}
+
+namespace pc {
+namespace {
+
+constexpr char kUsage[] =
+    R"(usage: moh_frontline [options] DISC_IMAGE
+
+DISC_IMAGE is your own copy of Medal of Honor: Frontline (USA, GMFE69): .iso, .rvz and the
+other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can name it too.
+
+  --user DIR         keep saves and settings in DIR
+  --fullscreen       start in full screen
+  --no-vsync         don't wait for the display
+  --headless         draw without a window
+  --dump-frames DIR  write frames to DIR as .ppm files
+  --dump-every N     write every Nth frame (default 60)
+  --exit-after N     stop after N frames
+  --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,...
+                     (start a b x y z l r up down left right)
+  --verbose          log everything Aurora reports
+)";
+
+[[noreturn]] void fail(const char* format, const char* what) {
+  std::fprintf(stderr, format, what);
+  std::fputs("\n\n", stderr);
+  std::fputs(kUsage, stderr);
+  quit(2);
+}
+
+}  // namespace
+
+Options parseOptions(int argc, char** argv) {
+  Options o;
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+    const auto value = [&]() -> const char* {
+      if (i + 1 >= argc) {
+        fail("%s needs a value", arg.c_str());
+      }
+      return argv[++i];
+    };
+    const auto number = [&] {
+      const char* text = value();
+      char* end = nullptr;
+      const long n = std::strtol(text, &end, 10);
+      if (*text == '\0' || *end != '\0' || n < 1 || n > 1'000'000'000) {
+        fail("not a positive number: %s", text);
+      }
+      return static_cast<int>(n);
+    };
+    if (arg == "--user") {
+      o.userPath = value();
+    } else if (arg == "--dump-frames") {
+      o.dumpDir = value();
+    } else if (arg == "--dump-every") {
+      o.dumpEvery = number();
+    } else if (arg == "--exit-after") {
+      o.exitAfter = number();
+    } else if (arg == "--press") {
+      o.presses = value();
+    } else if (arg == "--restart-state") {  // internal: restart.cpp passes it
+      o.restartState = value();
+    } else if (arg == "--headless") {
+      o.headless = true;
+    } else if (arg == "--fullscreen") {
+      o.fullscreen = true;
+    } else if (arg == "--no-vsync") {
+      o.vsync = false;
+    } else if (arg == "--verbose") {
+      o.verbose = true;
+    } else if (arg == "--help" || arg == "-h") {
+      std::fputs(kUsage, stdout);
+      quit(0);
+    } else if (arg.size() > 1 && arg[0] == '-') {
+      fail("unknown option: %s", arg.c_str());
+    } else if (o.disc.empty()) {
+      o.disc = arg;
+    } else {
+      fail("more than one disc image: %s", arg.c_str());
+    }
+  }
+  if (o.disc.empty()) {
+    if (const char* env = std::getenv("MOH_FRONTLINE_DISC")) {
+      o.disc = env;
+    }
+  }
+  if (o.disc.empty()) {
+    fail("%s", "no disc image given");
+  }
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(o.disc, ec)) {
+    fail("can't find the disc image: %s", o.disc.c_str());
+  }
+  return o;
+}
+
+}  // namespace pc

@@ -1,0 +1,160 @@
+--- a/src/game/UISUtils.c
++++ b/src/game/UISUtils.c
+@@ -38,7 +38,7 @@
+ // hint meanings are inferred.
+ extern "C" {
+ void* memcpy(void*, const void*, unsigned int);
+-int sprintf(char*, const char*, ...);
++int snprintf(char*, __SIZE_TYPE__, const char*, ...);
+ char* strncpy(char*, const char*, unsigned int);
+ }
+ 
+@@ -121,7 +121,7 @@
+         PUSH(stack, params[i].value);
+     for (unsigned int i = 0; i < count2; i++)
+         PUSH(stack, params2[i].value);
+-    PUSH(stack, (unsigned int)control);
++    PUSH(stack, pc::scriptSlot(control));
+     PUSH(stack, 0);
+     stack->pc = (unsigned char*)pc;
+     int status = UISStackProcess(info, frame, stack, scr, control);
+@@ -132,7 +132,7 @@
+     return status;
+ }
+ 
+-float* UISGetActionPtrValue(unsigned int action, UISControlInfo_t* control) {
++pc::BE<float>* UISGetActionPtrValue(unsigned int action, UISControlInfo_t* control) {
+     switch (action) {
+     case 16:
+         return &control->transform.rotation[0];
+@@ -200,73 +200,59 @@
+     _AdditiveColorFactor[2] = b;
+ }
+ 
++// PC: a slot's argument words can't be a variadic list (64-bit pointers, doubles), so each conversion is formatted by itself.
+ void UISStringFormat(UISScrData_t* data, UISString_t* out, UISString_t* format, unsigned int count, UISParam_t* params) {
+     static char Temp[512];
+-    unsigned int args[40] = { 0 };
+-    char* text;
+-    bool more;
+-    unsigned int length;
+-    unsigned int i;
+-    int n;
+-    int k;
+-    n = 0;
+-    k = 0;
+-    if (format) {
+-        text = format->chars;
+-        length = format->length;
+-        for (i = 0; i < length; i++) {
+-            if (text[i] == '%') {
+-                more = true;
+-                while (more && i++ < length) {
+-                    switch (text[i]) {
+-                    case '%':
+-                        more = false;
+-                        break;
+-                    case 's':
+-                        if (params[k].string)
+-                            args[n] = (unsigned int)params[k].string->chars;
+-                        more = false;
+-                        k++;
+-                        n++;
+-                        break;
+-                    case 'f':
+-                        *(double*)&args[n] = params[k].f;
+-                        k++;
+-                        more = false;
+-                        n += 2;
+-                        break;
+-                    case 'd':
+-                        args[n] = params[k].value;
+-                        n++;
+-                        more = false;
+-                        k++;
+-                        break;
+-                    case 'c':
+-                        args[n] = params[k].value;
+-                        n++;
+-                        more = false;
+-                        k++;
+-                        break;
+-                    case 'x':
+-                        args[n] = params[k].value;
+-                        n++;
+-                        more = false;
+-                        k++;
+-                        break;
+-                    }
+-                }
+-            }
++    if (!format || !out)
++        return;
++    const char* text = format->chars;
++    unsigned int used = 0;
++    unsigned int k = 0;
++    while (*text && used < sizeof(Temp) - 1) {
++        if (*text != '%') {
++            Temp[used++] = *text++;
++            continue;
+         }
+-        if (out) {
+-            char* dest = out->chars;
+-            unsigned int size = out->length;
+-            sprintf(Temp, text, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8],
+-                    args[9], args[10], args[11], args[12], args[13], args[14], args[15], args[16], args[17],
+-                    args[18], args[19]);
+-            strncpy(dest, Temp, size);
+-            dest[size] = 0;
++        char spec[32];
++        unsigned int n = 0;
++        char type = 0;
++        spec[n++] = *text++;
++        while (*text && !type) {
++            char c = *text++;
++            if (n < sizeof(spec) - 1)
++                spec[n++] = c;
++            if (c == '%' || c == 's' || c == 'f' || c == 'd' || c == 'c' || c == 'x')
++                type = c;
+         }
++        spec[n] = 0;
++        if (!type || spec[n - 1] != type)
++            break;
++        unsigned int space = sizeof(Temp) - used;
++        int written;
++        UISParam_t param;
++        param.value = 0;
++        if (type != '%' && k < count)
++            param = params[k++];
++        if (type == '%') {
++            written = snprintf(Temp + used, space, "%%");
++        } else if (type == 's') {
++            const UISString_t* string = param.string;
++            const char* chars = string ? (const char*)string->chars : 0;
++            written = snprintf(Temp + used, space, spec, chars ? chars : "");
++        } else if (type == 'f') {
++            written = snprintf(Temp + used, space, spec, (double)param.f.get());
++        } else {
++            written = snprintf(Temp + used, space, spec, param.value.get());
++        }
++        if (written < 0)
++            break;
++        used += (unsigned int)written < space ? (unsigned int)written : space - 1;
+     }
++    Temp[used] = 0;
++    char* dest = out->chars;
++    unsigned int size = out->length;
++    strncpy(dest, Temp, size);
++    dest[size] = 0;
+ }
+ 
+ static inline unsigned char RefersTo(UISControlEntry_t* entries, UISControlEntry_t* entry,
+@@ -362,7 +348,7 @@
+     for (unsigned int i = 0; i < control->eventCount; i++) {
+         UISEventEntry_t* entry = &control->events[i];
+         if (entry->id == 0xffff)
+-            _ParseHints(info, screen, stack, (unsigned int)GAME_ADDR32(entry->pc), hint, value, params);
++            _ParseHints(info, screen, stack, entry->pc.raw(), hint, value, params);
+     }
+     void* pc = _UISFindHintPC(control, hint);
+     if (pc)

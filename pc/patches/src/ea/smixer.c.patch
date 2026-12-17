@@ -1,0 +1,32 @@
+--- a/src/ea/smixer.c
++++ b/src/ea/smixer.c
+@@ -11,6 +11,7 @@
+ // SNDMIX_setwetgain) first plays a block of 16 samples that moves from the old gains to the new
+ // ones (SNDMIXI_volramp, MIXI_interpolatemix). SNDI_New and SNDI_Delete are the allocation hooks of
+ // the coda library. The meaning of the arguments is inferred.
++#include "game/GameAddr.h"
+ #include "game/SNDMixer.h"
+ #include "game/SNDSystem.h"
+ #include "game/SNDUnpack.h"
+@@ -143,16 +144,18 @@
+     sndmix.stop = opts->stop;
+     SNDSYS_entercritical();
+     for (i = 0; i < 2; i++) {
+-        sndmix.work[i] = SNDMEMI_allocz(5308);
++        /* PC: the original's 5308 bytes hold 1320 samples. A voice at four times its pitch takes 645, and time-stretching up to 2320
++           for those (SFILTER_timestretch) */
++        sndmix.work[i] = SNDMEMI_allocz(STRETCHMAXFRAMES * 4 + 128);
+         sndmix.alignedWork[i] = (float*)sndmix.work[i];
+         sndmix.alignedWork[i] += 2;
+-        while ((unsigned int)sndmix.alignedWork[i] & 63)
++        while ((GameAddr)sndmix.alignedWork[i] & 63)
+             sndmix.alignedWork[i]++;
+     }
+     for (i = 0; i < sndmix.outputs; i++) {
+         sndmix.mix[i] = SNDMEMI_allocz(704);
+         sndmix.alignedMix[i] = (float*)sndmix.mix[i];
+-        while ((unsigned int)sndmix.alignedMix[i] & 63)
++        while ((GameAddr)sndmix.alignedMix[i] & 63)
+             sndmix.alignedMix[i]++;
+     }
+     if (sndmix.voiceCount) {

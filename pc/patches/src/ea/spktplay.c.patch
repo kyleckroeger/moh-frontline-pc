@@ -1,0 +1,39 @@
+--- a/src/ea/spktplay.c
++++ b/src/ea/spktplay.c
+@@ -50,7 +50,8 @@
+ }
+ 
+ extern "C" int SNDPKTPLAY_overhead(int packets) {
+-    int size = 100 + packets * 24 + SNDPLATFORM_packetoverhead();
++    /* PC: the record holds one packet already, so this is a packet more than needed, as in the original */
++    int size = sizeof(SNDPKTPLAYER) + packets * sizeof(SNDPKTPLAYPACKET) + SNDPLATFORM_packetoverhead();
+ 
+     return size;
+ }
+@@ -76,7 +77,7 @@
+     memory += SNDPLATFORM_packetoverhead();
+     size -= SNDPLATFORM_packetoverhead();
+     player = (SNDPKTPLAYER*)memory;
+-    player->maxpackets = (size - 100) / 24;
++    player->maxpackets = (size - sizeof(SNDPKTPLAYER)) / sizeof(SNDPKTPLAYPACKET);
+     player->memory = base;
+     player->release = release;
+     player->framesdone = framesdone;
+@@ -239,7 +240,7 @@
+ }
+ 
+ /* inferred: defers a callback until the next flush */
+-static inline void addcallback(int type, int index, int data) {
++static inline void addcallback(int type, int index, __INTPTR_TYPE__ data) {
+     SNDPKTCALLBACK* callback = &sndpps.callbacks[sndpps.count];
+ 
+     callback->type = type;
+@@ -257,7 +258,7 @@
+ 
+         callback->type = 1;
+         callback->player = index;
+-        callback->data = (int)packet->data[0];
++        callback->data = (__INTPTR_TYPE__)packet->data[0];
+         sndpps.count++;
+     }
+     player->released++;

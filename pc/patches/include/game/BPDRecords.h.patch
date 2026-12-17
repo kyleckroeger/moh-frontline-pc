@@ -1,0 +1,27 @@
+--- a/include/game/BPDRecords.h
++++ b/include/game/BPDRecords.h
+@@ -181,6 +181,16 @@
+ 
+ // A waypoint's +0x70: eight flags (bsbifunc.cpp reads them one by one).
+ struct BPDWayPointBits {
++#ifdef GAME_LITTLE_ENDIAN  // PC: bit-fields start at the low bit
++    unsigned char flag01 : 1;
++    unsigned char flag02 : 1;
++    unsigned char flag04 : 1;
++    unsigned char flag08 : 1;
++    unsigned char flag10 : 1;
++    unsigned char flag20 : 1;
++    unsigned char flag40 : 1;
++    unsigned char flag80 : 1;
++#else
+     unsigned char flag80 : 1;
+     unsigned char flag40 : 1;
+     unsigned char flag20 : 1;
+@@ -189,6 +199,7 @@
+     unsigned char flag04 : 1;
+     unsigned char flag02 : 1;
+     unsigned char flag01 : 1;
++#endif
+ };
+ 
+ union BPDWayPointFlags {

@@ -1,0 +1,32 @@
+--- a/src/game/collision.cpp
++++ b/src/game/collision.cpp
+@@ -196,6 +196,9 @@
+         float start = m_time;
+         float lo = 0.0f;
+         float hi = start;
++        IMovingSceneNode* controller;
++        CPlayerObject* player1;
++        CPlayerObject* player2;
+         static const int MAX_NUM_LOOPS = (int)(1.0f / TIME_STEP_EPSILON) + 1;
+         int i;
+         for (i = 1; i <= MAX_NUM_LOOPS; i++) {
+@@ -232,7 +235,7 @@
+             sprintf(message, "\n\tContact search failed (inner loop): %d of %d iterations", i, MAX_NUM_LOOPS);
+             isCSFWarningEnabled = false;
+         }
+-        IMovingSceneNode* controller = m_first->AsMovingNode();
++        controller = m_first->AsMovingNode();
+         if (controller)
+             controller->Halt();
+         m_first->AttemptUpdate(0.0f);
+@@ -243,8 +246,8 @@
+         m_second->AttemptUpdate(0.0f);
+         m_second->CommitUpdate();
+         g_scene.ExcludeCollision(*m_first, *m_second, 10);
+-        CPlayerObject* player1 = m_first->AsPlayerObject();
+-        CPlayerObject* player2 = m_second->AsPlayerObject();
++        player1 = m_first->AsPlayerObject();
++        player2 = m_second->AsPlayerObject();
+         if (player1)
+             player1->m_collided = 0;
+         if (player2)

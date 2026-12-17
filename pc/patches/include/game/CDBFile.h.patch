@@ -1,0 +1,52 @@
+--- a/include/game/CDBFile.h
++++ b/include/game/CDBFile.h
+@@ -33,19 +33,33 @@
+ // The triangle's info word (+12), as a word: bits 31..21, the surface type (a CSurfaceType index in every
+ // reader, decision (cv)), bits 20..10, the texture-swap index (negative = none), bits 9..0.
+ struct CDBTriTexIndex {
++#ifdef GAME_LITTLE_ENDIAN  // PC: bit-fields start at the low bit
++    int m_rest : 10;
++    int m_index : 11;
++    int m_surface : 11;
++#else
+     int m_surface : 11;
+     int m_index : 11;
+     int m_rest : 10;
++#endif
+ };
+ 
+ // The same word's third byte (+14): the index's low six bits, then the pass-through flag
+ // (cleared triangles are skipped while g_bDisablePassThru is set) and the no-line flag (line
+ // tests skip the triangle).
+ struct CDBTriFlags {
++#ifdef GAME_LITTLE_ENDIAN  // PC: the word's bits 15..8 are its second byte
++    unsigned char unknown0f;
++    signed char m_noLine : 1;
++    signed char m_passThru : 1;
++    signed char m_indexLow : 6;
++    unsigned char unknown0c[2];
++#else
+     unsigned char unknown0c[2];
+     signed char m_indexLow : 6;
+     signed char m_passThru : 1;
+     signed char m_noLine : 1;
++#endif
+ };
+ 
+ union CDBTriInfo {
+@@ -98,11 +112,13 @@
+ 
+ class CDB {
+ public:
+-    unsigned char unknown00[20];
++    int m_version;  // 7
++    int m_fileSize;
++    unsigned char unknown08[12];
+     int m_groupCount;
+     int m_leafCount;
+     int m_branchCount;
+-    int unknown20;
++    int m_materialCount;
+     GAME_PTR32(CDBTri) m_tris;
+     GAME_PTR32(CDBTriGroup) m_groups;
+     GAME_PTR32(CDBLeafNode) m_leaves;

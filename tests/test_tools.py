@@ -1,0 +1,185 @@
+"""Tests for the Python tools. Run: python3 -m unittest discover -s tests"""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import game_flags  # noqa: E402
+import game_src  # noqa: E402
+import gen_sources  # noqa: E402
+import layout_check  # noqa: E402
+import proto_check  # noqa: E402
+import sdk_surface  # noqa: E402
+
+
+class GenSources(unittest.TestCase):
+    def generate(self, files, functions, data=()):
+        """Runs gen_sources on a folder shaped like the decomp: sources and a port manifest."""
+        manifest = {"schema_version": 1, "functions": functions, "data": list(data)}
+        with tempfile.TemporaryDirectory() as d:
+            for rel, text in {**files, "progress/GMFE69.port_manifest.json": json.dumps(manifest)}.items():
+                path = Path(d, rel)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            return gen_sources.generate(Path(d))
+
+    def test_lists_game_code_in_link_order(self):
+        paths, errors = self.generate(
+            {p: "" for p in ("src/game/a.cpp", "src/ea/b.c", "src/game/data.cpp", "src/game/asm.cpp",
+                             "src/dolphin/os/OS.c", "src/msl/printf.c")},
+            [[0x200, 4, "A", "verified", "src/game/a.cpp"],
+             [0x100, 4, "B", "verified", "src/ea/b.c"],
+             [0x10c, 4, "OSInit", "verified", "src/dolphin/os/OS.c"],
+             [0x110, 4, "printf", "verified", "src/msl/printf.c"]],
+            [[0x300, 4, "table", ".data", "src/game/data.cpp"],
+             [0x304, 4, "@1", ".sdata2", "original"]])
+        self.assertEqual(errors, [])
+        self.assertEqual(paths, ["src/ea/b.c", "src/game/a.cpp", "src/game/data.cpp", "src/game/asm.cpp"])
+
+    def test_functions_must_be_verified_and_have_a_source_file(self):
+        _paths, errors = self.generate({"src/game/b.cpp": ""}, [
+            [0x100, 4, "A", "verified", ""],
+            [0x104, 4, "B", "consistent", "src/game/b.cpp"],
+            [0x108, 4, "C", "verified", "src/game/c.cpp"]])
+        self.assertEqual(errors, ["A @ 0x100: no source", "B in src/game/b.cpp: consistent, not verified",
+                                  "src/game/c.cpp: listed in the manifest but not in the checkout"])
+
+    def test_settings_the_port_cant_follow_fail(self):
+        def unit(source, *flags):
+            return json.dumps({"source": source, "compiler_flags": ["-O4,p", *flags]})
+        _paths, errors = self.generate({
+            "src/game/a.cpp": "", "src/game/b.cpp": "", "src/ea/c.c": "", "src/ea/d.c": "",
+            "config/GMFE69/a.json": unit("src/game/a.cpp", "-char", "unsigned"),
+            "config/GMFE69/b.json": unit("src/game/b.cpp"),
+            "config/GMFE69/c.json": unit("src/ea/c.c"),
+            "config/GMFE69/d.json": unit("src/ea/d.c", "-lang", "c++"),
+        }, [])
+        self.assertEqual(len(errors), 2)
+        self.assertIn("src/game/a.cpp: built with -char unsigned", errors[0])
+        self.assertIn("src/ea/c.c: built as C", errors[1])
+
+
+class SdkSurfaceDefinitions(unittest.TestCase):
+    def test_finds_definitions_stubs_and_aliases(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "lib").mkdir()
+            (root / "lib/os.cpp").write_text(
+                "void OSReal(u32 x,\n            void* p) {\n  work(x);\n}\n"
+                "BOOL OSTodo(void) { UNIMPLEMENTED(); return 0; }\n"
+                "void OSNothing() {}\n"
+                "void OSDeclared(void);\n"
+                "#if 0\nvoid OSDisabled(void) { work(1); }\n#endif\n"
+                "void C_MTXIdentity(Mtx m) { m[0][0] = 1; }\n"
+                "extern \"C\" BOOL OSDisableInterrupts(void) {\n  return save();\n}\n")
+            (root / "lib/mtx.h").write_text("#define PSMTXIdentity C_MTXIdentity\n")
+            defs = sdk_surface.definitions(root, ["lib"])
+        self.assertEqual(defs["OSReal"][0], "ok")
+        self.assertEqual(defs["OSTodo"][0], "stub")
+        self.assertEqual(defs["OSNothing"][0], "empty")
+        self.assertNotIn("OSDeclared", defs)
+        self.assertNotIn("OSDisabled", defs)
+        self.assertEqual(defs["PSMTXIdentity"][0], "ok")
+        self.assertEqual(defs["OSDisableInterrupts"][0], "ok")
+
+    def test_area(self):
+        self.assertEqual(sdk_surface.area("src/dolphin/os/OS.c"), "sdk")
+        self.assertEqual(sdk_surface.area("src/msl/printf.c"), "host")
+        self.assertEqual(sdk_surface.area("src/game/a.cpp"), "game")
+
+
+class ProtoCheck(unittest.TestCase):
+    def test_only_harmful_declarations_are_reported(self):
+        harm = proto_check.harm
+        self.assertIn("returns i8", harm(("i8", []), "i32", [], True))
+        self.assertIsNone(harm(("i8", []), "i32", [], False))          # nobody reads it
+        self.assertIsNone(harm(("i32", []), "i8", [], True))           # a narrower read
+        self.assertIsNone(harm(("i1", []), "i8", [], True))
+        self.assertIn("returns nothing", harm(("void", []), "i32", [], True))
+        self.assertIn("argument 2", harm(("void", ["i32", "ptr"]), "void", ["i32", "i32"], False))
+        self.assertIn("takes 2", harm(("void", ["i32", "i32"]), "void", ["i32"], False))
+        self.assertIsNone(harm(("void", ["ptr", "..."]), "void", ["ptr"], False))
+
+    def test_calls_are_read_from_ir(self):
+        ir = ("define dso_local signext i8 @f(i32 noundef %0) #0 {\n  ret i8 1\n}\n"
+              "define dso_local i32 @g() #0 {\n  %1 = call i32 @f(i32 noundef 1)\n"
+              "  %2 = call noundef i32 @f(i32 noundef 2)\n  ret i32 %2\n}\n")
+        defines, calls = proto_check.parse(ir)
+        self.assertEqual(defines["f"], ("i8", ["i32"]))
+        self.assertEqual(calls, [("f", "i32", ["i32"], False), ("f", "i32", ["i32"], True)])
+
+
+class GameSource(unittest.TestCase):
+    def test_long_becomes_32_bits(self):
+        cases = {
+            "unsigned long a; long b;": "unsigned int a; int b;",
+            "long int a; unsigned long *p;": "int a; unsigned int *p;",
+            "long long a; unsigned long long b; long double c;": "long long a; unsigned long long b; long double c;",
+            'f("a long way"); // so long\n/* long */ long x;': 'f("a long way"); // so long\n/* long */ int x;',
+            "x = 0x10UL + 5L + 7LL;": "x = 0x10U + 5 + 7LL;",
+            "int longest, belong;": "int longest, belong;",
+            "void* operator new(unsigned long size, long tag);": "void* operator new(__SIZE_TYPE__ size, int tag);",
+            "void* operator new[](unsigned int size);": "void* operator new[](__SIZE_TYPE__ size);",
+        }
+        for before, after in cases.items():
+            self.assertEqual(game_src.rewrite(before), after)
+
+    def test_patches_round_trip_and_unsaved_edits_are_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            decomp, gen, patches = Path(d, "decomp"), Path(d, "gen"), Path(d, "patches")
+            src = decomp / "src/game/a.cpp"
+            src.parent.mkdir(parents=True)
+            src.write_text("long a;\nint b;\n")
+            game_src.prepare(decomp, gen, patches)
+            out = gen / "game/src/game/a.cpp"
+            self.assertEqual(out.read_text(), "int a;\nint b;\n")
+            out.write_text("int a;\nint c;\n")
+            with self.assertRaises(SystemExit):
+                game_src.prepare(decomp, gen, patches)
+            game_src.save([], gen, patches)
+            game_src.prepare(decomp, gen, patches)
+            self.assertEqual(out.read_text(), "int a;\nint c;\n")
+            src.write_text("long a;\nint changed;\n")
+            with self.assertRaises(SystemExit):
+                game_src.prepare(decomp, gen, patches)
+
+
+class LayoutCheck(unittest.TestCase):
+    def test_a_missed_pointer_field_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "include/game").mkdir(parents=True)
+            (root / "include/game/GamePtr32.h").write_text(
+                "#ifndef GAME_PTR32\n#define GAME_PTR32(T) T*\n#endif\n")
+            source = root / "src/game/f.cpp"
+            source.parent.mkdir(parents=True)
+            source.write_text(
+                '#include "game/GamePtr32.h"\n'
+                "struct Good { int n; GAME_PTR32(int) p; short s; };\n"
+                "struct Missed { GAME_PTR32(int) p; const char* name; int n; };\n"
+                "struct Native { const char* name; int n; };\n"
+                "Good g; Missed m; Native n;\n")
+            gc = layout_check.gamecube_layouts("src/game/f.cpp", root)
+            pc, error = layout_check.dump(game_flags.compile_args(root, root), source)
+        self.assertEqual(error, "")
+        self.assertEqual([n for n in ("Good", "Missed", "Native") if layout_check.is_file_record(n, pc[n][1])],
+                         ["Good", "Missed"])
+        self.assertEqual(layout_check.differences("Good", pc["Good"], gc["Good"]), [])
+        self.assertEqual([what for _n, what in layout_check.differences("Missed", pc["Missed"], gc["Missed"])],
+                         ["24 bytes on PC, 12 on the GameCube", "name at 8 on PC, 4 on the GameCube"])
+
+    def test_only_values_of_the_ports_types_count(self):
+        field = layout_check.FILE_FIELD.match
+        self.assertTrue(field("class pc::BE<short> width"))
+        self.assertTrue(field("pc::BEPtr32<CPTNode>[2] m_children"))
+        self.assertTrue(field("class pc::Ptr32<const char *> m_name"))
+        self.assertFalse(field("pc::BE<int> * envelope"))
+        self.assertFalse(field("pc::GxTexture * m_gx"))
+
+
+if __name__ == "__main__":
+    unittest.main()

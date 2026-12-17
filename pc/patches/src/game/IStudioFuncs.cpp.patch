@@ -1,0 +1,15 @@
+--- a/src/game/IStudioFuncs.cpp
++++ b/src/game/IStudioFuncs.cpp
+@@ -79,9 +79,9 @@
+         g_matStack->RotateZ(DegreesToRadians(transform->rotation[2]));
+         v.Set(transform->scale[0], transform->scale[1], transform->scale[2]);
+         g_matStack->ScaleRow(v);
+-        g_fScaleValueX = transform->scale[0] != 1.0f ? transform->scale[0] : 1.0f;
+-        g_fScaleValueY = transform->scale[1] != 1.0f ? transform->scale[1] : 1.0f;
+-        g_fScaleValueZ = transform->scale[2] != 1.0f ? transform->scale[2] : 1.0f;
++        g_fScaleValueX = transform->scale[0] != 1.0f ? transform->scale[0].get() : 1.0f;
++        g_fScaleValueY = transform->scale[1] != 1.0f ? transform->scale[1].get() : 1.0f;
++        g_fScaleValueZ = transform->scale[2] != 1.0f ? transform->scale[2].get() : 1.0f;
+         v.Set(-transform->pivot[0], -transform->pivot[1], -transform->pivot[2]);
+         g_matStack->PreTranslate(v);
+         break;

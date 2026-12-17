@@ -1,0 +1,13 @@
+--- a/include/game/UISString_t.h
++++ b/include/game/UISString_t.h
+@@ -8,8 +8,8 @@
+ 
+ struct UISString_t {
+     unsigned char unknown00[4];
+-    unsigned int length;                   // +0x04
+-    char* chars;                            // +0x08
++    pc::BE<unsigned int> length;           // +0x04
++    pc::BEPtr32<char> chars;                // +0x08
+ };
+ 
+ #endif
