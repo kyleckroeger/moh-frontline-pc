@@ -23,9 +23,10 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
   --user DIR         keep saves and settings in DIR
   --fullscreen       start in full screen
   --no-vsync         don't wait for the display
-  --headless         draw without a window
+  --headless         draw without a window, and play no sound
   --dump-frames DIR  write frames to DIR as .ppm files
   --dump-every N     write every Nth frame (default 60)
+  --dump-audio FILE  write the sound to FILE as a .wav
   --exit-after N     stop after N frames
   --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,...
                      (start a b x y z l r up down left right)
@@ -66,6 +67,8 @@ Options parseOptions(int argc, char** argv) {
       o.dumpDir = value();
     } else if (arg == "--dump-every") {
       o.dumpEvery = number();
+    } else if (arg == "--dump-audio") {
+      o.dumpAudio = value();
     } else if (arg == "--exit-after") {
       o.exitAfter = number();
     } else if (arg == "--press") {

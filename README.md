@@ -4,7 +4,7 @@ A native Windows port of *Medal of Honor: Frontline* (GameCube, 2002), built fro
 
 The goal is the best way to play the game: very high frame rates, fast loading, and the mouse, keyboard, and settings you would expect from a PC game.
 
-> **Status: early development, not yet playable.** The game builds as a native Windows program, boots from your own disc image, and runs its menus and the opening of the first mission. There is no sound yet, and most of the game is untested.
+> **Status: early development, not yet playable.** The game builds as a native Windows program, boots from your own disc image, and runs its menus and the opening of the first mission. Sound is new and has not been tried on Windows yet, and most of the game is untested.
 
 ## You need your own copy of the game
 
@@ -48,8 +48,8 @@ The approach is expected to change as testing produces real data.
 |---|---|
 | `extern/decomp` | The decompilation, pinned as a submodule |
 | `extern/aurora` | Aurora, pinned as a submodule |
-| `pc/main` | The executable: window, disc, keyboard, crash reports, and options for scripted test runs |
-| `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, memory cards, and the audio interface (AX), which is silent for now |
+| `pc/main` | The executable: window, disc, sound output, keyboard, crash reports, and options for scripted test runs |
+| `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, memory cards, and the audio mixer (AX) |
 | `pc/patches` | Changes to game source that only the PC needs, one patch per file |
 | `cmake` | The Windows toolchain file, and headers that let Aurora build with MinGW |
 | `tools/game_src.py` | Generates the copy of the game source that the port compiles: `long` spelled `int` to match Aurora's SDK types, and the port's patches applied |

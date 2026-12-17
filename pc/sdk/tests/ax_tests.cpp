@@ -1,11 +1,17 @@
-// Tests for the silent AX (pc/sdk/ax), used the way Frontline's sound driver
+// Tests for AX (pc/sdk/ax), used the way Frontline's sound driver
 // (src/ea/snddrv.c) uses it.
 
 #include <dolphin/ai.h>
 #include <dolphin/ax.h>
 #include <dolphin/os.h>
+#include <pc/ax.h>
 #include <pc/os.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
+
+#include "fake_aram.hpp"
 #include "test.hpp"
 
 using test::ms;
@@ -187,4 +193,267 @@ TEST(ax, higher_priority_takes_the_oldest_voice) {
   CHECK(AXAcquireVoice(1, dropped, 105) == voice[30]);
   CHECK(AXAcquireVoice(1, dropped, 106) == nullptr);
   CHECK(g_dropped.size() == 4);
+}
+
+// What AX writes out, without a sound device to pace it.
+static std::vector<s16> g_left;
+static std::vector<s16> g_right;
+static void record(const s16* samples, u32 count) {
+  for (u32 i = 0; i < count; ++i) {
+    g_left.push_back(samples[i * 2]);
+    g_right.push_back(samples[i * 2 + 1]);
+  }
+}
+static int noDevice() { return -1; }
+static const pcAXOutput kRecorder{noDevice, record};
+
+static void wakeOnly(void*, void*) {
+  ++g_frames;
+  OSWakeupThread(&g_queue);
+}
+
+// Starts AX with interrupts off; only waitFrames lets frames through.
+static void startRecording() {
+  OSDisableInterrupts();
+  pcAXSetOutput(&kRecorder);
+  start();
+  AXRegisterAuxACallback(wakeOnly, nullptr);
+}
+
+static void setVolume(AXVPB* v, u16 volume, u16 left, u16 right) {
+  v->pb.ve.currentVolume = volume;
+  v->pb.ve.currentDelta = 0;
+  v->pb.mix.vL = left;
+  v->pb.mix.vR = right;
+  v->pb.mixerCtrl = 0;
+}
+
+static void pokePcm(u32 address, s16 sample) {
+  fakeAram[address * 2] = static_cast<u8>(static_cast<u16>(sample) >> 8);
+  fakeAram[address * 2 + 1] = static_cast<u8>(sample);
+}
+
+TEST(ax, plays_pcm_at_its_volume) {
+  for (int i = 0; i < 400; ++i) {
+    pokePcm(0x1000 + i, static_cast<s16>(i * 50 - 10000));
+  }
+  startRecording();
+  setVolume(play(10, false, 0x1000, 0x100, 0x1000 + 399, 1.0f), 0x8000, 0x8000, 0x4000);
+  waitFrames(2);
+  // At a ratio of 1 the interpolation lags one sample.
+  CHECK(g_left[0] == 0);
+  for (int i = 1; i < 320; ++i) {
+    CHECK(g_left[i] == (i - 1) * 50 - 10000);
+    CHECK(g_right[i] == ((i - 1) * 50 - 10000) / 2);
+  }
+}
+
+TEST(ax, resamples_linearly) {
+  for (int i = 0; i < 200; ++i) {
+    pokePcm(0x1000 + i, static_cast<s16>(i * 100));
+  }
+  startRecording();
+  setVolume(play(10, false, 0x1000, 0x100, 0x1000 + 199, 0.5f), 0x8000, 0x8000, 0x8000);
+  waitFrames(1);
+  for (int i = 4; i < 160; ++i) {
+    CHECK(g_left[i] - g_left[i - 1] == 50);
+  }
+}
+
+// Two ADPCM frames and what they decode to, worked out from the format:
+// sample = (nibble * scale * 2048 + 1024 + a1 * yn1 + a2 * yn2) >> 11.
+static std::vector<s32> pokeAdpcm(u32 byteAddress, int frames, const s16 (*a)[2]) {
+  std::vector<s32> expected;
+  s32 yn1 = 0;
+  s32 yn2 = 0;
+  unsigned random = 1;
+  for (int f = 0; f < frames; ++f) {
+    const int predictor = f % 8;
+    const int shift = 4 + f % 5;
+    fakeAram[byteAddress + f * 8] = static_cast<u8>(predictor << 4 | shift);
+    for (int n = 0; n < 14; ++n) {
+      random = random * 1103515245 + 12345;
+      const int nibble = static_cast<int>(random >> 20 & 15) - 8;
+      u8& byte = fakeAram[byteAddress + f * 8 + 1 + n / 2];
+      byte = n % 2 == 0 ? static_cast<u8>((nibble & 15) << 4) : static_cast<u8>(byte | (nibble & 15));
+      const s32 sum = nibble * (1 << shift) * 2048 + 1024 + a[predictor][0] * yn1 + a[predictor][1] * yn2;
+      yn2 = yn1;
+      yn1 = std::clamp(sum >> 11, -32768, 32767);
+      expected.push_back(yn1);
+    }
+  }
+  return expected;
+}
+
+static const s16 kCoefficients[8][2] = {{0, 0},       {2048, 0},    {3000, -1200}, {1800, 100},
+                                        {3500, -1600}, {1024, 1024}, {-900, 300},   {4000, -2000}};
+
+static void setAdpcm(AXVPB* v, u16 header) {
+  AXPBADPCM adpcm{};
+  for (int i = 0; i < 8; ++i) {
+    adpcm.a[i][0] = static_cast<u16>(kCoefficients[i][0]);
+    adpcm.a[i][1] = static_cast<u16>(kCoefficients[i][1]);
+  }
+  adpcm.pred_scale = header;
+  AXSetVoiceAdpcm(v, &adpcm);
+}
+
+TEST(ax, plays_adpcm) {
+  const auto expected = pokeAdpcm(0x8000, 40, kCoefficients);
+  startRecording();
+  AXVPB* v = play(0, false, 0x10002, 0x102, 0x10000 + 40 * 16 - 1, 1.0f);
+  setAdpcm(v, fakeAram[0x8000]);
+  setVolume(v, 0x8000, 0x8000, 0x8000);
+  waitFrames(3);
+  for (int i = 1; i < 480; ++i) {
+    CHECK(g_left[i] == expected[i - 1]);
+  }
+  CHECK(v->pb.state == 1);
+}
+
+TEST(ax, adpcm_loops_with_its_context) {
+  const auto expected = pokeAdpcm(0x8000, 10, kCoefficients);  // 140 samples, looping from frame 4
+  startRecording();
+  AXVPB* v = play(0, true, 0x10002, 0x10000 + 4 * 16 + 2, 0x10000 + 10 * 16 - 1, 1.0f);
+  setAdpcm(v, fakeAram[0x8000]);
+  AXPBADPCMLOOP loop{};
+  loop.loop_pred_scale = fakeAram[0x8000 + 4 * 8];
+  loop.loop_yn1 = static_cast<u16>(expected[4 * 14 - 1]);
+  loop.loop_yn2 = static_cast<u16>(expected[4 * 14 - 2]);
+  AXSetVoiceAdpcmLoop(v, &loop);
+  setVolume(v, 0x8000, 0x8000, 0x8000);
+  waitFrames(4);
+  for (int i = 0; i < 639; ++i) {
+    CHECK(g_left[i + 1] == expected[i < 140 ? i : 56 + (i - 140) % 84]);
+  }
+  CHECK(v->pb.state == 1);
+}
+
+static void fillPcm(u32 address, int count, s16 sample) {
+  for (int i = 0; i < count; ++i) {
+    pokePcm(address + i, sample);
+  }
+}
+
+TEST(ax, ramps_volume) {
+  fillPcm(0x1000, 1600, 16384);
+  startRecording();
+  AXVPB* v = play(10, true, 0x1000, 0x1000, 0x1000 + 1599, 1.0f);
+  setVolume(v, 0x8000, 0, 0x8000);
+  v->pb.mix.vDeltaL = 100;
+  v->pb.mix.vDeltaR = static_cast<u16>(-200);
+  v->pb.mixerCtrl = 8;
+  waitFrames(2);
+  for (int i = 1; i < 320; ++i) {
+    CHECK(g_left[i] == i * 100 / 2);
+    CHECK(g_right[i] == std::max(0, 0x8000 - i * 200) / 2);  // stops at 0
+  }
+  CHECK(v->pb.mix.vR == 0);
+}
+
+static void addToLeft(void* buses, void*) {
+  s32* left = static_cast<s32**>(buses)[0];
+  CHECK(left[100] == 1000);  // the voice's send
+  for (int i = 0; i < 160; ++i) {
+    left[i] = 7;
+  }
+  ++g_frames;
+  OSWakeupThread(&g_queue);
+}
+
+TEST(ax, effect_send_returns) {
+  fillPcm(0x1000, 1600, 4000);
+  startRecording();
+  AXRegisterAuxACallback(addToLeft, nullptr);
+  AXVPB* v = play(10, true, 0x1000, 0x1000, 0x1000 + 1599, 1.0f);
+  setVolume(v, 0x8000, 0x8000, 0x8000);
+  v->pb.mix.vAuxAL = 0x2000;
+  v->pb.mixerCtrl = 1;
+  waitFrames(1);
+  CHECK(g_left[100] == 4007);
+  CHECK(g_right[100] == 4000);
+}
+
+TEST(ax, cut_off_voice_fades) {
+  fillPcm(0x1000, 1600, 8000);
+  startRecording();
+  AXVPB* v = play(10, true, 0x1000, 0x1000, 0x1000 + 1599, 1.0f);
+  setVolume(v, 0x8000, 0x8000, 0x8000);
+  waitFrames(1);
+  AXSetVoiceState(v, 0);
+  waitFrames(5);
+  for (size_t i = 2; i < g_left.size(); ++i) {
+    CHECK(std::abs(g_left[i] - g_left[i - 1]) <= 20);
+  }
+  CHECK(g_left.back() == 0);
+}
+
+// A device that plays 80 samples whenever it is asked how many are left.
+static std::atomic<int> g_queuedSamples;
+static std::atomic<int> g_mostQueued;
+static int fakeQueued() {
+  const int queued = std::max(0, g_queuedSamples.load() - 80);
+  g_queuedSamples = queued;
+  return queued;
+}
+static void fakeWrite(const s16*, u32 count) {
+  g_queuedSamples += static_cast<int>(count);
+  g_mostQueued = std::max(g_mostQueued.load(), g_queuedSamples.load());
+}
+
+TEST(ax, device_paces_the_frames) {
+  static const pcAXOutput device{fakeQueued, fakeWrite};
+  OSDisableInterrupts();
+  pcAXSetOutput(&device);
+  start();
+  AXRegisterAuxACallback(wakeOnly, nullptr);
+  const OSTime begin = OSGetTime();
+  waitFrames(100);
+  CHECK(OSGetTime() - begin < ms(450));  // faster than 5 ms a frame: the device's clock, not ours
+  CHECK(g_mostQueued <= 9 * 160);
+}
+
+// The sound driver's thread: mixes after each callback, then reports.
+static OSThread g_driver;
+static u8 g_driverStack[16384];
+static int g_mixes;
+static bool g_asleep;
+static bool g_overrun;
+static void wakeDriver(void*, void*) {
+  g_overrun = g_overrun || !g_asleep;
+  ++g_frames;
+  OSWakeupThread(&g_queue);
+}
+static void* driverThread(void*) {
+  for (;;) {
+    g_asleep = false;
+    ++g_mixes;
+    pcOSSafePoint();  // the real one locks mutexes on the way
+    const BOOL enabled = OSDisableInterrupts();
+    pcAXMixDone();
+    g_asleep = true;
+    OSSleepThread(&g_queue);
+    OSRestoreInterrupts(enabled);
+  }
+  return nullptr;
+}
+
+TEST(ax, late_frames_come_at_one_safe_point) {
+  start();
+  OSCreateThread(&g_driver, driverThread, nullptr, g_driverStack + sizeof g_driverStack, sizeof g_driverStack, 1, 1);
+  OSResumeThread(&g_driver);
+  AXRegisterAuxACallback(wakeDriver, nullptr);
+  while (g_frames < 3) {
+    pcOSSafePoint();
+  }
+  // A game frame of 40 ms that makes one OS call at its end.
+  const OSTime begin = OSGetTime();
+  while (OSGetTime() - begin < ms(40)) {
+  }
+  const int before = g_frames;
+  pcOSSafePoint();
+  CHECK(g_frames - before >= 7);
+  CHECK(g_frames - before <= 9);
+  CHECK(!g_overrun);
+  CHECK(g_mixes == g_frames + 1);
 }

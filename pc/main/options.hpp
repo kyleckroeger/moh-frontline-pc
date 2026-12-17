@@ -9,6 +9,7 @@ struct Options {
   std::string disc;          // the player's disc image
   std::string userPath;      // saves and settings; empty: under %APPDATA%
   std::string dumpDir;       // write frames here as .ppm
+  std::string dumpAudio;     // write the sound here as a .wav
   std::string restartState;  // the block the last run left (restart.cpp)
   std::string presses;       // scripted input (keyboard.hpp)
   int dumpEvery = 60;

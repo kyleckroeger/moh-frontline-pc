@@ -11,6 +11,7 @@ add_library(pc_sdk STATIC
   os/system.cpp
   ar/ar.cpp
   ax/ax.cpp
+  ax/mixer.cpp
   si/si.cpp
   card/card.cpp
   os/game_types.cpp
@@ -26,7 +27,7 @@ target_link_libraries(pc_sdk PUBLIC winmm)
 if (PC_BUILD_TESTS)
   add_executable(pc_sdk_tests tests/main.cpp tests/os_tests.cpp tests/vi_tests.cpp tests/dvd_tests.cpp
     tests/system_tests.cpp tests/card_tests.cpp tests/game_types_tests.cpp tests/ax_tests.cpp tests/gfx_tests.cpp
-    tests/fake_dvd.cpp tests/fake_card.cpp tests/fake_game_heap.cpp)
+    tests/fake_dvd.cpp tests/fake_card.cpp tests/fake_game_heap.cpp tests/fake_aram.cpp)
   target_link_libraries(pc_sdk_tests PRIVATE pc_sdk)
   target_compile_options(pc_sdk_tests PRIVATE -UNDEBUG)  # the 32-bit pointer checks
   set(PC_SDK_TESTS
@@ -45,6 +46,9 @@ if (PC_BUILD_TESTS)
     sys.sound_mode sys.aram_base sys.aram_request_completes_as_an_interrupt si.sampling_follows_each_retrace
     card.init_takes_codes_from_disc
     ax.aux_callback_every_5_ms ax.late_frames_are_made_up ax.quit_and_init_again ax.voices_end
+    ax.plays_pcm_at_its_volume ax.resamples_linearly ax.plays_adpcm ax.adpcm_loops_with_its_context
+    ax.ramps_volume ax.effect_send_returns ax.cut_off_voice_fades ax.device_paces_the_frames
+    ax.late_frames_come_at_one_safe_point
     ax.looping_voice_goes_round ax.higher_priority_takes_the_oldest_voice
     ptr32.layout_matches_the_file ptr32.round_trip_and_null ptr32.relocates_a_loaded_file
     be.fields_keep_the_file_bytes

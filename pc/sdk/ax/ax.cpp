@@ -1,37 +1,44 @@
-// AX, the DSP voice mixer, and AIInit: silent for now.
+// AX, the DSP voice mixer, and AIInit.
 //
 // On the GameCube the DSP mixes 5 ms of audio at a time. At each AI DMA
 // interrupt AX hands it the voice parameter blocks, takes back where each voice
 // got to, and calls the aux A callback with the effect buses. Frontline's sound
-// library runs on that callback: it wakes the sound driver's thread, which
-// mixes 160 samples on the CPU and runs the 100 Hz server that feeds streams
-// and frees finished voices (snddrv.c). So the callback has to come even though
-// nothing is played yet.
+// library runs on that callback: it takes the effect send, puts in what its own
+// CPU mixer made, and wakes the sound driver's thread, which mixes the next 160
+// samples and runs the 100 Hz server that feeds streams and frees finished
+// voices (snddrv.c).
 //
-// Here a host thread keeps the 5 ms clock and posts each frame as an
-// interrupt, as vi.cpp does for retraces. Each frame moves
-// the playing voices' addresses on by the samples they would have used, loops
-// them or stops them at their end, and calls the aux A callback. Voice
-// allocation and the setters follow the SDK's CPU-side code (AXAlloc.c,
-// AXVPB.c). No sample is read and no sound comes out: the buses are handed to
-// the callback as silence, and what it returns is dropped.
+// Here a host thread keeps time, by the sound device if there is one, and posts
+// each frame as an interrupt, as vi.cpp does for retraces. The interrupt mixes
+// the voices (mixer.cpp), calls the callback and writes the result out. On the
+// console the effect buses come back two frames late and the DSP works one frame
+// ahead; here it all happens in the frame. Voice allocation and the setters
+// follow the SDK's CPU-side code (AXAlloc.c, AXVPB.c).
 
 #include <dolphin/ai.h>
+#include <dolphin/ar.h>
 #include <dolphin/ax.h>
 #include <dolphin/os.h>
+#include <pc/ax.h>
 #include <pc/os.h>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
 #include <thread>
 
+#include "mixer.hpp"
+
 namespace {
 
-constexpr u32 kFrameSamples = 160;  // 5 ms at 32 kHz
+using pc::ax::kFrameSamples;
+
 constexpr auto kFrame = std::chrono::milliseconds(5);
+// Game code takes interrupts only at its OS calls, so a frame can come late by
+// most of a game frame. This much is kept queued to cover that: 40 ms.
+constexpr int kQueuedSamples = 8 * kFrameSamples;
 
 // Game-side state: only touched by game code and the frame handler, which
 // never run at once.
@@ -40,10 +47,23 @@ AXVPB* stackHead[AX_PRIORITY_STACKS];  // 0 holds the free voices
 AXVPB* stackTail[AX_PRIORITY_STACKS];
 void (*auxCallback)(void*, void*);
 void* auxContext;
-s32 auxBus[3][kFrameSamples];  // left, right, surround
+pc::ax::Mixer mixer;
+u32 outputMode;  // 0 stereo, 1 Dolby Surround
 bool running;
 
-std::atomic<bool> framePending;
+const pcAXOutput* output;
+
+// One frame is under way at a time. The driver's thread mixes after each one, and
+// the next mustn't come before it is done; if the driver reports that
+// (pcAXMixDone), late frames follow at once, even within one safe point.
+using Clock = std::chrono::steady_clock;
+enum class Frame { Idle, Posted, Mixing };
+std::mutex clockLock;  // guards the three below
+std::condition_variable frameOver;
+Frame frame;
+bool driverReports;
+Clock::time_point due;
+
 std::once_flag clockStarted;
 
 class NoInterrupts {
@@ -89,6 +109,7 @@ void setDefaults(AXVPB* p) {
   p->pb.state = 0;
   p->pb.itd.flag = 0;
   p->pb.src.currentAddressFrac = 0;
+  std::memset(p->pb.src.last_samples, 0, sizeof(p->pb.src.last_samples));
 }
 
 void resetVoices() {
@@ -102,83 +123,112 @@ void resetVoices() {
   }
 }
 
-// DSP ADPCM comes in frames of 16 nibbles, the first two a header, so an
-// address is a nibble and 14 of every 16 hold samples. These count samples
-// along such addresses.
-u64 adpcmSamples(u32 address) {
-  const u32 nibble = address & 15;
-  return static_cast<u64>(address >> 4) * 14 + (nibble > 2 ? nibble - 2 : 0);
+void writeOut() {
+  using namespace pc::ax;
+  s16 samples[kFrameSamples * 2];
+  for (u32 i = 0; i < kFrameSamples; ++i) {
+    // Dolby Surround carries the rear channel in opposite phases.
+    const s32 surround = mixer.bus(kSurround)[i] * 181 / 256;  // -3 dB
+    const s32 left = mixer.bus(kLeft)[i] + surround;
+    const s32 right = mixer.bus(kRight)[i] + (outputMode == 1 ? -surround : surround);
+    samples[i * 2] = static_cast<s16>(std::clamp(left, -32768, 32767));
+    samples[i * 2 + 1] = static_cast<s16>(std::clamp(right, -32768, 32767));
+  }
+  output->write(samples, kFrameSamples);
 }
 
-u32 adpcmAddress(u64 sample) { return static_cast<u32>(sample / 14 * 16 + sample % 14 + 2); }
-
-void advance(AXVPB& v) {
-  AXPBADDR& addr = v.pb.addr;
-  const bool adpcm = addr.format == 0;
-  const auto toSample = [&](u32 hi, u32 lo) -> u64 {
-    const u32 address = hi << 16 | lo;
-    return adpcm ? adpcmSamples(address) : address;
-  };
-  const u32 ratio = v.pb.srcSelect == 2 ? 0x10000 : static_cast<u32>(v.pb.src.ratioHi) << 16 | v.pb.src.ratioLo;
-  const u64 moved = static_cast<u64>(ratio) * kFrameSamples + v.pb.src.currentAddressFrac;
-  v.pb.src.currentAddressFrac = static_cast<u16>(moved);
-
-  u64 position = toSample(addr.currentAddressHi, addr.currentAddressLo) + (moved >> 16);
-  const u64 end = toSample(addr.endAddressHi, addr.endAddressLo);  // the last sample played
-  if (position > end) {
-    if (addr.loopFlag != 0) {
-      const u64 loop = toSample(addr.loopAddressHi, addr.loopAddressLo);
-      position = loop <= end ? loop + (position - end - 1) % (end - loop + 1) : loop;
-    } else {
-      position = end;
-      v.pb.state = 0;
+void addBuses(int from) {
+  for (int b = 0; b < 3; ++b) {
+    for (u32 i = 0; i < kFrameSamples; ++i) {
+      mixer.bus(b)[i] += mixer.bus(from + b)[i];
     }
   }
-  const u32 address = adpcm ? adpcmAddress(position) : static_cast<u32>(position);
-  addr.currentAddressHi = static_cast<u16>(address >> 16);
-  addr.currentAddressLo = static_cast<u16>(address);
 }
 
 void frameHandler(void*) {
+  using namespace pc::ax;
   if (running) {
+    const auto* aram = static_cast<const u8*>(ARGetStorageAddress());
+    const u32 aramSize = aram != nullptr ? ARGetSize() : 0;
+    mixer.beginFrame();
     for (AXVPB& v : voices) {
       if (v.pb.state == 1) {
-        advance(v);
+        mixer.addVoice(v, aram, aramSize);
       }
     }
+    // Without a callback the SDK drops both effect sends. With one, aux B, which
+    // has none of its own, comes back as it was sent.
     if (auxCallback != nullptr) {
-      std::memset(auxBus, 0, sizeof(auxBus));
-      s32* buses[3] = {auxBus[0], auxBus[1], auxBus[2]};
+      s32* buses[3] = {mixer.bus(kAuxALeft).data(), mixer.bus(kAuxARight).data(), mixer.bus(kAuxASurround).data()};
       auxCallback(buses, auxContext);
+      addBuses(kAuxALeft);
+      addBuses(kAuxBLeft);
+    }
+    if (output != nullptr) {
+      writeOut();
     }
   }
-  framePending = false;
-  framePending.notify_one();
+  const std::lock_guard lock(clockLock);
+  if (running && driverReports) {
+    frame = Frame::Mixing;
+  } else {
+    frame = Frame::Idle;
+    frameOver.notify_one();
+  }
+}
+
+// Whether it is time for a frame. With a sound device, that is when it has
+// played the queue down; if it stops doing that, the game must not stop with it.
+bool frameDue(Clock::time_point now) {
+  const int queued = output != nullptr ? output->queued() : -1;
+  return queued >= 0 ? queued < kQueuedSamples || now - due > 10 * kFrame : now >= due;
+}
+
+// Posts a frame. Late ones are made up, since streams are timed by them, unless
+// the game stalled (loading, or paused in a debugger).
+void postFrame(std::unique_lock<std::mutex>& lock, Clock::time_point now) {
+  const bool device = output != nullptr && output->queued() >= 0;
+  due = device || now - due > 20 * kFrame ? now + kFrame : due + kFrame;
+  frame = Frame::Posted;
+  lock.unlock();  // the handler may run right here, if no game thread has the CPU
+  pcOSPostInterrupt(frameHandler, nullptr);
+  lock.lock();
 }
 
 void frameClock() {
-  using Clock = std::chrono::steady_clock;
-  auto due = Clock::now() + kFrame;
-  auto wake = due;
+  std::unique_lock lock(clockLock);
   for (;;) {
-    std::this_thread::sleep_until(wake);
-    framePending = true;
-    pcOSPostInterrupt(frameHandler, nullptr);
-    framePending.wait(true);
+    frameOver.wait(lock, [] { return frame == Frame::Idle; });
     const auto now = Clock::now();
-    due += kFrame;
-    if (now - due > 20 * kFrame) {
-      due = now + kFrame;  // the game stalled (loading, or paused in a debugger): don't race to catch up
+    if (frameDue(now)) {
+      postFrame(lock, now);
+      frameOver.wait(lock, [] { return frame == Frame::Idle; });
+      if (driverReports) {
+        continue;
+      }
     }
-    // Late frames are made up, since streams are timed by them, but the thread
-    // each one wakes needs time to run before the next.
-    wake = std::max(due, now + std::chrono::milliseconds(1));
+    // Also gives a driver that doesn't report time to run.
+    lock.unlock();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    lock.lock();
+  }
+}
+
+// The driver is gone or another takes over: nobody will report the frame under way.
+void forgetDriver() {
+  const std::lock_guard lock(clockLock);
+  driverReports = false;
+  if (frame == Frame::Mixing) {
+    frame = Frame::Idle;
+    frameOver.notify_one();
   }
 }
 
 }  // namespace
 
 extern "C" {
+
+void pcAXSetOutput(const pcAXOutput* newOutput) { output = newOutput; }
 
 // Sets up the AI's sample rate and its DMA stack on the console.
 void AIInit(u8*) {}
@@ -187,11 +237,16 @@ void AXInit(void) {
   {
     NoInterrupts off;
     resetVoices();
+    mixer = {};
     auxCallback = nullptr;
     auxContext = nullptr;
     running = true;
   }
-  std::call_once(clockStarted, [] { std::thread(frameClock).detach(); });
+  forgetDriver();
+  std::call_once(clockStarted, [] {
+    due = Clock::now() + kFrame;
+    std::thread(frameClock).detach();
+  });
 }
 
 void AXQuit(void) {
@@ -200,15 +255,30 @@ void AXQuit(void) {
   auxCallback = nullptr;
   auxContext = nullptr;
   resetVoices();
+  forgetDriver();
 }
 
-// The output mode (stereo, surround or Dolby Pro Logic II).
-void AXSetMode(u32) {}
+void AXSetMode(u32 mode) { outputMode = mode; }
 
 void AXRegisterAuxACallback(void (*callback)(void*, void*), void* context) {
   NoInterrupts off;
   auxCallback = callback;
   auxContext = context;
+  forgetDriver();
+}
+
+void pcAXMixDone(void) {
+  std::unique_lock lock(clockLock);
+  driverReports = true;
+  if (frame == Frame::Mixing) {
+    const auto now = Clock::now();
+    if (frameDue(now)) {
+      postFrame(lock, now);
+    } else {
+      frame = Frame::Idle;
+      frameOver.notify_one();
+    }
+  }
 }
 
 // A free voice, or else the oldest voice of the lowest priority below this one:
@@ -229,6 +299,7 @@ AXVPB* AXAcquireVoice(u32 priority, void (*callback)(void*), u32 userContext) {
       return nullptr;
     }
     removeFromStack(p);
+    mixer.cutOff(*p);
     if (p->callback != nullptr) {
       p->callback(p);
     }
@@ -245,6 +316,7 @@ void AXFreeVoice(AXVPB* p) {
   if (p->priority == 0) {
     return;  // already free: the SDK's debug build asserts, its release build corrupts its lists
   }
+  mixer.cutOff(*p);
   removeFromStack(p);
   setDefaults(p);
   pushStack(p, 0);
@@ -268,6 +340,9 @@ void AXSetVoiceSrcType(AXVPB* p, u32 type) {
 
 void AXSetVoiceState(AXVPB* p, u16 state) {
   NoInterrupts off;
+  if (state == 0) {
+    mixer.cutOff(*p);
+  }
   p->pb.state = state;
 }
 

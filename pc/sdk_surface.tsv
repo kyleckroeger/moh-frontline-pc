@@ -11,7 +11,7 @@ AXFreeVoice	func	ax	3	pc	pc/sdk/ax/ax.cpp
 AXInit	func	ax	1	pc	pc/sdk/ax/ax.cpp
 AXQuit	func	ax	1	pc	pc/sdk/ax/ax.cpp
 AXRegisterAuxACallback	func	ax	2	pc	pc/sdk/ax/ax.cpp
-AXSetMode	func	ax	2	pc-empty	pc/sdk/ax/ax.cpp
+AXSetMode	func	ax	2	pc	pc/sdk/ax/ax.cpp
 AXSetVoiceAddr	func	ax	2	pc	pc/sdk/ax/ax.cpp
 AXSetVoiceAdpcm	func	ax	2	pc	pc/sdk/ax/ax.cpp
 AXSetVoiceAdpcmLoop	func	ax	2	pc	pc/sdk/ax/ax.cpp

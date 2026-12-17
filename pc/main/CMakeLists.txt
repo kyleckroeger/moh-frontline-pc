@@ -37,7 +37,7 @@ target_include_directories(moh_game PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/includ
 # The host's main() calls it.
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
-add_executable(moh_frontline main.cpp options.cpp restart.cpp frame_dump.cpp keyboard.cpp crash.cpp
+add_executable(moh_frontline main.cpp options.cpp restart.cpp frame_dump.cpp audio_output.cpp keyboard.cpp crash.cpp
   game_memory.cpp game_data.cpp moh_frontline.rc)
 set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest")
 target_link_libraries(moh_frontline PRIVATE moh_game pc_sdk

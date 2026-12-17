@@ -2,6 +2,7 @@
 // presenting frames. Then it hands over to the game's own main(), renamed
 // pcGameMain by the build, on this thread.
 
+#include "audio_output.hpp"
 #include "frame_dump.hpp"
 #include "game_memory.hpp"
 #include "keyboard.hpp"
@@ -137,6 +138,7 @@ int main(int argc, char** argv) {
   pc::setRestartArguments(argc, argv, info.userPath);
   pc::loadRestartState(g_options);
   pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
+  pc::initAudio(!g_options.headless, g_options.dumpAudio);
   pc::initOS();
   openDisc(g_options.disc);
 
