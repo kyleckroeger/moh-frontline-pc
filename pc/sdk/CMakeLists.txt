@@ -37,7 +37,7 @@ if (PC_BUILD_TESTS)
     os.interrupts_deferred_while_disabled os.handler_runs_with_interrupts_disabled
     os.interrupt_wakes_idle_thread os.interrupt_preempts_at_safe_point
     os.alarm_wakes_thread os.periodic_alarm os.cancelled_alarm_never_fires os.alarms_fire_in_order
-    os.game_objects_untouched os.wait_for_interrupt_keeps_cpu
+    os.game_objects_untouched os.wait_for_interrupt_keeps_cpu os.idle_lets_woken_thread_run
     vi.wait_for_retrace_paces_at_ntsc_rate vi.callbacks_run_as_interrupts_in_order
     vi.frame_hook_gets_every_frame vi.retraces_merge_while_interrupts_off vi.screen_swap_loop
     vi.slow_frames_count_every_retrace

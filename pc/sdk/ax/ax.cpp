@@ -177,11 +177,18 @@ void frameHandler(void*) {
   }
 }
 
-// Whether it is time for a frame. With a sound device, that is when it has
-// played the queue down; if it stops doing that, the game must not stop with it.
-bool frameDue(Clock::time_point now) {
+// How long until the next frame is due; 0 if it is. With a sound device, it is
+// due when the device has played the queue down; if it stops doing that, the
+// game must not stop with it.
+Clock::duration untilDue(Clock::time_point now) {
   const int queued = output != nullptr ? output->queued() : -1;
-  return queued >= 0 ? queued < kQueuedSamples || now - due > 10 * kFrame : now >= due;
+  if (queued < 0) {
+    return std::max(due - now, Clock::duration::zero());
+  }
+  if (queued < kQueuedSamples || now - due > 10 * kFrame) {
+    return Clock::duration::zero();
+  }
+  return std::chrono::duration_cast<Clock::duration>(kFrame) * (queued - kQueuedSamples + 1) / kFrameSamples;
 }
 
 // Posts a frame. Late ones are made up, since streams are timed by them, unless
@@ -200,16 +207,18 @@ void frameClock() {
   for (;;) {
     frameOver.wait(lock, [] { return frame == Frame::Idle; });
     const auto now = Clock::now();
-    if (frameDue(now)) {
+    const auto wait = untilDue(now);
+    if (wait == Clock::duration::zero()) {
       postFrame(lock, now);
       frameOver.wait(lock, [] { return frame == Frame::Idle; });
       if (driverReports) {
         continue;
       }
     }
-    // Also gives a driver that doesn't report time to run.
+    // As long as it can, since waking up costs power. 1 ms at least: that also
+    // gives a driver that doesn't report time to run.
     lock.unlock();
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::this_thread::sleep_for(std::max<Clock::duration>(wait, std::chrono::milliseconds(1)));
     lock.lock();
   }
 }
@@ -272,7 +281,7 @@ void pcAXMixDone(void) {
   driverReports = true;
   if (frame == Frame::Mixing) {
     const auto now = Clock::now();
-    if (frameDue(now)) {
+    if (untilDue(now) == Clock::duration::zero()) {
       postFrame(lock, now);
     } else {
       frame = Frame::Idle;

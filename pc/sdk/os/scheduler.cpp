@@ -34,6 +34,7 @@
 #include <pc/os.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -401,6 +402,19 @@ extern "C" void pcOSWaitForInterrupt(void) {
   while (s.pending.empty()) {
     self->cv.wait(lk);
   }
+  s.spinner = nullptr;
+  safePoint(lk);
+}
+
+extern "C" void pcOSIdle(void) {
+  Lock lk = enter("pcOSIdle");
+  System& s = sys();
+  if (s.inHandler || !s.irqEnabled || highestReady(s) <= s.current->priority) {
+    return;
+  }
+  Thread* self = s.current;
+  s.spinner = self;
+  self->cv.wait_for(lk, std::chrono::milliseconds(5), [&] { return !s.pending.empty(); });
   s.spinner = nullptr;
   safePoint(lk);
 }

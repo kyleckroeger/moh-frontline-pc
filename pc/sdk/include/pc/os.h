@@ -40,6 +40,12 @@ void pcOSSafePoint(void);
  * the GameCube too, and it aborts here. */
 void pcOSWaitForInterrupt(void);
 
+/* For the body of a loop that polls for something an interrupt or another
+ * thread brings (a file read, the timer): sleeps until the next interrupt, 5 ms
+ * at most, instead of spinning. Returns at once if there is something else to
+ * run or nothing could arrive. */
+void pcOSIdle(void);
+
 #ifdef __cplusplus
 }
 #endif

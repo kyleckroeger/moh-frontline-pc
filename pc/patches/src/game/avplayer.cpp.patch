@@ -1,6 +1,14 @@
 --- a/src/game/avplayer.cpp
 +++ b/src/game/avplayer.cpp
-@@ -108,7 +108,7 @@
+@@ -52,6 +52,7 @@
+ // members and the stream status views (the fields used at +4), the int
+ // results of Pause/UnPause, and the unused
+ // 5-byte chunk name built for an empty debug hook.
++#include <pc/os.h>
+ #include "game/RCMP.h"
+ #include "game/SNDStream.h"
+ 
+@@ -108,7 +109,7 @@
      }
      unsigned int GetTime() {
          Update();
@@ -9,7 +17,7 @@
      }
  
      long long m_last;
-@@ -142,7 +142,7 @@
+@@ -142,7 +143,7 @@
          unsigned char* data = (unsigned char*)STREAM_get(stream);
          SYNCTASK_run(0);
          if (data) {
@@ -18,3 +26,12 @@
              if (MPC_CODEC_is_chunk_for_codec(id))
                  type = 1;
              if (type) {
+@@ -168,6 +169,8 @@
+             name[4] = 0;
+             DebugChunk(name);
+             STREAM_release(stream, data);
++        } else if (!STREAM_isendofstream(stream)) {
++            pcOSIdle();  // PC: sleeps instead of spinning
+         }
+     } while (!STREAM_isendofstream(stream));
+ }

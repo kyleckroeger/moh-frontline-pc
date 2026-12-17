@@ -1,15 +1,17 @@
 --- a/src/ea/hlafile.cpp
 +++ b/src/ea/hlafile.cpp
-@@ -14,6 +14,8 @@
+@@ -13,7 +13,10 @@
+ // the target reloads it). The file's small statics and mutex are defined here in their original
  // order. Compiled at GC 1.3: only it matches ASYNCFILE_init's free-list stores (1.3.2 schedules
  // them differently); a working profile, not proof of the original release.
++#include <pc/os.h>
  #include "game/FILESYS.h"
 +#include "game/GameAddr.h"
 +#include "game/REALThread.h"
  
  extern "C" {
  int FILESYS_waitop(int);
-@@ -22,7 +24,7 @@
+@@ -22,7 +25,7 @@
  void MUTEX_unlock(void*);
  void MUTEX_destroy(void*);
  void MUTEX_create(void*);
@@ -18,7 +20,7 @@
  void SYNCTASK_run(int);
  void THREAD_yield(int);
  int FILESYS_open(const char*, int, int, void*);
-@@ -53,7 +55,7 @@
+@@ -53,7 +56,7 @@
  static ASYNCREQUESTVIEW* request;
  static ASYNCREQUESTVIEW* freequeue[2];
  static int requestidcounter;
@@ -27,7 +29,7 @@
  
  static inline ASYNCREQUESTVIEW* allocrequest() {
      ASYNCREQUESTVIEW* r;
-@@ -76,7 +78,7 @@
+@@ -76,7 +79,7 @@
  }
  
  static inline void freerequest(ASYNCREQUESTVIEW* r) {
@@ -36,3 +38,11 @@
          gFileSysOpts.mfree(r->allocated);
      r->id &= 0xFF;
      r->op = 0;
+@@ -231,6 +234,7 @@
+                 if (THREAD_iscurrent(0))
+                     SYNCTASK_run(0);
+                 THREAD_yield(0);
++                pcOSIdle();  // PC: sleeps instead of spinning
+             }
+         } while (busy);
+         gFileSysOpts.mfree(request);

@@ -1,9 +1,10 @@
 --- a/src/ea/stream.cpp
 +++ b/src/ea/stream.cpp
-@@ -27,6 +27,10 @@
+@@ -27,6 +27,11 @@
  // STREAMHEADERtag, REQUESTSTRUCTtag, requestidcounter and the functions are named by the symbols; the members,
  // the other views and the inline helpers are inferred.
  /* a stream request */
++#include <pc/os.h>
 +#include "game/GameAddr.h"
 +#include "game/GamePtr32.h"
 +#include "game/REALThread.h"
@@ -11,7 +12,7 @@
  struct REQUESTSTRUCTtag {
      int index;
      int state;
-@@ -47,6 +51,7 @@
+@@ -47,6 +52,7 @@
      int mask;
      int value;
      int type;
@@ -19,7 +20,7 @@
  };
  
  /* inferred: the chunks buffered for one type */
-@@ -59,7 +64,7 @@
+@@ -59,7 +65,7 @@
  
  struct STREAMHEADERtag {
      int magic;
@@ -28,7 +29,7 @@
      REQUESTSTRUCTtag* requests;
      int requestCount;
      CHUNKTYPEVIEW* types;
-@@ -104,7 +109,7 @@
+@@ -104,7 +110,7 @@
  void MEM_clear(void*, int);
  void MUTEX_create(void*);
  void MUTEX_destroy(void*);
@@ -37,7 +38,7 @@
  void SYNCTASK_run(int);
  void THREAD_yield(int);
  bool FILESYS_closesync(int, int);
-@@ -121,7 +126,7 @@
+@@ -121,7 +127,7 @@
  static void restartstream(STREAMHEADERtag*, int);
  static void startnextrequest(STREAMHEADERtag*, int);
  
@@ -46,7 +47,7 @@
  
  /* inferred: stores a little-endian word */
  static inline void put32(unsigned char* p, unsigned int value) {
-@@ -184,7 +189,7 @@
+@@ -184,7 +190,7 @@
          if (header->requestStart + size > header->write)
              break;
          if (request->id == STREAM_GET32(chunk)) {
@@ -55,7 +56,7 @@
  
              size = ((size + rest + 31) & ~31) - rest;
          }
-@@ -227,7 +232,7 @@
+@@ -227,7 +233,7 @@
          }
          if (done) {
              if (request->id != STREAM_GET32(chunk)) {
@@ -64,7 +65,7 @@
  
                  size = ((size + rest + 31) & ~31) - rest;
                  put32(chunk + 4, size | (type << 24));
-@@ -469,7 +474,7 @@
+@@ -469,7 +475,7 @@
      header->typeCount = types;
      header->lists = (CHUNKLISTVIEW*)(header->types + types);
      header->listCount = taps;
@@ -73,7 +74,7 @@
      header->chunkStart = header->bufferStart;
      header->bufferEnd = (unsigned char*)memory + size;
      header->state = 0;
-@@ -520,7 +525,7 @@
+@@ -520,7 +526,7 @@
          tap->number = i + 1;
          tap->size = 0;
      }
@@ -82,7 +83,7 @@
  }
  
  /* inferred: a valid handle is a non-null tap whose header carries the
-@@ -529,11 +534,11 @@
+@@ -529,11 +535,11 @@
      int error;
      if (handle == 0) {
          error = 1;
@@ -97,7 +98,16 @@
          error = 0;
      }
      return error;
-@@ -612,14 +617,14 @@
+@@ -571,6 +577,8 @@
+         if (THREAD_iscurrent(0))
+             SYNCTASK_run(0);
+         THREAD_yield(0);
++        if (header->state == 1)
++            pcOSIdle();  // PC: sleeps instead of spinning
+     }
+     header->magic = 0;
+     MUTEX_destroy(header->mutex);
+@@ -612,14 +620,14 @@
      }
  }
  
@@ -114,7 +124,7 @@
  }
  
  /* inferred: takes a request from the free list and gives it a new id in the
-@@ -835,7 +840,7 @@
+@@ -835,7 +843,7 @@
              }
          } else if (inrange(tap->first, start, end)) {
              do {
@@ -123,7 +133,7 @@
              } while (tap->size > 0 && inrange(tap->first, start, end));
          }
      }
-@@ -884,7 +889,7 @@
+@@ -884,7 +892,7 @@
          if (chunk == header->chunkStart) {
              header->chunkStart = header->requestStart = header->bufferStart;
          } else {
@@ -132,7 +142,7 @@
  
              if (pad == 32)
                  pad = 0;
-@@ -975,12 +980,12 @@
+@@ -975,12 +983,12 @@
      }
  }
  

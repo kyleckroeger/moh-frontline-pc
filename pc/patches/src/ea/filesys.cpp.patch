@@ -1,8 +1,10 @@
 --- a/src/ea/filesys.cpp
 +++ b/src/ea/filesys.cpp
-@@ -44,10 +44,12 @@
+@@ -43,11 +43,14 @@
+ // serial that skips 0), reservehandle, freeop and freehandle take records under the mutex and spin
  // when none is free; iFILE_perror does nothing. FILESYS_close and FILESYS_callbackop are inlined
  // into FILESYS_delbig. FileMutex, gFileDevice and the record helpers are file-static.
++#include <pc/os.h>
  #include "game/FILEHANDLE.h"
 +#include "game/GamePtr32.h"
 +#include "game/GameAddr.h"
@@ -14,7 +16,7 @@
  void SYNCTASK_run(int);
  void THREAD_yield(int);
  char* strncpy(char*, const char*, unsigned int);
-@@ -189,7 +191,7 @@
+@@ -189,7 +192,7 @@
          gFileDevice.memory = (char*)memory;
          OSInitMutex(&FileMutex);
          MEM_fill(gFileDevice.memory, 0, FILESYS_overhead(handles, bufferSize, operations));
@@ -23,7 +25,7 @@
          initfiledev();
          return 1;
      }
-@@ -201,7 +203,7 @@
+@@ -201,7 +204,7 @@
          handles = 24;
      if (!operations)
          operations = 10;
@@ -32,7 +34,21 @@
  }
  
  extern "C" void FILESYS_restore() {
-@@ -346,7 +348,7 @@
+@@ -327,9 +330,11 @@
+     if (!validop(*(FILEOPID*)&op))
+         return -3;
+     do {
+-        if (THREAD_iscurrent(0))
++        if (THREAD_iscurrent(0)) {
+             SYNCTASK_run(0);
+-        else
++            if (validop(*(FILEOPID*)&op) && record->status == 0)
++                pcOSIdle();  // PC: sleeps instead of spinning
++        } else
+             THREAD_yield(10);
+         if (!validop(*(FILEOPID*)&op))
+             return -3;
+@@ -346,7 +351,7 @@
          switch (record->id.parts.kind) {
          case 2:
          case 9:
@@ -41,7 +57,7 @@
              break;
          case 3:
          case 7:
-@@ -416,7 +418,8 @@
+@@ -416,7 +421,8 @@
      return op->id.value;
  }
  
@@ -51,7 +67,7 @@
      FILEOPERATION_def* op = reserveop();
      BIGFILEVIEW* link = gFileDevice.links;
  
-@@ -445,7 +448,7 @@
+@@ -445,7 +451,7 @@
          op->error = 6;
          iFILE_perror(op);
      }
@@ -60,7 +76,7 @@
      if (position + count > op->handle->size)
          count = op->handle->size - position;
      op->count = count;
-@@ -465,7 +468,7 @@
+@@ -465,7 +471,7 @@
          op->error = 6;
          iFILE_perror(op);
      }
@@ -69,7 +85,7 @@
      iFILE_ExecCommand(op);
      return op->id.value;
  }
-@@ -493,7 +496,7 @@
+@@ -493,7 +499,7 @@
          MEM_copy(buffer, temp, big->size);
          gFileSysOpts.mfree(temp);
          big->buffer = buffer;
@@ -78,7 +94,7 @@
                            priority, big);
          FILESYS_callbackop(op, iFILE_addbigreadcallback);
          big->size = size;
-@@ -530,7 +533,7 @@
+@@ -530,7 +536,7 @@
          if (!strncmp(name, link->handle->name, 255)) {
              op->handle = link->handle;
              iFILE_ExecCommand(op);
@@ -87,7 +103,7 @@
          }
      }
      big = (BIGFILEVIEW*)gFileSysOpts.malloc(name, sizeof(BIGFILEVIEW), memflags);
-@@ -547,7 +550,8 @@
+@@ -547,7 +553,8 @@
      iFILE_ExecCommand((FILEOPERATION_def*)data);
  }
  
@@ -97,7 +113,7 @@
      BIGFILEVIEW* prev;
      BIGFILEVIEW* link = gFileDevice.links;
      FILEOPERATION_def* op;
-@@ -579,11 +583,11 @@
+@@ -579,11 +586,11 @@
          gFileDevice.links = gFileDevice.links->next;
      gFileSysOpts.mfree(link->buffer);
      gFileSysOpts.mfree(link);

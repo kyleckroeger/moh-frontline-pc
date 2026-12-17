@@ -1,6 +1,14 @@
 --- a/src/game/rcmp_main.cpp
 +++ b/src/game/rcmp_main.cpp
-@@ -52,6 +52,7 @@
+@@ -33,6 +33,7 @@
+ // initialisation, which registers g_fw's destructor, and that weak empty
+ // destructor. The player's members are read under two sets of names (Play's
+ // and the constructor's), so the class has anonymous unions of both.
++#include <pc/os.h>
+ #include "rcmp_main_block.h"
+ #include "game/RCMP.h"
+ 
+@@ -52,6 +53,7 @@
  
  extern "C" bool FILE_exists(const char*);
  extern "C" {
@@ -8,7 +16,7 @@
  void DCStoreRange(void*, unsigned int);
  void VISetBlack(int);
  void VIFlush();
-@@ -65,7 +66,7 @@
+@@ -65,7 +67,7 @@
  }
  extern int TIMERhz;
  void PRINT_string(const char*, ...);
@@ -17,7 +25,7 @@
  
  #include "game/CScreen.h"
  
-@@ -100,9 +101,7 @@
+@@ -100,9 +102,7 @@
  };
  
  static inline unsigned int Ticks() {
@@ -28,7 +36,15 @@
  }
  
  class OPTION_PARSING_PLAYER {
-@@ -355,8 +354,8 @@
+@@ -267,6 +267,7 @@
+                 ReadInput();
+                 SYNCTASK_run(0);
+                 THREAD_yield(0);
++                pcOSIdle();  // PC: sleeps instead of spinning
+             }
+             m_display->CompleteDraw();
+             frame = m_player->GetFrame(m_player->m_time);
+@@ -355,8 +356,8 @@
      if (CurentOPPlayer->Load(name)) {
          CurentOPPlayer->m_playing = true;
          CurentOPPlayer->Play(loop);

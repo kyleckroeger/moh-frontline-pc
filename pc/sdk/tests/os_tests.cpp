@@ -428,6 +428,31 @@ TEST(os, wait_for_interrupt_keeps_cpu) {
   CHECK(logIs({"irq", "done"}));
 }
 
+TEST(os, idle_lets_woken_thread_run) {
+  // The FILESYS_waitop pattern: the main thread polls while a file thread waits
+  // for the read's interrupt. With nothing to come, pcOSIdle returns by itself.
+  OSInitThreadQueue(&g_q0);
+  g_flag = true;
+  OSCreateThread(&g_a, [](void*) -> void* {
+    OSSleepThread(&g_q0);
+    note("file");
+    g_flag = false;
+    return nullptr;
+  }, nullptr, test::stack[0] + 4096, 4096, 10, 0);
+  OSResumeThread(&g_a);
+  pcOSIdle();
+  std::thread poster([] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    pcOSPostInterrupt([](void*) { OSWakeupThread(&g_q0); }, nullptr);
+  });
+  while (g_flag) {
+    pcOSIdle();
+  }
+  note("done");
+  poster.join();
+  CHECK(logIs({"file", "done"}));
+}
+
 TEST(os, wait_for_interrupt_disabled_aborts) {
   OSDisableInterrupts();
   pcOSWaitForInterrupt();
