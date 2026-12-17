@@ -1,0 +1,34 @@
+--- a/src/game/Moh2.cpp
++++ b/src/game/Moh2.cpp
+@@ -371,7 +371,13 @@
+ }
+ #pragma dont_inline reset
+ 
++// PC: the picture drawn under every progress update. The GameCube drew it twice and then left it in the
++// framebuffer, but Aurora's framebuffer doesn't last from one frame to the next.
++static CSprite* s_loadingPicture;
++
+ static void DrawStatusScreen(CSprite* background, CSprite* bar, float progress) {
++    if (!background)
++        background = s_loadingPicture;
+     float width = g_screen.GetWidth();
+     float height = g_screen.GetHeight();
+     if (background) {
+@@ -442,14 +448,16 @@
+     DrawStatusScreen(&screen, &bar, 0.0f);
+     DrawStatusScreen(&screen, &bar, 0.0f);
+     MohDVDErrorTask(0, 0);
+-    screen.Unload();
+     g_Shell.ShutdownShell();
+     if (g_Shell.m_logLoaded) TLT_UnLoadShellBriefingLogBigFile();
+     g_Shell.ResetCurrentLevelStats();
+     g_Shell.ResetLevelTimer();
+     g_Shell.m_complete = 0;
+     g_Shell.InitControllerFromOptions();
++    s_loadingPicture = &screen;
+     Gameloop_Init(DrawStatusScreen, 0, &bar);
++    s_loadingPicture = 0;
++    screen.Unload();
+     WaitRenderList();
+     SendRenderList();
+ }
