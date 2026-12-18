@@ -122,3 +122,15 @@ TEST(dvd, callback_issues_next_read) {
   CHECK(logIs({"part 0", "part 1", "part 2"}));
   CHECK(filled(g_buf, 0, 48));
 }
+
+TEST(dvd, lockstep_read_is_done_on_return) {
+  // In lockstep the read has finished when the call returns, and its callback runs at the next safe point.
+  pcOSSetLockstep();
+  OSInitThreadQueue(&g_wait);
+  CHECK(DVDReadAsync(&g_file, g_buf, 64, 32, wakeCallback));
+  note("returned");
+  CHECK(filled(g_buf, 32, 64));
+  pcOSSafePoint();
+  note("safe point");
+  CHECK(logIs({"returned", "callback", "safe point"}));
+}

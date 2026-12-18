@@ -77,8 +77,27 @@ void clock() {
   }
 }
 
+// Lockstep (pc/os.h): the next retrace, in game time.
+std::atomic<OSTime> lockstepNext;
+
+OSTime lockstepDue() { return lockstepNext.load(); }
+
+void lockstepFire() {
+  lockstepNext.fetch_add(kPeriod);
+  if (!retracePending.exchange(true)) {
+    pcOSPostInterrupt(retraceHandler, nullptr);
+  }
+}
+
 void startClock() {
-  std::call_once(clockStarted, [] { std::thread(clock).detach(); });
+  std::call_once(clockStarted, [] {
+    if (pcOSIsLockstep()) {
+      lockstepNext = OSGetTime() + kPeriod;
+      pcOSAddLockstepClock(lockstepDue, lockstepFire);
+    } else {
+      std::thread(clock).detach();
+    }
+  });
 }
 
 }  // namespace

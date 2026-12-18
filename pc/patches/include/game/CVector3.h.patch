@@ -1,0 +1,25 @@
+--- a/include/game/CVector3.h
++++ b/include/game/CVector3.h
+@@ -52,11 +52,22 @@
+     // (inline functions the compiler didn't inline somewhere): Moh2RelGC.elf has
+     // __as__, both constructors, Length, Normalize, Scale, Add, Sub, Abs, Cross and
+     // DotDotDot of CVector3.
++#ifdef GAME_ADDR_TYPE
++    // PC: w, which these leave unset, starts at 0. Copies carry w along, and on the GameCube an unset w held the same
++    // leftover every run; here a temporary's could hold half of a host address, different each run.
++    CVector3() { d.v[3] = 0.0f; }
++    CVector3(float ax, float ay, float az) { Set(ax, ay, az); d.v[3] = 0.0f; }
++#else
+     CVector3() {}
+     CVector3(float ax, float ay, float az) { Set(ax, ay, az); }                 // original (cost: see above)
++#endif
+     // A record's 3-float position (BPD core `position`); inferred from bsbifunc.cpp
+     // (decision (i), 2026-12-06). View-only (no symbol).
++#ifdef GAME_ADDR_TYPE
++    CVector3(const float (&v)[3]) { d.v[0] = v[0]; d.v[1] = v[1]; d.v[2] = v[2]; d.v[3] = 0.0f; }  // PC: w as above
++#else
+     CVector3(const float (&v)[3]) { d.v[0] = v[0]; d.v[1] = v[1]; d.v[2] = v[2]; }
++#endif
+     // Inline costs (decision (al), 2026-12-07): under `-inline auto,deferred` with an inline budget CW
+     // inlines a function only when its cost is at most 32; player.cpp (BeginUpdate) shows the (fff)
+     // constructor and operator= out of line and the copies inlined. The (fff) constructor's body through

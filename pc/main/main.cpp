@@ -5,6 +5,7 @@
 #include "audio_output.hpp"
 #include "frame_dump.hpp"
 #include "game_memory.hpp"
+#include "fingerprint.hpp"
 #include "keyboard.hpp"
 #include "options.hpp"
 #include "restart.hpp"
@@ -82,6 +83,7 @@ void onFrame(void*, BOOL black) {
     return;
   }
   ++g_frames;
+  pc::writeFingerprint(g_frames);
   pc::attachFrameView();
   aurora_end_frame();
   pumpEvents();
@@ -160,7 +162,11 @@ int main(int argc, char** argv) {
   pc::setRestartArguments(argc, argv, info.userPath);
   pc::loadRestartState(g_options);
   pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
-  pc::initAudio(!g_options.headless, g_options.dumpAudio);
+  pc::initFingerprint(g_options.fingerprint, !g_options.restartState.empty(), g_options.dumpMemory);
+  if (g_options.lockstep) {
+    pcOSSetLockstep();
+  }
+  pc::initAudio(!g_options.headless && !g_options.lockstep, g_options.dumpAudio);
   pc::initOS();
   openDisc(g_options.disc);
   if (!g_options.headless) {

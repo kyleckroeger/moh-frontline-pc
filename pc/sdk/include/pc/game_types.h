@@ -16,6 +16,7 @@
 
 extern "C" __UINTPTR_TYPE__ OSBaseAddress;  // Aurora, dolphin/os.h
 extern "C" unsigned int pcGameMemorySize;   // MEM1's size (pc/sdk/os/game_types.cpp)
+extern "C" char __ImageBase;                // the linker's: the program's first byte
 
 namespace pc {
 
@@ -37,6 +38,19 @@ inline Addr32 toAddr32(const void* pointer) {
 
 inline void* fromAddr32(Addr32 address) {
   return address ? reinterpret_cast<void*>(OSBaseAddress + address) : nullptr;
+}
+
+/* A pointer as a 32-bit number that is the same every run, for code that hashes or orders pointers the way the
+ * GameCube's fixed addresses allowed: its place in game memory, or else (a global, say) its place in the program,
+ * with the top bit set. Other host memory has no fixed place; it keeps its low 32 bits. */
+inline unsigned int stableAddr32(const void* pointer) {
+  const __UINTPTR_TYPE__ p = reinterpret_cast<__UINTPTR_TYPE__>(pointer);
+  if (p - OSBaseAddress < pcGameMemorySize)
+    return static_cast<unsigned int>(p - OSBaseAddress);
+  const __UINTPTR_TYPE__ image = reinterpret_cast<__UINTPTR_TYPE__>(&__ImageBase);
+  if (p - image < 0x40000000u)
+    return 0x80000000u | static_cast<unsigned int>(p - image);
+  return static_cast<unsigned int>(p);
 }
 
 template <int Size>

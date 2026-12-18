@@ -1,6 +1,6 @@
 --- a/include/game/DwiHashMap.h
 +++ b/include/game/DwiHashMap.h
-@@ -13,6 +13,8 @@
+@@ -13,10 +13,26 @@
  #ifndef GAME_DWIHASHMAP_H
  #define GAME_DWIHASHMAP_H
  
@@ -9,7 +9,25 @@
  extern "C" void MEM_free(void*);
  void* DWI_allocalign(const char*, int, int, int);
  
-@@ -38,10 +40,10 @@
+ namespace dwi {
++
++// The bits of a key that pick its slot: the key itself, or a pointer as a 32-bit number. On the GameCube that is its
++// address, the same every run.
++#ifdef GAME_ADDR_TYPE
++// PC: a 64-bit address changes from run to run, so a pointer counts as its place in game memory or in the program
++// (pc::stableAddr32); its low 32 bits would put entries in different slots, and visit them in a different order,
++// each run.
++template <class T>
++inline unsigned int KeyBits(T* key) { return pc::stableAddr32(key); }
++#else
++template <class T>
++inline unsigned int KeyBits(T* key) { return (unsigned int)(GameAddr)key; }
++#endif
++inline unsigned int KeyBits(unsigned int key) { return key; }
+ static const unsigned int dwi_prime_list[27] = {
+     53,        97,        193,       389,       769,       1543,      3079,      6151,      12289,
+     24593,     49157,     98317,     196613,    393241,    786433,    1572869,   3145739,   6291469,
+@@ -38,10 +54,10 @@
          iterator(const iterator& o) : m_p(o.m_p) {}
          bool IsValid() const {
              K key = m_p->first;
@@ -22,7 +40,7 @@
                  ;
              return *this;
          }
-@@ -64,7 +66,8 @@
+@@ -64,7 +80,8 @@
          clear();
      }
      ~hash_map() {
@@ -32,27 +50,27 @@
          m_data = 0;
          m_size = 0;
          m_count = 0;
-@@ -98,7 +101,7 @@
+@@ -98,7 +115,7 @@
          m_data = (value_type*)DWI_allocalign(name, (size + 2) * sizeof(value_type), 16, 1024) + 1;
          clear();
      }
 -    int Hash(K key) const { return (unsigned int)key % m_size; }
-+    int Hash(K key) const { return (unsigned int)(GameAddr)key % m_size; }
++    int Hash(K key) const { return KeyBits(key) % m_size; }
      value_type* Data() const { return m_data; }
      value_type* Next(value_type* p) const {
          if (++p == m_data + m_size)
-@@ -121,8 +124,8 @@
+@@ -121,8 +138,8 @@
      iterator find(K key) {
          if (m_count == 0)
              return end();
 -        value_type* p = m_data + (unsigned int)key % m_size;
 -        while ((int)p->first != -1) {
-+        value_type* p = m_data + (unsigned int)(GameAddr)key % m_size;
++        value_type* p = m_data + KeyBits(key) % m_size;
 +        while (p->first != (K)-1) {
              if (p->first == key)
                  return iterator(p);
              p = Next(p);
-@@ -135,7 +138,7 @@
+@@ -135,7 +152,7 @@
              return end();
          K key = it->first;
          value_type* p = it.m_p;
@@ -61,40 +79,40 @@
              if (++p == m_data + m_size)
                  p = m_data;
              if (p->first == key)
-@@ -146,8 +149,8 @@
+@@ -146,8 +163,8 @@
      iterator find(K key, V value) {
          if (m_count == 0)
              return end();
 -        value_type* p = m_data + (unsigned int)key % m_size;
 -        while ((int)p->first != -1) {
-+        value_type* p = m_data + (unsigned int)(GameAddr)key % m_size;
++        value_type* p = m_data + KeyBits(key) % m_size;
 +        while (p->first != (K)-1) {
              if (p->first == key && p->second == value)
                  return iterator(p);
              if (++p == m_data + m_size)
-@@ -156,8 +159,8 @@
+@@ -156,8 +173,8 @@
          return end();
      }
      void insert(K key, V value) {
 -        value_type* p = m_data + (unsigned int)key % m_size;
 -        while ((int)p->first != -1) {
-+        value_type* p = m_data + (unsigned int)(GameAddr)key % m_size;
++        value_type* p = m_data + KeyBits(key) % m_size;
 +        while (p->first != (K)-1) {
              if (++p == m_data + m_size)
                  p = m_data;
          }
-@@ -168,8 +171,8 @@
+@@ -168,8 +185,8 @@
      // inferred from CPathNodeList's constructor: insert, with the table read once
      void add(K key, V value) {
          value_type* data = Data();
 -        value_type* p = data + (unsigned int)key % m_size;
 -        while ((int)p->first != -1) {
-+        value_type* p = data + (unsigned int)(GameAddr)key % m_size;
++        value_type* p = data + KeyBits(key) % m_size;
 +        while (p->first != (K)-1) {
              p = Next(p, data);
          }
          p->first = key;
-@@ -179,17 +182,17 @@
+@@ -179,17 +196,17 @@
      // Open addressing: the hole is closed with entries of the same home slot, then the rest of the
      // run is reinserted.
      void erase(iterator it) {
@@ -115,7 +133,7 @@
                  moved = Hash(p->first) != home;
              }
              *hole = *p;
-@@ -203,7 +206,7 @@
+@@ -203,7 +220,7 @@
                  break;
              }
          }

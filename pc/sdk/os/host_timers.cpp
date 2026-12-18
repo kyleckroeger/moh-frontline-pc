@@ -8,6 +8,8 @@
 
 namespace pc::os {
 
+unsigned long hostThreadId() { return GetCurrentThreadId(); }
+
 void useFineTimers() {
   timeBeginPeriod(1);
   // Windows 11 drops the request while the window is minimised or covered,

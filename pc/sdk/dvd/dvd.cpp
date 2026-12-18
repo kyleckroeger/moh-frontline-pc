@@ -12,11 +12,16 @@
 // When it fires, the game's callback is posted as an interrupt (pc/sdk/os), and until that has run the status calls report the
 // command busy, so the game never sees a finished read whose callback hasn't
 // run.
+//
+// In lockstep (pc/os.h) a read is finished before pcDVDReadAsyncPrio returns,
+// and its interrupt is already waiting, so it runs at the next safe point: the
+// same moment in game code every run.
 
 #include <dolphin/dvd.h>
 #include <dolphin/os.h>
 #include <pc/os.h>
 
+#include <condition_variable>
 #include <mutex>
 #include <unordered_map>
 
@@ -36,6 +41,8 @@ std::unordered_map<DVDFileInfo*, Read>& reads() {
   return *r;
 }
 u64 g_nextSerial = 1;
+std::condition_variable g_posted;  // lockstep: a read's interrupt has been posted
+u64 g_lastPosted = 0;              // its serial
 
 struct Delivery {
   DVDFileInfo* fileInfo;
@@ -78,6 +85,11 @@ void completed(s32 result, DVDFileInfo* fileInfo) {
     serial = it->second.serial;
   }
   pcOSPostInterrupt(deliver, new Delivery{fileInfo, serial});
+  {
+    std::lock_guard lk{g_lock};
+    g_lastPosted = serial;
+  }
+  g_posted.notify_all();
 }
 
 // A read stays busy to the game until its interrupt has run. That includes
@@ -97,14 +109,19 @@ bool tracked(const DVDCommandBlock* block) {
 extern "C" {
 
 BOOL pcDVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio) {
+  u64 serial;
   {
     std::lock_guard lk{g_lock};
-    reads()[fileInfo] = Read{callback, g_nextSerial++};
+    serial = g_nextSerial++;
+    reads()[fileInfo] = Read{callback, serial};
   }
   const BOOL ok = DVDReadAsyncPrio(fileInfo, addr, length, offset, completed, prio);
   if (!ok) {
     std::lock_guard lk{g_lock};
     reads().erase(fileInfo);
+  } else if (pcOSIsLockstep()) {
+    std::unique_lock lk{g_lock};
+    g_posted.wait(lk, [&] { return g_lastPosted >= serial; });
   }
   return ok;
 }

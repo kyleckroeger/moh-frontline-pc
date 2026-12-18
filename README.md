@@ -92,6 +92,14 @@ The build fills `build/windows/moh-frontline` with the `.exe` and its DLLs. Copy
 
 The `.exe` isn't signed, so Windows' Smart App Control may block it.
 
+### Reproducible test runs
+
+`--lockstep` makes a run repeatable. Game time stands still while game code runs, and moves only when the game waits, straight to the next retrace, sound frame or alarm, so the same `--press` script gives the same game every run, as fast as the PC can go. It plays no sound.
+
+- `--fingerprint FILE` writes a hash of all of game memory every frame. Compare two runs' files to check they match, for example with extra frames on and off.
+- `--dump-memory F+F...,PREFIX` writes game memory at those frames, to find where two runs differ.
+- If a lockstep run stops making progress, it prints where the game is stuck.
+
 ## Medal of Honor: Rising Sun
 
 A port of *Rising Sun* is planned after this one. It will share the platform layer where that makes sense, but it has its own decompilation and will have its own repository.

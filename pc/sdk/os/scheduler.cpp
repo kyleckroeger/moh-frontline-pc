@@ -59,6 +59,7 @@ void initialize(System& s) {
   t->started = true;
   s.current = t.get();
   tlsSelf = t.get();
+  t->hostId = hostThreadId();
   s.threads.emplace(t->handle, std::move(t));
   s.initialized = true;
   useFineTimers();
@@ -147,6 +148,7 @@ void idle(System& s, Lock& lk) {
     deliverOne(s, lk);
     select(s, false);
   }
+  noteQuiet(s);
 }
 
 // Block the calling game thread until it holds the baton.
@@ -160,6 +162,7 @@ void waitTurn(System& s, Lock& lk) {
       idle(s, lk);
       continue;
     }
+    noteQuiet(s);
     self->cv.wait(lk);
   }
 }
@@ -187,6 +190,7 @@ void trampoline(Thread* t) {
   System& s = sys();
   Lock lk(s.lock);
   tlsSelf = t;
+  t->hostId = hostThreadId();
   waitTurn(s, lk);
   safePoint(lk);
   void* (*func)(void*) = t->func;
@@ -345,10 +349,50 @@ void reschedule(Lock& lk) {
   }
 }
 
+namespace {
+// pcOSSetHostIdle: host work for one host thread while its game thread waits.
+std::atomic<void (*)()> g_hostIdle = nullptr;
+std::atomic<std::thread::id> g_hostIdleThread;
+
+// Waits on `self` until `done`, or `until` passes. On the host idle thread, runs the host idle work about every
+// millisecond meanwhile, without the lock: it never touches game state.
+template <typename Done>
+void waitIdle(Lock& lk, Thread* self, Done done, std::chrono::steady_clock::time_point until) {
+  const auto idle = g_hostIdle.load();
+  const bool hostIdle = idle != nullptr && std::this_thread::get_id() == g_hostIdleThread.load();
+  while (!done() && std::chrono::steady_clock::now() < until) {
+    noteQuiet(sys());
+    if (!hostIdle) {
+      if (until == std::chrono::steady_clock::time_point::max()) {
+        self->cv.wait(lk, done);  // a deadline this far off overflows inside wait_until
+      } else {
+        self->cv.wait_until(lk, until, done);
+      }
+      continue;
+    }
+    const auto next = std::min(until, std::chrono::steady_clock::now() + std::chrono::milliseconds(1));
+    if (!self->cv.wait_until(lk, next, done)) {
+      lk.unlock();
+      idle();
+      lk.lock();
+    }
+  }
+}
+}  // namespace
+
 void safePoint(Lock& lk) {
   System& s = sys();
   if (s.inHandler || tlsSelf == nullptr || s.current != tlsSelf) {
     return;
+  }
+  // Lockstep: game code that keeps running without waiting would never see time move, and a loop that polls for
+  // what an interrupt brings (CShellMenu::FadeTheVolume waits on the sound frames) would spin forever. So after
+  // kBusyCalls OS calls without a wait, the thread waits here for the next interrupt, as if that much CPU time had
+  // passed. The count depends only on game code, so this happens at the same point every run.
+  if (s.lockstep && s.irqEnabled && s.pending.empty() && s.spinner == nullptr && ++s.busyCalls >= kBusyCalls) {
+    s.spinner = s.current;
+    waitIdle(lk, s.current, [&] { return !s.pending.empty(); }, std::chrono::steady_clock::time_point::max());
+    s.spinner = nullptr;
   }
   while (s.irqEnabled && !s.pending.empty()) {
     deliverOne(s, lk);
@@ -379,6 +423,11 @@ using namespace pc::os;
 
 // --- PC additions -----------------------------------------------------------
 
+bool pc::os::quiet(const System& s) {
+  return s.initialized && s.inHandler == 0 && s.pending.empty() &&
+         (s.current == nullptr || (s.spinner != nullptr && s.current == s.spinner));
+}
+
 extern "C" void pcOSPostInterrupt(void (*fn)(void*), void* arg) {
   Lock lk(sys().lock);
   post(lk, fn, arg);
@@ -389,35 +438,6 @@ extern "C" void pcOSSafePoint(void) {
   safePoint(lk);
 }
 
-namespace {
-// pcOSSetHostIdle: host work for one host thread while its game thread waits.
-std::atomic<void (*)()> g_hostIdle = nullptr;
-std::atomic<std::thread::id> g_hostIdleThread;
-
-// Waits on `self` until `done`, or `until` passes. On the host idle thread, runs the host idle work about every
-// millisecond meanwhile, without the lock: it never touches game state.
-template <typename Done>
-void waitIdle(Lock& lk, Thread* self, Done done, std::chrono::steady_clock::time_point until) {
-  const auto idle = g_hostIdle.load();
-  const bool hostIdle = idle != nullptr && std::this_thread::get_id() == g_hostIdleThread.load();
-  while (!done() && std::chrono::steady_clock::now() < until) {
-    if (!hostIdle) {
-      if (until == std::chrono::steady_clock::time_point::max()) {
-        self->cv.wait(lk, done);  // a deadline this far off overflows inside wait_until
-      } else {
-        self->cv.wait_until(lk, until, done);
-      }
-      continue;
-    }
-    const auto next = std::min(until, std::chrono::steady_clock::now() + std::chrono::milliseconds(1));
-    if (!self->cv.wait_until(lk, next, done)) {
-      lk.unlock();
-      idle();
-      lk.lock();
-    }
-  }
-}
-}  // namespace
 
 extern "C" void pcOSSetHostIdle(void (*idle)(void)) {
   g_hostIdleThread = std::this_thread::get_id();
@@ -448,7 +468,10 @@ extern "C" void pcOSIdle(void) {
   }
   Thread* self = s.current;
   s.spinner = self;
-  waitIdle(lk, self, [&] { return !s.pending.empty(); }, std::chrono::steady_clock::now() + std::chrono::milliseconds(5));
+  // In lockstep nothing arrives until the game waits, so it waits for as long as that takes.
+  waitIdle(lk, self, [&] { return !s.pending.empty(); },
+           s.lockstep ? std::chrono::steady_clock::time_point::max()
+                      : std::chrono::steady_clock::now() + std::chrono::milliseconds(5));
   s.spinner = nullptr;
   safePoint(lk);
 }

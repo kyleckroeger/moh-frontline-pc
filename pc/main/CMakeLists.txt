@@ -28,6 +28,10 @@ add_library(moh_game OBJECT ${DECOMP_SOURCES})
 set_source_files_properties(${DECOMP_SOURCES} PROPERTIES LANGUAGE CXX)
 target_compile_options(moh_game PRIVATE -x c++ ${DECOMP_GAME_CXX_STD} ${DECOMP_GAME_FLAGS} -w
   "SHELL:-include \"${DECOMP_GAME_PRELUDE}\"")
+# Local variables the game leaves unset start as zero. On the GameCube they held whatever the stack had, the same every
+# run; here that can be halves of host addresses, which differ each run and end up in game memory when such a value
+# is copied (CVector3's unused fourth float, say).
+target_compile_options(moh_game PRIVATE -ftrivial-auto-var-init=zero)
 if (PC_GAME_CHECKS)
   target_compile_options(moh_game PRIVATE -UNDEBUG)
 endif ()
@@ -37,7 +41,8 @@ target_include_directories(moh_game PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/includ
 # The host's main() calls it.
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
-add_executable(moh_frontline main.cpp options.cpp restart.cpp frame_dump.cpp audio_output.cpp keyboard.cpp smooth_view.cpp crash.cpp
+add_executable(moh_frontline main.cpp options.cpp restart.cpp frame_dump.cpp audio_output.cpp keyboard.cpp smooth_view.cpp
+  fingerprint.cpp crash.cpp
   game_memory.cpp game_data.cpp moh_frontline.rc)
 set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest")
 target_link_libraries(moh_frontline PRIVATE moh_game pc_sdk

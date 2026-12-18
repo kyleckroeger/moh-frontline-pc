@@ -10,6 +10,7 @@
  * pcOSPostInterrupt. */
 
 #include <dolphin/types.h>
+#include <dolphin/os/OSTime.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -50,6 +51,25 @@ void pcOSIdle(void);
  * about once a millisecond while its game thread waits in pcOSWaitForInterrupt
  * or pcOSIdle. It runs without the OS lock and must not touch game state. */
 void pcOSSetHostIdle(void (*idle)(void));
+
+/* Lockstep: for reproducible test runs, game time stands still while game code
+ * runs and moves only when every game thread waits. Then it jumps to the next
+ * moment a clock is due (the retrace, the sound frame, an alarm), and that
+ * clock's interrupt is posted. The same inputs then give the same game, run
+ * after run, as fast as the host can go. Call before any game code runs. */
+void pcOSSetLockstep(void);
+BOOL pcOSIsLockstep(void);
+
+/* A clock for lockstep, instead of a host timer thread. due() answers the game
+ * time (OSGetTime ticks) when it next fires, or -1 for not now; fire() posts
+ * its interrupt for that time. Both are called on the lockstep thread with no
+ * OS lock held, only while every game thread waits. */
+void pcOSAddLockstepClock(OSTime (*due)(void), void (*fire)(void));
+
+/* Lockstep reports a game thread that runs for 5 s of real time without
+ * waiting, since game time can't move until it does. The hook is then given
+ * that thread's host thread id, to print where it is. */
+void pcOSSetStallHook(void (*hook)(unsigned long hostThreadId));
 
 #ifdef __cplusplus
 }

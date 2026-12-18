@@ -43,16 +43,19 @@
      m_elementWords = size >> 2;
      m_maxCount = count;
      if (align && (stride & (align - 1)))
-@@ -103,7 +117,7 @@
+@@ -103,15 +117,18 @@
      if (m_count < m_maxCount) {
          unsigned int* element = m_free;
  
 -        m_free = (unsigned int*)element[m_elementWords];
 +        m_free = *(unsigned int**)(element + m_elementWords);
          m_count++;
++        // PC: cleared. 64-bit layouts add padding the game never writes (CVolBox ends in 4 bytes the GameCube's 0x50
++        // don't have), which would keep half of an old pointer, different each run.
++        __builtin_memset(element, 0, m_elementWords * 4);
          return element;
      }
-@@ -111,7 +125,7 @@
+     return 0;
  }
  
  void BSUtilObjectInstanceMemoryAllocator::FreeElement(void* element) {
@@ -61,7 +64,7 @@
      m_free = (unsigned int*)element;
      m_count--;
  }
-@@ -142,16 +156,16 @@
+@@ -142,16 +159,16 @@
      size += Align16(BSScheduleGetMemoryRequirements());
      size += Align16(BSTimerGetMemoryRequirements());
      size += Align16(CreateObjectGetMemoryRequirements());
@@ -84,7 +87,7 @@
      char* classList = g_pcClassList;
      DebugMsg("INIT:  BSFile\n");
      BSInitFile();
-@@ -221,7 +235,7 @@
+@@ -221,7 +238,7 @@
  void* BSUtilGetObjectInstanceMemory(BSClass_struct* cls) {
      int size = cls->instanceSize;
      for (int i = 0; i < 3; i++) {
@@ -93,7 +96,7 @@
              void* element = g_pMemAllocators[i].GetFreeElement(false);
              if (element)
                  return element;
-@@ -242,7 +256,7 @@
+@@ -242,7 +259,7 @@
  int BSUtilComputeClassMemoryRequirements(BSClass_struct* cls) {
      int size = 0;
      for (int i = 0; i < cls->codeCount; i++) {

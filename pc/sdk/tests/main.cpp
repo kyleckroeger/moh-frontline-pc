@@ -1,10 +1,23 @@
 #include "test.hpp"
 
+#include <aurora/aurora.h>
+
+#include <atomic>
 #include <chrono>
 #include <cstring>
 
-// The PC SDK takes time from Aurora's OSGetTime; the tests use the host clock.
+namespace {
+std::atomic<AuroraTimeSource> g_timeSource{nullptr};
+}
+
+// Aurora's, for lockstep.
+extern "C" void aurora_set_time_source(AuroraTimeSource source) { g_timeSource = source; }
+
+// The PC SDK takes time from Aurora's OSGetTime; the tests use the host clock, or lockstep's.
 extern "C" OSTime OSGetTime(void) {
+  if (const AuroraTimeSource source = g_timeSource.load()) {
+    return source();
+  }
   using namespace std::chrono;
   static const auto start = steady_clock::now();
   const auto ns = duration_cast<nanoseconds>(steady_clock::now() - start).count();

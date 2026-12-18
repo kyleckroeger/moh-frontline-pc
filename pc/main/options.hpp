@@ -20,6 +20,9 @@ struct Options {
   bool verbose = false;
   int fps = -1;  // -1: the display's refresh rate; 0: no limit
   bool latency = false;
+  bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output
+  std::string fingerprint;  // write a hash of game memory here every frame
+  std::string dumpMemory;   // FRAME+FRAME...,PREFIX: write those frames' game memory (fingerprint.hpp)
 };
 
 // Fills options from the command line, then MOH_FRONTLINE_DISC. Prints a

@@ -30,3 +30,14 @@
                      header->next->prev = rest;
                      header->prev->next = header;
                      MEM_initblock(rest, 0, 0, 0, 0, header, header->next);
+@@ -99,6 +100,10 @@
+                 header->prev->next = header;
+             }
+             MEM_initblock(header, 0, size, cls->tailsize, flags, header->prev, header->next);
++            // PC: cleared. The heap's own links are native pointers, and 64-bit layouts add padding and unused
++            // fields the game never writes (CVolBox's vectors' fourth floats), so a new block would keep halves of
++            // old pointers, different each run. On the GameCube what was left there was the same every run.
++            __builtin_memset(result, 0, size);
+         } else if (MEM_allocfailcallback) {
+             retry = MEM_allocfailcallback(0, size, flags);
+         }

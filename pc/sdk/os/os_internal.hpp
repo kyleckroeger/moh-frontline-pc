@@ -50,6 +50,7 @@ struct Thread {
   WaitQueue joiners;
   bool irqEnabled = true;  // its interrupt-enable flag (MSR[EE]) while switched out
   bool started = false;    // host thread created
+  unsigned long hostId = 0;  // the host thread's id, once it runs (lockstep's stall report)
   std::condition_variable cv;
 };
 
@@ -77,6 +78,9 @@ struct System {
   std::unordered_map<OSMutex*, Mutex> mutexes;
   std::deque<Pending> pending;
   Thread* spinner = nullptr;  // in pcOSWaitForInterrupt: wake it when one is posted
+  bool lockstep = false;       // pcOSSetLockstep
+  int busyCalls = 0;           // lockstep: OS calls since the game last waited
+  std::condition_variable quiet;  // lockstep: told when the game may have stopped to wait
   OSThread defaultHandle{};
 };
 
@@ -100,8 +104,18 @@ void reschedule(Lock& lk);             // __OSReschedule
 void safePoint(Lock& lk);
 
 void post(Lock& lk, void (*fn)(void*), void* arg);
+// Lockstep: whether every game thread waits for an interrupt and none is on its way.
+bool quiet(const System& s);
+constexpr int kBusyCalls = 1000;  // lockstep: see safePoint
+void addLockstepClock(OSTime (*due)(), void (*fire)());  // pcOSAddLockstepClock with System::lock held
+inline void noteQuiet(System& s) {
+  if (s.lockstep) {
+    s.quiet.notify_all();
+  }
+}
 void unlockAllMutexes(Thread* t);  // mutex.cpp
 void useFineTimers();              // host_timers.cpp
+unsigned long hostThreadId();      // host_timers.cpp
 
 constexpr bool blocks(s32 flags) { return (flags & 1) != 0; }  // OS_MESSAGE_BLOCK
 

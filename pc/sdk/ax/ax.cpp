@@ -63,6 +63,8 @@ std::condition_variable frameOver;
 Frame frame;
 bool driverReports;
 Clock::time_point due;
+OSTime lockstepDue;  // lockstep (pc/os.h): when the next frame is due, in game time
+constexpr OSTime kFrameTicks = static_cast<OSTime>(OS_TIMER_CLOCK) / 200;  // 5 ms
 
 std::once_flag clockStarted;
 
@@ -223,6 +225,20 @@ void frameClock() {
   }
 }
 
+OSTime lockstepClockDue() {
+  const std::lock_guard lock(clockLock);
+  return frame == Frame::Idle ? lockstepDue : -1;
+}
+
+void lockstepClockFire() {
+  {
+    const std::lock_guard lock(clockLock);
+    lockstepDue += kFrameTicks;
+    frame = Frame::Posted;
+  }
+  pcOSPostInterrupt(frameHandler, nullptr);
+}
+
 // The driver is gone or another takes over: nobody will report the frame under way.
 void forgetDriver() {
   const std::lock_guard lock(clockLock);
@@ -253,6 +269,11 @@ void AXInit(void) {
   }
   forgetDriver();
   std::call_once(clockStarted, [] {
+    if (pcOSIsLockstep()) {
+      lockstepDue = OSGetTime() + kFrameTicks;
+      pcOSAddLockstepClock(lockstepClockDue, lockstepClockFire);
+      return;
+    }
     due = Clock::now() + kFrame;
     std::thread(frameClock).detach();
   });
@@ -279,6 +300,17 @@ void AXRegisterAuxACallback(void (*callback)(void*, void*), void* context) {
 void pcAXMixDone(void) {
   std::unique_lock lock(clockLock);
   driverReports = true;
+  if (frame == Frame::Mixing && pcOSIsLockstep()) {
+    if (lockstepDue <= OSGetTime()) {
+      lockstepDue += kFrameTicks;
+      frame = Frame::Posted;
+      lock.unlock();
+      pcOSPostInterrupt(frameHandler, nullptr);
+    } else {
+      frame = Frame::Idle;
+    }
+    return;
+  }
   if (frame == Frame::Mixing) {
     const auto now = Clock::now();
     if (untilDue(now) == Clock::duration::zero()) {

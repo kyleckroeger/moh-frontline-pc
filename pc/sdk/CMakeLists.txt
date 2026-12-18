@@ -5,6 +5,7 @@ add_library(pc_sdk STATIC
   os/mutex.cpp
   os/message.cpp
   os/alarm.cpp
+  os/lockstep.cpp
   os/host_timers.cpp
   vi/vi.cpp
   dvd/dvd.cpp
@@ -27,7 +28,7 @@ target_link_libraries(pc_sdk PUBLIC winmm)
 if (PC_BUILD_TESTS)
   add_executable(pc_sdk_tests tests/main.cpp tests/os_tests.cpp tests/vi_tests.cpp tests/dvd_tests.cpp
     tests/system_tests.cpp tests/card_tests.cpp tests/game_types_tests.cpp tests/ax_tests.cpp tests/gfx_tests.cpp
-    tests/fake_dvd.cpp tests/fake_card.cpp tests/fake_game_heap.cpp tests/fake_aram.cpp)
+    tests/lockstep_tests.cpp tests/fake_dvd.cpp tests/fake_card.cpp tests/fake_game_heap.cpp tests/fake_aram.cpp)
   target_link_libraries(pc_sdk_tests PRIVATE pc_sdk)
   target_compile_options(pc_sdk_tests PRIVATE -UNDEBUG)  # the 32-bit pointer checks
   set(PC_SDK_TESTS
@@ -53,6 +54,10 @@ if (PC_BUILD_TESTS)
     ptr32.layout_matches_the_file ptr32.round_trip_and_null ptr32.relocates_a_loaded_file
     be.fields_keep_the_file_bytes
     script_ptr.round_trips
+    lockstep.retraces_come_at_exact_game_times_and_fast lockstep.time_stands_still_while_game_code_runs
+    lockstep.a_loop_that_never_waits_still_sees_time_move
+    lockstep.alarms_and_retraces_interleave_by_game_time lockstep.sound_frames_every_5_ms_of_game_time
+    lockstep.uneven_host_work_changes_nothing dvd.lockstep_read_is_done_on_return
     gfx.mesh_list_sizes_come_from_its_indices gfx.mesh_list_with_8_bit_indices gfx.objects_stay_where_they_are)
   foreach (name IN LISTS PC_SDK_TESTS)
     add_test(NAME ${name} COMMAND pc_sdk_tests ${name})

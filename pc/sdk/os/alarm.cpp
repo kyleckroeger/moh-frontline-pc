@@ -66,7 +66,9 @@ void insert(Alarms& a, OSAlarm* key, Alarm& alarm, OSTime fire, OSAlarmHandler h
   if (alarm.period > 0) {
     const OSTime now = OSGetTime();
     fire = alarm.start;
-    if (alarm.start < now) {
+    // The SDK has <, but there the clock has always moved on by the time this runs. Here it may not have (lockstep
+    // stops it while game code runs), and an alarm put back for the moment it just fired would fire forever.
+    if (alarm.start <= now) {
       fire += alarm.period * ((now - alarm.start) / alarm.period + 1);
     }
   }
@@ -114,10 +116,28 @@ void timerThread() {
   }
 }
 
+// Lockstep (pc/os.h): the first alarm's time, unless a decrementer interrupt is already on its way.
+OSTime lockstepDue() {
+  Alarms& a = state();
+  Lock lk(sys().lock);
+  return a.queue.empty() || a.decrementerPending ? -1 : std::get<0>(*a.queue.begin());
+}
+
+void lockstepFire() {
+  Alarms& a = state();
+  Lock lk(sys().lock);
+  a.decrementerPending = true;
+  post(lk, decrementer, nullptr);
+}
+
 void startTimer(Alarms& a) {
   if (!a.timerStarted) {
     a.timerStarted = true;
-    std::thread(timerThread).detach();
+    if (sys().lockstep) {
+      addLockstepClock(lockstepDue, lockstepFire);
+    } else {
+      std::thread(timerThread).detach();
+    }
   }
 }
 

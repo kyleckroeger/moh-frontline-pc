@@ -27,6 +27,11 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
                      frames between game updates turn the view with fresh stick input. max: no limit
   --latency          print how old the turning input is when frames are presented, every 5 seconds
   --headless         draw without a window, and play no sound
+  --lockstep         for tests: game time moves only when the game waits, so the same presses give the same
+                     game every run, as fast as the PC can go. Plays no sound
+  --fingerprint FILE for tests: write a hash of game memory to FILE every frame
+  --dump-memory F+F...,PREFIX  for tests: write game memory at frames F to PREFIX<F>.bin, as the
+                     fingerprint sees it, to find where two runs differ
   --dump-frames DIR  write frames to DIR as .ppm files
   --dump-every N     write every Nth frame (default 60)
   --dump-audio FILE  write the sound to FILE as a .wav
@@ -93,6 +98,12 @@ Options parseOptions(int argc, char** argv) {
       }
     } else if (arg == "--latency") {
       o.latency = true;
+    } else if (arg == "--lockstep") {
+      o.lockstep = true;
+    } else if (arg == "--fingerprint") {
+      o.fingerprint = value();
+    } else if (arg == "--dump-memory") {
+      o.dumpMemory = value();
     } else if (arg == "--verbose") {
       o.verbose = true;
     } else if (arg == "--help" || arg == "-h") {

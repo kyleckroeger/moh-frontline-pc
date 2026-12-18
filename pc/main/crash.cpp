@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <windows.h>
 
+#include <pc/os.h>
+
 // Like windows.h's GetModuleHandle(nullptr), but a constant the handler can use.
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
@@ -63,9 +65,31 @@ void onAbort(int) {
   std::_Exit(3);
 }
 
+// Lockstep's stall report (pc/os.h): where a thread that never waits is, sampled a few times.
+void printStalled(unsigned long threadId) {
+  HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, threadId);
+  if (thread == nullptr) {
+    return;
+  }
+  for (int i = 0; i < 3; ++i) {
+    if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
+      CONTEXT context{};
+      context.ContextFlags = CONTEXT_FULL;
+      const bool got = GetThreadContext(thread, &context) != 0;
+      if (got) {
+        printFrames(context);  // the thread stays suspended meanwhile, so its stack holds still
+      }
+      ResumeThread(thread);
+    }
+    Sleep(50);
+  }
+  CloseHandle(thread);
+}
+
 __attribute__((constructor(101))) void install() {
   SetUnhandledExceptionFilter(onException);
   std::signal(SIGABRT, onAbort);
+  pcOSSetStallHook(printStalled);
 }
 
 }  // namespace
