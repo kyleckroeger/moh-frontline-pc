@@ -191,6 +191,9 @@ void trampoline(Thread* t) {
   Lock lk(s.lock);
   tlsSelf = t;
   t->hostId = hostThreadId();
+  char name[32];
+  std::snprintf(name, sizeof name, "game thread %d", static_cast<int>(t->base));
+  pcNameHostThread(name);
   waitTurn(s, lk);
   safePoint(lk);
   void* (*func)(void*) = t->func;

@@ -43,6 +43,9 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
   --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,...
                      (start a b x y z l r up down left right lookleft lookright lookup lookdown), and
                      move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down)
+  --profile FILE     sample every thread's stack about every millisecond and write where they spend
+                     CPU time to FILE at exit (tools/profile_report.py reads it)
+  --profile-from N   start sampling at frame N, past loading
   --verbose          log everything Aurora reports
 )";
 
@@ -119,6 +122,10 @@ Options parseOptions(int argc, char** argv) {
       o.fingerprint = value();
     } else if (arg == "--dump-memory") {
       o.dumpMemory = value();
+    } else if (arg == "--profile") {
+      o.profile = value();
+    } else if (arg == "--profile-from") {
+      o.profileFrom = number();
     } else if (arg == "--verbose") {
       o.verbose = true;
     } else if (arg == "--help" || arg == "-h") {

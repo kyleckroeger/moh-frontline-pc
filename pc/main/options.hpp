@@ -25,6 +25,8 @@ struct Options {
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output
   std::string fingerprint;  // write a hash of game memory here every frame
   std::string dumpMemory;   // FRAME+FRAME...,PREFIX: write those frames' game memory (fingerprint.hpp)
+  std::string profile;      // sample the threads' stacks and write them here (profiler.hpp)
+  int profileFrom = 0;      // start sampling at this frame
 };
 
 // Fills options from the command line, then MOH_FRONTLINE_DISC. Prints a

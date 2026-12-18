@@ -58,6 +58,7 @@ void retraceHandler(void*) {
 constexpr OSTime kPeriod = static_cast<OSTime>(OS_TIMER_CLOCK) * 1001 / 60000;
 
 void clock() {
+  pcNameHostThread("VI retrace clock");
   OSTime next = OSGetTime() + kPeriod;
   for (;;) {
     const OSTime now = OSGetTime();

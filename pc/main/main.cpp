@@ -9,6 +9,7 @@
 #include "keyboard.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
+#include "profiler.hpp"
 #include "restart.hpp"
 #include "smooth_view.hpp"
 
@@ -52,6 +53,7 @@ void log(AuroraLogLevel level, const char* module, const char* message, unsigned
 
 // Other game threads may be parked anywhere, so nothing is unwound.
 [[noreturn]] void quit(int code) {
+  pc::stopProfiler();
   std::fflush(nullptr);
   std::_Exit(code);
 }
@@ -85,6 +87,9 @@ void onFrame(void*, BOOL black) {
     return;
   }
   ++g_frames;
+  if (g_frames == g_options.profileFrom) {
+    pc::startProfiler(g_options.profile);
+  }
   pc::writeFingerprint(g_frames);
   pc::attachFrameView();
   pc::endMouseFrame();
@@ -135,6 +140,10 @@ void openDisc(const std::string& path) {
 
 int main(int argc, char** argv) {
   g_options = pc::parseOptions(argc, argv);
+  pcNameHostThread("main");
+  if (g_options.profileFrom == 0) {
+    pc::startProfiler(g_options.profile);
+  }
 
   if (!pc::setScriptedPresses(g_options.presses)) {
     std::fprintf(stderr, "--press: not a FRAME:BUTTON,... list: %s\n", g_options.presses.c_str());

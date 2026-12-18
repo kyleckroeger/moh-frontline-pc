@@ -6,6 +6,8 @@
 
 #include <timeapi.h>
 
+#include <pc/os.h>
+
 namespace pc::os {
 
 unsigned long hostThreadId() { return GetCurrentThreadId(); }
@@ -21,3 +23,10 @@ void useFineTimers() {
 }
 
 }  // namespace pc::os
+
+extern "C" void pcNameHostThread(const char* name) {
+  wchar_t wide[64];
+  if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, 64) > 0) {
+    SetThreadDescription(GetCurrentThread(), wide);
+  }
+}

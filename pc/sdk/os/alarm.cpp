@@ -12,6 +12,8 @@
 
 #include "os_internal.hpp"
 
+#include <pc/os.h>
+
 #include <algorithm>
 #include <chrono>
 #include <set>
@@ -99,6 +101,7 @@ void decrementer(void*) {
 }
 
 void timerThread() {
+  pcNameHostThread("alarm timer");
   Alarms& a = state();
   Lock lk(sys().lock);
   for (;;) {

@@ -78,6 +78,7 @@ The cursor is captured while the game window has focus and you're playing. It's 
 | `tools/layout_check.py` | Checks that structs read straight from game files keep the GameCube's layout on 64-bit Windows |
 | `tools/proto_check.py` | Finds calls whose declaration doesn't match the function in a way that breaks on 64-bit |
 | `tools/sdk_surface.py` | Lists every GameCube SDK function and global the game uses, and what provides each one on PC |
+| `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |
 
 `sdk_surface.py` reads the original executable, so it needs your own copy of the game: pass `--elf` with the path to `Moh2RelGC.elf`, which the decomp's `tools/import_disc.py` extracts.
@@ -109,6 +110,10 @@ The `.exe` isn't signed, so Windows' Smart App Control may block it.
 - `--dump-memory F+F...,PREFIX` writes game memory at those frames, to find where two runs differ.
 - If a lockstep run stops making progress, it prints where the game is stuck.
 - `--press` also moves the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
+
+### Profiling
+
+`--profile FILE` samples every thread's stack about once a millisecond and writes, at exit, how much CPU time each thread used and where. A stack counts only the CPU time its thread actually used, so threads that wait don't look busy. `--profile-from N` starts at frame N, past loading. Read the file in WSL with `python3 tools/profile_report.py FILE` (`--help` for options); it names the executable's frames with llvm-mingw's `llvm-symbolizer`, so give it the `.exe` the file came from with `--exe` if that isn't `build/windows/moh-frontline/moh_frontline.exe`.
 
 ## Medal of Honor: Rising Sun
 

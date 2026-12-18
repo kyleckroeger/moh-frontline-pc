@@ -71,6 +71,9 @@ void pcOSAddLockstepClock(OSTime (*due)(void), void (*fire)(void));
  * that thread's host thread id, to print where it is. */
 void pcOSSetStallHook(void (*hook)(unsigned long hostThreadId));
 
+/* Names the calling host thread, for debuggers and --profile. */
+void pcNameHostThread(const char* name);
+
 #ifdef __cplusplus
 }
 #endif

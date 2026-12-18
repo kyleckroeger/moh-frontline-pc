@@ -205,6 +205,7 @@ void postFrame(std::unique_lock<std::mutex>& lock, Clock::time_point now) {
 }
 
 void frameClock() {
+  pcNameHostThread("AX frame clock");
   std::unique_lock lock(clockLock);
   for (;;) {
     frameOver.wait(lock, [] { return frame == Frame::Idle; });

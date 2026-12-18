@@ -54,6 +54,7 @@ void report(const System& s, const char* why) {
 }
 
 void run() {
+  pcNameHostThread("lockstep");
   System& s = sys();
   std::vector<Clock> clocks;
   for (;;) {
