@@ -3,6 +3,7 @@
 
 #include <dolphin/os.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -18,6 +19,44 @@ enum class State : u16 { None = 0, Ready = 1, Running = 2, Waiting = 4, Moribund
 
 struct Thread;
 struct Mutex;
+
+using Lock = std::unique_lock<std::mutex>;
+
+// A condition variable for one waiting host thread, whose timed waits sleep until the deadline (host_timers.cpp).
+// std::condition_variable can't do that on Windows: libc++ rounds the time left down to whole milliseconds, so the
+// last millisecond of every timed wait is spent polling the clock, and a wait of a millisecond or less spins.
+class Wakeup {
+ public:
+  Wakeup();
+  ~Wakeup();
+  Wakeup(const Wakeup&) = delete;
+  Wakeup& operator=(const Wakeup&) = delete;
+
+  void notify_all();  // a notify with nobody waiting makes the next wait return at once
+  void wait(Lock& lk);
+  // Returns true when notified (or spuriously, as condition variables may), false when `until` has come: then the
+  // time may still be up to half a millisecond short of it, the host timer's tick.
+  bool wait_until(Lock& lk, std::chrono::steady_clock::time_point until);
+
+  template <typename Done>
+  void wait(Lock& lk, Done done) {
+    while (!done()) {
+      wait(lk);
+    }
+  }
+  template <typename Done>
+  bool wait_until(Lock& lk, std::chrono::steady_clock::time_point until, Done done) {
+    while (!done()) {
+      if (!wait_until(lk, until)) {
+        return done();
+      }
+    }
+    return true;
+  }
+
+ private:
+  void* event_;
+};
 
 // An OSThreadQueue: threads in wake order.
 struct WaitQueue {
@@ -51,7 +90,7 @@ struct Thread {
   bool irqEnabled = true;  // its interrupt-enable flag (MSR[EE]) while switched out
   bool started = false;    // host thread created
   unsigned long hostId = 0;  // the host thread's id, once it runs (lockstep's stall report)
-  std::condition_variable cv;
+  Wakeup cv;
 };
 
 struct Mutex {
@@ -83,8 +122,6 @@ struct System {
   std::condition_variable quiet;  // lockstep: told when the game may have stopped to wait
   OSThread defaultHandle{};
 };
-
-using Lock = std::unique_lock<std::mutex>;
 
 System& sys();
 

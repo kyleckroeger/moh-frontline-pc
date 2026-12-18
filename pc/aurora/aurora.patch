@@ -319,10 +319,32 @@ index 15f52cd..3b73183 100644
  Range push_uniform(const T& data) {
    return push_uniform(reinterpret_cast<const uint8_t*>(&data), sizeof(T));
 diff --git a/lib/gfx/render_worker.cpp b/lib/gfx/render_worker.cpp
-index 8a56d78..6acd75c 100644
+index 8a56d78..3144db2 100644
 --- a/lib/gfx/render_worker.cpp
 +++ b/lib/gfx/render_worker.cpp
-@@ -18,6 +18,7 @@ thread::Thread g_thread;
+@@ -8,16 +8,28 @@
+ 
+ #include <tracy/Tracy.hpp>
+ 
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++#endif
++
+ namespace aurora::gfx::render_worker {
+ namespace {
+ constexpr size_t QueueCapacity = 256;
+-constexpr auto IdlePumpInterval = std::chrono::milliseconds{1};
++// Without an idle callback the worker only wakes to notice a stop request, which comes with a shutdown item anyway.
++constexpr auto IdlePumpInterval = std::chrono::milliseconds{100};
+ 
+ BoundedQueue g_queue{QueueCapacity};
+ thread::Thread g_thread;
  std::atomic_bool g_running = false;
  std::atomic_size_t g_pendingItems = 0;
  std::thread::id g_workerThreadId;
@@ -330,7 +352,7 @@ index 8a56d78..6acd75c 100644
  
  void complete_sync(const std::shared_ptr<SyncState>& sync) {
    if (!sync) {
-@@ -36,7 +37,11 @@ void worker_main(std::stop_token token) {
+@@ -36,7 +48,11 @@ void worker_main(std::stop_token token) {
  
    while (true) {
      bool closed = false;
@@ -343,16 +365,77 @@ index 8a56d78..6acd75c 100644
      if (!item) {
        if (closed || token.stop_requested()) {
          break;
-@@ -98,7 +103,7 @@ bool BoundedQueue::push(QueueItem item) {
+@@ -83,7 +99,17 @@ void enqueue(QueueItem item) {
+ }
+ } // namespace
+ 
+-BoundedQueue::BoundedQueue(size_t capacity) : m_capacity(capacity) {}
++BoundedQueue::BoundedQueue(size_t capacity) : m_capacity(capacity) {
++#ifdef _WIN32
++  m_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
++#endif
++}
++
++BoundedQueue::~BoundedQueue() {
++#ifdef _WIN32
++  CloseHandle(m_wake);
++#endif
++}
+ 
+ bool BoundedQueue::push(QueueItem item) {
+   ZoneScoped;
+@@ -95,12 +121,39 @@ bool BoundedQueue::push(QueueItem item) {
+   m_items.emplace_back(std::move(item));
+   lock.unlock();
+   m_notEmpty.notify_one();
++#ifdef _WIN32
++  SetEvent(m_wake);
++#endif
    return true;
  }
  
 -std::optional<QueueItem> BoundedQueue::pop_for(std::chrono::milliseconds timeout, bool& closed) {
 +std::optional<QueueItem> BoundedQueue::pop_for(std::chrono::microseconds timeout, bool& closed) {
    std::unique_lock lock{m_mutex};
++#ifdef _WIN32
++  // libc++'s timed waits on Windows round the time left down to whole milliseconds and poll the clock for the rest,
++  // so the idle callback's waits of a millisecond or less would spin. Sleep on the queue's event and a
++  // high-resolution timer instead. The timer fires on the first tick of the system clock (every 0.5 ms while it is
++  // set) after its due time, so it is set up to a tick early, to wake by the deadline rather than up to a tick after
++  // it. Returning early is fine: the worker loops, and the idle callback asks for what is left.
++  if (!m_closed && m_items.empty() && timeout > std::chrono::microseconds::zero()) {
++    thread_local HANDLE timer = [] {
++      HANDLE t = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
++      return t != nullptr ? t : CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
++    }();
++    const auto early = std::min(timeout / 2, std::chrono::microseconds{500});
++    LARGE_INTEGER due;
++    due.QuadPart = -std::max<LONGLONG>(1, static_cast<LONGLONG>((timeout - early).count()) * 10); // relative, 100 ns
++    SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0);
++    const HANDLE handles[2] = {m_wake, timer};
++    lock.unlock();
++    if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0) {
++      CancelWaitableTimer(timer);
++    }
++    lock.lock();
++  }
++#else
    m_notEmpty.wait_for(lock, timeout, [&] { return m_closed || !m_items.empty(); });
++#endif
    closed = m_closed && m_items.empty();
-@@ -219,6 +224,8 @@ void shutdown() {
+   if (m_items.empty()) {
+     return std::nullopt;
+@@ -119,6 +172,9 @@ void BoundedQueue::close() {
+   }
+   m_notEmpty.notify_all();
+   m_notFull.notify_all();
++#ifdef _WIN32
++  SetEvent(m_wake);
++#endif
+ }
+ 
+ void BoundedQueue::reset() {
+@@ -219,6 +275,8 @@ void shutdown() {
    g_pendingItems.store(0, std::memory_order_release);
  }
  
@@ -362,11 +445,16 @@ index 8a56d78..6acd75c 100644
    enqueue({
        .type = ItemType::BeginFrame,
 diff --git a/lib/gfx/render_worker.hpp b/lib/gfx/render_worker.hpp
-index a3171e9..bc9f6d3 100644
+index a3171e9..63f3dd9 100644
 --- a/lib/gfx/render_worker.hpp
 +++ b/lib/gfx/render_worker.hpp
-@@ -43,7 +43,7 @@ public:
+@@ -41,9 +41,12 @@ struct QueueItem {
+ class BoundedQueue {
+ public:
    explicit BoundedQueue(size_t capacity);
++  ~BoundedQueue();
++  BoundedQueue(const BoundedQueue&) = delete;
++  BoundedQueue& operator=(const BoundedQueue&) = delete;
  
    bool push(QueueItem item);
 -  std::optional<QueueItem> pop_for(std::chrono::milliseconds timeout, bool& closed);
@@ -374,7 +462,17 @@ index a3171e9..bc9f6d3 100644
    void close();
    void reset();
    [[nodiscard]] size_t size() const;
-@@ -76,6 +76,10 @@ private:
+@@ -55,6 +58,9 @@ private:
+   std::condition_variable m_notFull;
+   std::deque<QueueItem> m_items;
+   bool m_closed = false;
++#ifdef _WIN32
++  void* m_wake = nullptr; // an auto-reset event for the one consumer: see pop_for
++#endif
+ };
+ 
+ class FrameSlotPool {
+@@ -76,6 +82,10 @@ private:
  void initialize();
  void shutdown();
  

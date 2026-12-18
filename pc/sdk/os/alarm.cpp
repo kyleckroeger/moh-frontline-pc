@@ -41,7 +41,7 @@ struct Alarms {
   u64 nextOrder = 0;
   bool decrementerPending = false;
   bool timerStarted = false;
-  std::condition_variable timer;
+  Wakeup timer;
 };
 
 Alarms& state() {
@@ -111,7 +111,7 @@ void timerThread() {
     }
     const OSTime wait = std::get<0>(*a.queue.begin()) - OSGetTime();
     if (wait > 0) {
-      a.timer.wait_for(lk, sleepFor(wait));
+      a.timer.wait_until(lk, std::chrono::steady_clock::now() + sleepFor(wait));
       continue;
     }
     a.decrementerPending = true;

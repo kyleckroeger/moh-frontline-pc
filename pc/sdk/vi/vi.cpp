@@ -65,7 +65,7 @@ void clock() {
     if (now < next) {
       // Capped, so a paused game clock is noticed soon.
       const OSTime wait = std::min<OSTime>(next - now, OS_TIMER_CLOCK / 100);
-      std::this_thread::sleep_for(std::chrono::nanoseconds(wait * 1'000'000'000LL / OS_TIMER_CLOCK));
+      pc::os::sleepPrecise(std::chrono::nanoseconds(wait * 1'000'000'000LL / OS_TIMER_CLOCK));
       continue;
     }
     if (!retracePending.exchange(true)) {
