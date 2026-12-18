@@ -9,6 +9,12 @@
 // The game aligns addresses to 32 bytes and more, both as pointers and as 32-bit
 // offsets from MEM1's start (pc/game_types.h), and the two agree only if the
 // start is aligned itself.
+//
+// It goes at the same address every run, where the system lets it. Game data
+// can look like a pointer into game memory: a 16-bit sample next to one that
+// matches the address's upper half. Whether it does then depends on where game
+// memory is, and a fingerprint (fingerprint.cpp), which counts such pointers as
+// offsets, would tell two runs apart that hold the same bytes.
 
 #include "game_memory.hpp"
 
@@ -17,6 +23,9 @@
 
 #include <cstdint>
 #include <cstdlib>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 extern "C" unsigned int pcGameMemorySize;
 
@@ -31,9 +40,18 @@ void AuroraInitArena();
 namespace {
 
 constexpr uintptr_t kAlignment = 64 * 1024;
+static_assert(pc::kGameMemoryAddress % kAlignment == 0);
+
+bool g_fixed = false;
 
 __attribute__((constructor(102))) void createGameMemory() {
-  void* block = std::calloc(1, pc::kGameMemory + kAlignment);
+  // Zeroed, like calloc's.
+  void* block = VirtualAlloc(reinterpret_cast<void*>(pc::kGameMemoryAddress), pc::kGameMemory,
+                             MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+  g_fixed = block != nullptr;
+  if (block == nullptr) {
+    block = std::calloc(1, pc::kGameMemory + kAlignment);
+  }
   if (block == nullptr) {
     std::abort();
   }
@@ -48,6 +66,8 @@ __attribute__((constructor(102))) void createGameMemory() {
 }  // namespace
 
 namespace pc {
+
+bool gameMemoryAtFixedAddress() { return g_fixed; }
 
 void initOS() {
   // A size of 0 makes OSInit keep the MEM1 above; it resets the arena, which the

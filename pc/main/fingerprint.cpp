@@ -29,7 +29,9 @@ std::string g_dumpPrefix;
 //  - 8 bytes at any 4-byte boundary that point into game memory or the program count as that offset;
 //  - 8 bytes at an 8-byte boundary that could be another host pointer (above 4 GB, below the top of user space,
 //    8-byte aligned) count as the order in which that value first appears.
-// Two runs that differ only in where Windows put things then compare equal.
+// Two runs that differ only in where Windows put things then compare equal. Data can pass for a pointer too, and
+// whether it does depends on where game memory and the program are; game memory is at the same address every run
+// (game_memory.cpp), so data that passes for a pointer into it does so every run.
 uintptr_t g_imageBase = 0;
 uintptr_t g_imageEnd = 0;
 std::unordered_map<uint64_t, uint64_t> g_seen;
@@ -85,6 +87,9 @@ void initFingerprint(const std::string& path, bool append, const std::string& du
       reinterpret_cast<const IMAGE_NT_HEADERS*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
   g_imageBase = reinterpret_cast<uintptr_t>(image);
   g_imageEnd = g_imageBase + nt->OptionalHeader.SizeOfImage;
+  if ((!path.empty() || !dump.empty()) && !gameMemoryAtFixedAddress()) {
+    std::fprintf(stderr, "game memory isn't at its usual address: fingerprints may differ from other runs'\n");
+  }
   if (!path.empty()) {
     g_file = std::fopen(path.c_str(), append ? "a" : "w");
     if (g_file == nullptr) {
