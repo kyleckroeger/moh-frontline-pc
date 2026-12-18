@@ -48,7 +48,7 @@ The game's logic stays exactly as on the GameCube: 59.94 updates a second, each 
 
 Above 60 frames a second, the frames between updates are the last frame drawn again, with the view turned by the stick and mouse input that has arrived since. The next update turns by exactly that amount, so turning reaches the screen within a millisecond or two of the stick moving, and the game itself is unaffected. Everything else in those frames is as the last update left it, so objects still move 60 times a second. Blending their movement between updates is planned.
 
-- `--fps N` presents at most N frames a second. The default is the display's refresh rate, and `--fps max` removes the limit. `--fps 60` shows only the game's own frames.
+- `--fps N` presents at most N frames a second. The default is the display's refresh rate. `--fps 60` shows only the game's own frames. Without tearing, no more frames can be shown than the display refreshes, so `--fps max` goes past the refresh rate only with `--no-vsync`, which shows each frame as soon as it's drawn and lets the picture tear.
 - `--latency` prints how old the turning input is when frames are presented, how soon mouse motion reaches the screen, and the snap check: how far each new game frame's view is from the turned frame shown before it. Near zero means turning doesn't jump when an update arrives.
 
 ### Mouse look

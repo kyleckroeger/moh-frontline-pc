@@ -14,6 +14,7 @@
 #include "smooth_view.hpp"
 
 #include <aurora/aurora.h>
+#include <aurora/gfx.h>
 #include <aurora/dvd.h>
 #include <aurora/event.h>
 #include <SDL3/SDL_events.h>
@@ -183,6 +184,7 @@ int main(int argc, char** argv) {
   pc::initOS();
   openDisc(g_options.disc);
   if (!g_options.headless) {
+    aurora_allow_tearing(!g_options.vsync);  // without vsync, show frames as soon as they're drawn
     pc::initSmoothView(presentRate(info.window), g_options.latency);
   }
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse,

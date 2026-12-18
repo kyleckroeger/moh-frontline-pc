@@ -32,6 +32,20 @@ index ac91e99..81af2e2 100644
  void aurora_set_log_level(AuroraLogLevel level);
  void aurora_set_pause_on_focus_lost(bool value);
  void aurora_set_background_input(bool value);
+diff --git a/include/aurora/gfx.h b/include/aurora/gfx.h
+index 94504b1..6cf5994 100644
+--- a/include/aurora/gfx.h
++++ b/include/aurora/gfx.h
+@@ -32,6 +32,9 @@ const AuroraStats* aurora_get_stats();
+ float aurora_get_fps();
+ 
+ void aurora_enable_vsync(bool enabled);
++// Without vsync, present at once and let the picture tear (immediate mode) instead of waiting for the display to
++// take a frame (mailbox mode, which some backends, D3D12 among them, pace to the refresh rate).
++void aurora_allow_tearing(bool allowed);
+ 
+ #ifdef __cplusplus
+ }
 diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
 index 60a64be..3ba382d 100644
 --- a/include/dolphin/gx/GXAurora.h
@@ -279,6 +293,39 @@ index a49f144..36d579f 100644
  };
  
  } // namespace aurora::gfx::detail
+diff --git a/lib/gfx/present_target.cpp b/lib/gfx/present_target.cpp
+index 672fb8f..0871adf 100644
+--- a/lib/gfx/present_target.cpp
++++ b/lib/gfx/present_target.cpp
+@@ -502,6 +502,15 @@ void release_sdl_surfaces(const char* reason) {
+   });
+ }
+ 
++void reselect_present_mode() noexcept {
++  const auto target = find_target(xfb_target());
++  if (!target) {
++    return;
++  }
++  std::lock_guard lock{target->configMutex};
++  ++target->revision;
++}
++
+ void set_vsync(bool enabled) noexcept {
+   const auto target = find_target(xfb_target());
+   if (!target) {
+diff --git a/lib/gfx/present_target.hpp b/lib/gfx/present_target.hpp
+index ee960cb..3d7c3cb 100644
+--- a/lib/gfx/present_target.hpp
++++ b/lib/gfx/present_target.hpp
+@@ -38,6 +38,8 @@ TargetSnapshot snapshot(PresentTargetId id, bool primary = false);
+ void submit(const Request& request);
+ void shutdown();
+ void set_vsync(bool enabled) noexcept;
++// Configures the display target again, with the present mode chosen afresh.
++void reselect_present_mode() noexcept;
+ bool bind_xfb_surface(wgpu::Surface&& surface, const AuroraSurfaceDesc& desc);
+ bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
+ 
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
 index c2e51f5..56dd517 100644
 --- a/lib/gfx/recording.cpp
@@ -528,3 +575,34 @@ index bccde64..8a067a9 100644
 +  return range;
  }
  } // namespace aurora::gx
+diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
+index 97f886f..6929b39 100644
+--- a/lib/webgpu/gpu.cpp
++++ b/lib/webgpu/gpu.cpp
+@@ -63,6 +63,7 @@ bool g_astcTexturesSupported = false;
+ bool g_textureComponentSwizzleSupported = false;
+ static std::atomic_bool g_initialized = false;
+ static std::atomic_bool g_vsyncEnabled = true;
++static std::atomic_bool g_tearingAllowed = false;
+ 
+ namespace {
+ 
+@@ -210,6 +211,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
+       return wgpu::PresentMode::FifoRelaxed;
+     }
+   } else {
++    if (g_tearingAllowed.load(std::memory_order_acquire) && supports(wgpu::PresentMode::Immediate)) {
++      return wgpu::PresentMode::Immediate;
++    }
+     // Dawn only disables CAMetalLayer displaySyncEnabled for Immediate on Metal
+     if (g_backendType != wgpu::BackendType::Metal && supports(wgpu::PresentMode::Mailbox)) {
+       return wgpu::PresentMode::Mailbox;
+@@ -1075,3 +1079,8 @@ void aurora_enable_vsync(const bool enabled) {
+   aurora::webgpu::g_vsyncEnabled.store(enabled, std::memory_order_release);
+   aurora::gfx::present::set_vsync(enabled);
+ }
++
++void aurora_allow_tearing(const bool allowed) {
++  aurora::webgpu::g_tearingAllowed.store(allowed, std::memory_order_release);
++  aurora::gfx::present::reselect_present_mode();
++}

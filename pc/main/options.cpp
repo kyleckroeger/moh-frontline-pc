@@ -22,9 +22,10 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
 
   --user DIR         keep saves and settings in DIR
   --fullscreen       start in full screen
-  --no-vsync         don't wait for the display
+  --no-vsync         don't wait for the display: show frames as soon as they're drawn, letting them tear
   --fps N            present at most N frames a second (default: the display's refresh rate). Above 60,
                      frames between game updates turn the view with fresh stick input. max: no limit
+                     but the display's refresh rate, or none with --no-vsync
   --latency          print how old the turning input is when frames are presented, and how far game frames
                      turn from the frame shown before them, every 5 seconds
   --mouse-sensitivity N  how far the mouse turns the view: 0.022 degrees per count for each unit, as in

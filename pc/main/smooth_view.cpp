@@ -452,7 +452,8 @@ void initSmoothView(int fps, bool latency) {
     return;  // the game's own frames only
   }
   g_intervalNs = fps > 0 ? 1'000'000'000LL / fps : 0;
-  // The port paces presenting itself. Without vsync Aurora presents in mailbox mode, which doesn't tear.
+  // The port paces presenting itself. Without vsync Aurora presents in mailbox mode, which doesn't tear; on D3D12 it
+  // still presents no faster than the display refreshes. Past that takes --no-vsync, which lets frames tear.
   aurora_enable_vsync(false);
   aurora_set_replay_hook(replay);
 }
