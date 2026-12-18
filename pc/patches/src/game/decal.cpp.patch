@@ -1,10 +1,28 @@
 --- a/src/game/decal.cpp
 +++ b/src/game/decal.cpp
-@@ -329,6 +329,7 @@
+@@ -99,6 +99,7 @@
+ #include "game/CBulletDecalManager.h"
+ 
+ #include "game/DwiHashMap.h"
++#include <pc/draw_tag.h>  // PC
+ 
+ static BulletDecal g_DecalList[512];
+ static CMatrix g_Ident(true);
+@@ -316,6 +317,7 @@
+ }
+ 
+ void CBulletDecalTextureBin::Link(CDmaTag*, CDmaPacket& packet) {
++    pcDrawKind(PC_DRAW_DECAL);  // PC: decals are in the world, drawn from the view alone (pc/draw_tag.h)
+     m_texture.Load(packet, 0);
+     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+     BulletDecal* decal = m_decals;
+@@ -329,7 +331,9 @@
          SendVertex(decal->m_vertices[2]);
          SendVertex(decal->m_vertices[3]);
      }
 +    GXEnd();
      GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
++    pcDrawUntag();  // PC
  }
  
+ bool CBulletDecalTextureBin::IsUsed() {

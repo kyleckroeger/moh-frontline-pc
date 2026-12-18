@@ -24,6 +24,7 @@ struct Options {
   bool smoothMotion = false;       // show the camera partway between updates (smooth_view.cpp)
   bool extrapolateMotion = false;  // or ahead of the last one, for comparison
   std::string motionLog;           // write each frame's camera position and cuts here
+  std::string blockLog;            // write each frame's block statistics here (draw_tags.cpp)
   std::vector<float> blendTest;    // redraw every frame at these alphas and compare (smooth_view.hpp)
   int blendTestFrom = 0;           // from this frame on
   double mouseSensitivity = 2.5;  // mouse.hpp: 0.022 degrees a count for each unit

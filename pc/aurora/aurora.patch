@@ -1,8 +1,8 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..90188fc 100644
+index ac91e99..11fe013 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
-@@ -198,6 +198,44 @@ const AuroraEvent* aurora_update();
+@@ -198,6 +198,81 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -39,6 +39,43 @@ index ac91e99..90188fc 100644
 +                                        uint32_t height, uint32_t bytesPerRow);
 +void aurora_set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture);
 +
++/**
++ * The block table, for moving objects in redrawn frames. While a block hook is set, each frame records every uniform
++ * block it draws with: its tag (AuroraSetDrawTag), where its matrix slots are in the frame's uniforms, which slots
++ * were loaded since the tag was set, and, for tagged blocks, those position matrices and the current one's
++ * (GXSetCurrentMtx). When the frame is finished, the render worker numbers each tagged block among its tag's blocks
++ * (ordinal), matches it with the frame before's block of the same tag and ordinal, and calls the hook with both
++ * frames. A tag whose block count changed (tagCount) has its blocks matched all the same. `prev` is null for the first frame. Untagged blocks aren't matched.
++ */
++typedef struct AuroraDrawBlock {
++  uint64_t tag;        // 0: untagged
++  uint32_t offset;     // the block's start in the frame's uniforms
++  uint32_t posOffset;  // position matrix slot 0 in the uniforms; slot i is 48 * i bytes further (3x4 floats)
++  uint32_t nrmOffset;  // normal matrix slot 0, the same
++  uint32_t ordinal;    // its place among its tag's blocks in the frame
++  uint32_t tagCount;   // how many blocks its tag has in the frame
++  int32_t prev;        // the matching block in the frame before, or -1
++  uint32_t matrices;   // where its position matrices start in AuroraBlockFrame.matrices: one per bit of posMatrices
++  uint16_t posLoaded;  // position slots loaded since the tag was set, a bit each
++  uint16_t nrmLoaded;  // normal slots
++  uint16_t posMatrices; // the slots whose matrices were kept: posLoaded and the current slot; 0 untagged
++  uint8_t currentMtx;  // the current position slot (GXSetCurrentMtx)
++  uint8_t flags;       // AURORA_BLOCK_*
++} AuroraDrawBlock;
++#define AURORA_BLOCK_PERSPECTIVE 1u
++#define AURORA_BLOCK_VIEW_LOCKED 2u    // AuroraSetViewLocked
++#define AURORA_BLOCK_ROTATION_ONLY 4u  // AuroraSetViewRotationOnly
++typedef struct AuroraBlockFrame {
++  const void* user;  // aurora_set_frame_user
++  const AuroraDrawBlock* blocks;
++  uint32_t count;
++  const float (*matrices)[3][4];
++  uint32_t matrixCount;
++  uint32_t matchNs;  // how long numbering and matching took
++} AuroraBlockFrame;
++typedef void (*AuroraBlockHook)(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev);
++void aurora_set_block_hook(AuroraBlockHook hook);
++
 +/** A replacement for the game's clock: OSGetTime and OSGetSystemTime return source() instead, in OS_TIMER_CLOCK
 + * ticks. For reproducible runs, where time advances only when the host says so. Set it before the game starts. */
 +typedef int64_t (*AuroraTimeSource)(void);
@@ -62,10 +99,10 @@ index 94504b1..6cf5994 100644
  #ifdef __cplusplus
  }
 diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
-index 60a64be..16f3b6e 100644
+index 60a64be..40b3a09 100644
 --- a/include/dolphin/gx/GXAurora.h
 +++ b/include/dolphin/gx/GXAurora.h
-@@ -111,6 +111,14 @@ extern "C" {
+@@ -111,6 +111,17 @@ extern "C" {
  /** Sets whether subsequent draws wait for pipeline compilation. Followed by a u8 boolean. */
  #define GX_AURORA_SET_DRAWS_BLOCKING 0x0042
  
@@ -73,14 +110,17 @@ index 60a64be..16f3b6e 100644
 + * u8 boolean. */
 +#define GX_AURORA_SET_VIEW_LOCKED 0x0043
 +
++/** Marks the uniform blocks of subsequent draws with the caller's tag (aurora_set_block_hook). Followed by a u64. */
++#define GX_AURORA_SET_DRAW_TAG 0x0044
++
 +/** Sets whether subsequent draws follow only the view's rotation, such as a sky box: aurora_replay_frame applies its
-+ * eye-space correction without the translation. Followed by a u8 boolean. (0x0044 is kept for draw tags.) */
++ * eye-space correction without the translation. Followed by a u8 boolean. */
 +#define GX_AURORA_SET_VIEW_ROTATION_ONLY 0x0045
 +
  /**
   * Asynchronous readback of EFB points.
   *
-@@ -202,6 +210,18 @@ void AuroraGXSync(void);
+@@ -202,6 +213,25 @@ void AuroraGXSync(void);
   */
  void AuroraSetDrawsBlocking(bool blocking);
  
@@ -96,14 +136,21 @@ index 60a64be..16f3b6e 100644
 + */
 +void AuroraSetViewRotationOnly(bool rotationOnly);
 +
++/**
++ * Tags the draws that follow with what they draw, such as an object: their uniform blocks carry the tag, a new block
++ * starts whenever it changes, and the matrix slots loaded since it was set are noted (aurora_set_block_hook). 0, the
++ * default, means untagged. Aurora gives tags no meaning but equality.
++ */
++void AuroraSetDrawTag(u64 tag);
++
  /**
   * Sets the actual render viewport in native framebuffer coordinates.
   * Overrides the automatically scaled values set by the logical GXSetViewport.
 diff --git a/lib/aurora.cpp b/lib/aurora.cpp
-index 0806828..ad06759 100644
+index 0806828..a26c1d6 100644
 --- a/lib/aurora.cpp
 +++ b/lib/aurora.cpp
-@@ -361,6 +361,12 @@ void aurora_shutdown() { aurora::shutdown(); }
+@@ -361,6 +361,13 @@ void aurora_shutdown() { aurora::shutdown(); }
  const AuroraEvent* aurora_update() { return aurora::update(); }
  bool aurora_begin_frame() { return aurora::begin_frame(); }
  void aurora_end_frame() { aurora::end_frame(); }
@@ -113,14 +160,15 @@ index 0806828..ad06759 100644
 +void aurora_set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) {
 +  aurora::gfx::set_replay_test(fixes, capture);
 +}
++void aurora_set_block_hook(AuroraBlockHook hook) { aurora::gfx::set_block_hook(hook); }
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
  
 diff --git a/lib/dolphin/gx/GXAurora.cpp b/lib/dolphin/gx/GXAurora.cpp
-index 6cfb354..d4b9c47 100644
+index 6cfb354..225191e 100644
 --- a/lib/dolphin/gx/GXAurora.cpp
 +++ b/lib/dolphin/gx/GXAurora.cpp
-@@ -56,6 +56,16 @@ void AuroraSetDrawsBlocking(bool blocking) {
+@@ -56,6 +56,21 @@ void AuroraSetDrawsBlocking(bool blocking) {
    GX_WRITE_U8(blocking);
  }
  
@@ -132,6 +180,11 @@ index 6cfb354..d4b9c47 100644
 +void AuroraSetViewRotationOnly(bool rotationOnly) {
 +  GX_WRITE_AURORA(GX_AURORA_SET_VIEW_ROTATION_ONLY);
 +  GX_WRITE_U8(rotationOnly);
++}
++
++void AuroraSetDrawTag(u64 tag) {
++  GX_WRITE_AURORA(GX_AURORA_SET_DRAW_TAG);
++  GX_WRITE_U64(tag);
 +}
 +
  void GXSetViewportRender(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
@@ -184,7 +237,7 @@ index c9da595..e736541 100644
    return system_time_to_ticks(aurora::time::wall_clock::now());
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..8109b60 100644
+index 82e25ea..10ea527 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -194,7 +247,7 @@ index 82e25ea..8109b60 100644
  #include "pipeline_cache.hpp"
  #include "readback/readback.hpp"
  #include "recording.hpp"
-@@ -213,6 +214,158 @@ void pace_frame_start() {
+@@ -213,6 +214,304 @@ void pace_frame_start() {
    }
  }
  
@@ -329,6 +382,152 @@ index 82e25ea..8109b60 100644
 +  replay_frame(frame, identity, false);
 +}
 +
++// aurora_set_block_hook. The hook is read on the FIFO thread too, to decide whether to record blocks.
++std::atomic<AuroraBlockHook> g_blockHook = nullptr;
++
++// A frame's blocks, kept for matching the next frame's with.
++struct BlockTable {
++  std::vector<AuroraDrawBlock> blocks;
++  std::vector<Mat3x4<float>> matrices;
++  std::array<uint8_t, AURORA_FRAME_USER_SIZE> user{};
++};
++
++// Open addressing from (tag, ordinal) to a block, filled once a frame. Entries of older fills count as empty, so
++// starting a frame clears nothing. The table only grows.
++class BlockKeys {
++public:
++  struct Entry {
++    uint64_t tag = 0;
++    uint32_t ordinal = 0;
++    uint32_t block = 0;
++    uint32_t count = 0;  // in a tag's first entry (ordinal 0): how many blocks the tag has so far
++    uint32_t generation = 0;
++  };
++  void start(size_t count) {
++    if (m_entries.size() < count * 2) {
++      size_t size = 1024;
++      while (size < count * 2) {
++        size *= 2;
++      }
++      m_entries.assign(size, Entry{});
++      m_mask = size - 1;
++      m_generation = 0;
++    }
++    if (++m_generation == 0) {
++      std::fill(m_entries.begin(), m_entries.end(), Entry{});
++      m_generation = 1;
++    }
++  }
++  // The key's entry, and whether it was there.
++  std::pair<Entry*, bool> find_or_add(uint64_t tag, uint32_t ordinal, uint32_t block) {
++    for (size_t i = hash(tag, ordinal) & m_mask;; i = (i + 1) & m_mask) {
++      auto& entry = m_entries[i];
++      if (entry.generation != m_generation) {
++        entry = {tag, ordinal, block, 0, m_generation};
++        return {&entry, false};
++      }
++      if (entry.tag == tag && entry.ordinal == ordinal) {
++        return {&entry, true};
++      }
++    }
++  }
++  [[nodiscard]] const Entry* find(uint64_t tag, uint32_t ordinal) const {
++    if (m_entries.empty()) {
++      return nullptr;
++    }
++    for (size_t i = hash(tag, ordinal) & m_mask;; i = (i + 1) & m_mask) {
++      const auto& entry = m_entries[i];
++      if (entry.generation != m_generation) {
++        return nullptr;
++      }
++      if (entry.tag == tag && entry.ordinal == ordinal) {
++        return &entry;
++      }
++    }
++  }
++
++private:
++  static size_t hash(uint64_t tag, uint32_t ordinal) {
++    const uint64_t h = (tag + ordinal) * 0x9E3779B97F4A7C15ull;
++    return static_cast<size_t>(h ^ (h >> 32));
++  }
++  std::vector<Entry> m_entries;
++  size_t m_mask = 0;
++  uint32_t m_generation = 0;
++};
++
++std::atomic_size_t g_blockReserve = 0;  // the last frame's block count, to reserve for the next
++BlockTable g_prevBlocks;
++bool g_hasPrevBlocks = false;
++BlockKeys g_prevKeys;  // the frame before's (tag, ordinal) -> block
++BlockKeys g_keys;
++
++// Render worker, once a frame is finished: numbers its tagged blocks, matches them with the frame before's and hands
++// both to the hook.
++void match_blocks(std::vector<AuroraDrawBlock>&& blocks, std::vector<Mat3x4<float>>&& matrices,
++                  const std::array<uint8_t, AURORA_FRAME_USER_SIZE>& user) {
++  ZoneScopedN("Match blocks");
++  const auto hook = g_blockHook.load(std::memory_order_acquire);
++  if (hook == nullptr) {
++    g_hasPrevBlocks = false;
++    return;
++  }
++  const auto start = std::chrono::steady_clock::now();
++  g_blockReserve.store(blocks.size() + blocks.size() / 8, std::memory_order_relaxed);
++  g_keys.start(blocks.size());
++  // The first entry of each block's tag, which counts the tag's blocks.
++  static std::vector<BlockKeys::Entry*> firsts;
++  firsts.resize(blocks.size());
++  BlockKeys::Entry* first = nullptr;
++  for (uint32_t i = 0; i < blocks.size(); ++i) {
++    auto& block = blocks[i];
++    if (block.tag == 0) {
++      continue;
++    }
++    // A tag's blocks usually follow each other.
++    if (first == nullptr || first->tag != block.tag) {
++      first = g_keys.find_or_add(block.tag, 0, i).first;
++    }
++    block.ordinal = first->count++;
++    firsts[i] = first;
++    if (block.ordinal != 0) {
++      g_keys.find_or_add(block.tag, block.ordinal, i);
++    }
++    const auto* before = g_hasPrevBlocks ? g_prevKeys.find(block.tag, block.ordinal) : nullptr;
++    block.prev = before != nullptr ? static_cast<int32_t>(before->block) : -1;
++  }
++  for (uint32_t i = 0; i < blocks.size(); ++i) {
++    if (blocks[i].tag != 0) {
++      blocks[i].tagCount = firsts[i]->count;
++    }
++  }
++  const auto matchNs = static_cast<uint32_t>(
++      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
++  static_assert(sizeof(Mat3x4<float>) == sizeof(float[3][4]));
++  const AuroraBlockFrame frame{
++      .user = user.data(),
++      .blocks = blocks.data(),
++      .count = static_cast<uint32_t>(blocks.size()),
++      .matrices = reinterpret_cast<const float(*)[3][4]>(matrices.data()),
++      .matrixCount = static_cast<uint32_t>(matrices.size()),
++      .matchNs = matchNs,
++  };
++  const AuroraBlockFrame prev{
++      .user = g_prevBlocks.user.data(),
++      .blocks = g_prevBlocks.blocks.data(),
++      .count = static_cast<uint32_t>(g_prevBlocks.blocks.size()),
++      .matrices = reinterpret_cast<const float(*)[3][4]>(g_prevBlocks.matrices.data()),
++      .matrixCount = static_cast<uint32_t>(g_prevBlocks.matrices.size()),
++  };
++  hook(&frame, g_hasPrevBlocks ? &prev : nullptr);
++  // This frame's table becomes the frame before's.
++  std::swap(g_prevKeys, g_keys);
++  g_prevBlocks.blocks.swap(blocks);
++  g_prevBlocks.matrices.swap(matrices);
++  g_prevBlocks.user = user;
++  g_hasPrevBlocks = true;
++}
++
 +// The render worker has nothing to do: the time it may wait before asking again.
 +std::chrono::microseconds replay_idle() {
 +  const auto hook = g_replayHook.load(std::memory_order_acquire);
@@ -353,12 +552,27 @@ index 82e25ea..8109b60 100644
  void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
    auto expected = BufferMapState::Unmapped;
    if (!g_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
-@@ -700,8 +853,32 @@ void end_frame(EndFrameCallback callback) {
+@@ -637,6 +936,10 @@ bool begin_frame() {
+   frame.frameId = g_nextFrameId++;
+   frame.frameIndex = g_frameIndex;
+   frame.stagingBuffer = *stagingSlot;
++  if (recording_blocks()) {
++    frame.blocks.reserve(g_blockReserve.load(std::memory_order_relaxed));
++    frame.blockMatrices.reserve(g_blockReserve.load(std::memory_order_relaxed) * 2);
++  }
+   prepare_recording();
+   frame.efb = efb::prepare_frame();
+   size_t bufferOffset = 0;
+@@ -700,9 +1003,38 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
 -    for (const auto& request : packet.presents) {
 -      present::submit(request);
++    // Matched after the frame is presented, off its path.
++    auto blocks = std::move(packet.blocks);
++    auto blockMatrices = std::move(packet.blockMatrices);
++    const auto user = packet.user;
 +    if (g_replayTestHook.load(std::memory_order_acquire) != nullptr) {
 +      for (const auto& request : packet.presents) {
 +        present::submit(request);
@@ -374,7 +588,7 @@ index 82e25ea..8109b60 100644
 +    const bool turn = hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
 +    if (hook != nullptr) {
 +      g_replayFrame.emplace(std::move(packet));
-+    }
+     }
 +    if (deferred) {
 +      // The idle worker's next call to the hook presents it.
 +    } else if (turn) {
@@ -385,10 +599,12 @@ index 82e25ea..8109b60 100644
 +      for (const auto& request : hook != nullptr ? g_replayFrame->presents : packet.presents) {
 +        present::submit(request);
 +      }
-     }
++    }
++    match_blocks(std::move(blocks), std::move(blockMatrices), user);
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
-@@ -715,6 +892,20 @@ void end_frame(EndFrameCallback callback) {
+     packet = {};
+@@ -715,6 +1047,24 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
@@ -401,6 +617,10 @@ index 82e25ea..8109b60 100644
 +  g_replayPresents.store(replayPresents, std::memory_order_release);
 +}
 +
++void set_block_hook(AuroraBlockHook hook) noexcept { g_blockHook.store(hook, std::memory_order_release); }
++
++bool recording_blocks() noexcept { return g_blockHook.load(std::memory_order_relaxed) != nullptr; }
++
 +void set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) noexcept {
 +  g_replayCaptureHook.store(capture, std::memory_order_release);
 +  g_replayTestHook.store(fixes, std::memory_order_release);
@@ -410,7 +630,7 @@ index 82e25ea..8109b60 100644
  
  void synchronize() { render_worker::synchronize(); }
 diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
-index 9e1152c..4f40db0 100644
+index 9e1152c..b38bf60 100644
 --- a/lib/gfx/frame.hpp
 +++ b/lib/gfx/frame.hpp
 @@ -3,6 +3,8 @@
@@ -422,16 +642,17 @@ index 9e1152c..4f40db0 100644
  #include <optional>
  
  namespace aurora::gfx::detail {
-@@ -39,4 +41,7 @@ uint32_t current_frame() noexcept;
+@@ -39,4 +41,8 @@ uint32_t current_frame() noexcept;
  void gpu_synchronize();
  void after_present() noexcept;
  float calculate_fps() noexcept;
 +void set_replay_hook(AuroraReplayHook hook) noexcept;
 +void set_replay_presents(bool replayPresents) noexcept;
 +void set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) noexcept;
++void set_block_hook(AuroraBlockHook hook) noexcept;
  } // namespace aurora::gfx
 diff --git a/lib/gfx/frame_packet.hpp b/lib/gfx/frame_packet.hpp
-index a49f144..e4bd5ca 100644
+index a49f144..854a04b 100644
 --- a/lib/gfx/frame_packet.hpp
 +++ b/lib/gfx/frame_packet.hpp
 @@ -208,6 +208,13 @@ struct FrameOp {
@@ -448,7 +669,7 @@ index a49f144..e4bd5ca 100644
  struct FramePacket {
    efb::State efb;
    RenderPassList renderPasses;
-@@ -233,6 +240,10 @@ struct FramePacket {
+@@ -233,6 +240,13 @@ struct FramePacket {
    size_t stagingBuffer = 0;
    StagingHighWater copied;
    AuroraStats stats{};
@@ -456,6 +677,9 @@ index a49f144..e4bd5ca 100644
 +  // caller's description of the frame (aurora_set_frame_user).
 +  std::vector<RecordedProjection> projections;
 +  std::array<uint8_t, AURORA_FRAME_USER_SIZE> user{};
++  // aurora_set_block_hook: the frame's uniform blocks and their kept position matrices.
++  std::vector<AuroraDrawBlock> blocks;
++  std::vector<Mat3x4<float>> blockMatrices;
  };
  
  } // namespace aurora::gfx::detail
@@ -493,16 +717,25 @@ index ee960cb..3d7c3cb 100644
  bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
  
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..69770e8 100644
+index c2e51f5..30cedda 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
-@@ -1500,6 +1500,20 @@ Range push_uniform(const uint8_t* data, size_t length) {
+@@ -1500,6 +1500,29 @@ Range push_uniform(const uint8_t* data, size_t length) {
    return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
  }
  
 +void record_projection(uint32_t offset, const Mat4x4<float>& proj, bool rotationOnly) {
 +  if (g_recorder.active()) {
 +    current_frame_packet().projections.push_back({offset, rotationOnly, proj});
++  }
++}
++
++void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count) {
++  if (g_recorder.active()) {
++    auto& frame = current_frame_packet();
++    auto& recorded = frame.blocks.emplace_back(block);
++    recorded.matrices = static_cast<uint32_t>(frame.blockMatrices.size());
++    frame.blockMatrices.insert(frame.blockMatrices.end(), matrices, matrices + count);
 +  }
 +}
 +
@@ -518,16 +751,19 @@ index c2e51f5..69770e8 100644
    ZoneScoped;
    if (!check_recording("push_storage")) {
 diff --git a/lib/gfx/recording.hpp b/lib/gfx/recording.hpp
-index 15f52cd..ca6048e 100644
+index 15f52cd..f4c1748 100644
 --- a/lib/gfx/recording.hpp
 +++ b/lib/gfx/recording.hpp
-@@ -91,6 +91,9 @@ Range push_indices(ArrayRef<T> data, size_t alignment) {
+@@ -91,6 +91,12 @@ Range push_indices(ArrayRef<T> data, size_t alignment) {
    return push_indices(reinterpret_cast<const uint8_t*>(data.data()), data.size() * sizeof(T), alignment);
  }
  Range push_uniform(const uint8_t* data, size_t length);
 +void set_frame_user(const void* data, size_t size);
 +// A perspective projection at this offset in the frame's uniforms, for aurora_replay_frame.
 +void record_projection(uint32_t offset, const Mat4x4<float>& proj, bool rotationOnly);
++// aurora_set_block_hook: whether to record uniform blocks, and a block with its kept matrices.
++bool recording_blocks() noexcept;
++void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count);
  template <typename T>
  Range push_uniform(const T& data) {
    return push_uniform(reinterpret_cast<const uint8_t*>(&data), sizeof(T));
@@ -697,10 +933,10 @@ index a3171e9..63f3dd9 100644
  void enqueue_encode_pass(uint64_t frameId, uint32_t passIndex, WorkCallback work);
  void enqueue_end_frame(uint64_t frameId, WorkCallback work);
 diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
-index e846a89..847eb79 100644
+index e846a89..5fc62b4 100644
 --- a/lib/gx/command_processor.cpp
 +++ b/lib/gx/command_processor.cpp
-@@ -714,6 +714,17 @@ void handle_aurora(ByteReader& reader) noexcept {
+@@ -714,6 +714,24 @@ void handle_aurora(ByteReader& reader) noexcept {
        g_gxState.clamp = clamp;
        g_gxState.dirty |= DirtyPipeline;
      }
@@ -708,6 +944,13 @@ index e846a89..847eb79 100644
 +    // Recorded with each uniform block (build_uniform), so a change starts a new one.
 +    if (const bool locked = reader.read<u8>() != 0; locked != g_gxState.viewLocked) {
 +      g_gxState.viewLocked = locked;
++      g_gxState.dirty |= DirtyUniform;
++    }
++  } else if (subCmd == GX_AURORA_SET_DRAW_TAG) {
++    if (const u64 tag = reader.read<u64>(); tag != g_gxState.drawTag) {
++      g_gxState.drawTag = tag;
++      g_gxState.tagPosLoaded = 0;
++      g_gxState.tagNrmLoaded = 0;
 +      g_gxState.dirty |= DirtyUniform;
 +    }
 +  } else if (subCmd == GX_AURORA_SET_VIEW_ROTATION_ONLY) {
@@ -719,23 +962,46 @@ index e846a89..847eb79 100644
      const bool blocking = reader.read<u8>() != 0;
      if (g_gxState.drawsBlocking != blocking) {
 diff --git a/lib/gx/gx.hpp b/lib/gx/gx.hpp
-index 257f127..8819e3e 100644
+index 257f127..fa12b07 100644
 --- a/lib/gx/gx.hpp
 +++ b/lib/gx/gx.hpp
-@@ -415,6 +415,8 @@ struct GXState {
+@@ -415,6 +415,11 @@ struct GXState {
  
    // Cache state
    bool drawsBlocking = false;
 +  bool viewLocked = false; // AuroraSetViewLocked
 +  bool viewRotationOnly = false; // AuroraSetViewRotationOnly
++  u64 drawTag = 0;               // AuroraSetDrawTag
++  u16 tagPosLoaded = 0;          // position matrix slots loaded since the tag was set, a bit each
++  u16 tagNrmLoaded = 0;          // and normal matrix slots
    std::array<gfx::TextureBind, MaxTextures> textures;
    u16 lastVtxSize = 0;
    GXVtxFmt lastVtxFmt = GX_MAX_VTXFMT;
+diff --git a/lib/gx/regs.cpp b/lib/gx/regs.cpp
+index 8c53e79..86d8da8 100644
+--- a/lib/gx/regs.cpp
++++ b/lib/gx/regs.cpp
+@@ -1006,6 +1006,7 @@ bool copy_xf_data(u32 addr, const u8* data, u32 len, std::endian e) noexcept {
+     CHECK(mtxIdx < MaxPnMtx, "XF: PosMtx copy oob? Should never happen; mtxIdx={}", mtxIdx);
+     CHECK(startOffset == 0 && len == 12, "XF: PosMtx sub-copy unsupported: offs={}, len={}", startOffset, len);
+     f32* flat = reinterpret_cast<f32*>(&g_gxState.pnMtx[mtxIdx].pos);
++    g_gxState.tagPosLoaded |= 1u << mtxIdx;
+     bool changed = false;
+     for (u32 i = 0; i < len; i++) {
+       changed |= store_xf_f32(flat[i], read_bits<u32>(data + i * 4, e));
+@@ -1052,6 +1053,7 @@ bool copy_xf_data(u32 addr, const u8* data, u32 len, std::endian e) noexcept {
+     CHECK(mtxIdx < MaxPnMtx, "XF: NrmMtx copy oob? Should never happen; mtxIdx={}", mtxIdx);
+     CHECK(startOffset == 0 && len == 9, "XF: NrmMtx sub-copy unsupported: offs={}, len={}", startOffset, len);
+     f32* flat = reinterpret_cast<f32*>(&g_gxState.pnMtx[mtxIdx].nrm);
++    g_gxState.tagNrmLoaded |= 1u << mtxIdx;
+     bool changed = false;
+     for (u32 i = 0; i < len; i++) {
+       // 3x3 source packed into 3x4 storage
 diff --git a/lib/gx/shader_info.cpp b/lib/gx/shader_info.cpp
-index bccde64..e207465 100644
+index bccde64..8b713c9 100644
 --- a/lib/gx/shader_info.cpp
 +++ b/lib/gx/shader_info.cpp
-@@ -598,6 +598,14 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
+@@ -598,6 +598,46 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
    static ByteBuffer buf;
    buf.clear();
    fill_uniform(buf, info);
@@ -747,6 +1013,38 @@ index bccde64..e207465 100644
 +    Mat4x4<float> proj;
 +    std::memcpy(static_cast<void*>(&proj), buf.data() + projOffset, sizeof(proj));
 +    gfx::record_projection(range.offset + projOffset, proj, g_gxState.viewRotationOnly);
++  }
++  if (gfx::recording_blocks() && range.size != 0) {
++    // fill_uniform: the projection, then the position and texture matrices, then the normal matrices.
++    const u32 posOffset = range.offset + 16 + (info.lineMode != 0 ? 16 : 0) + sizeof(Mat4x4<float>);
++    const u32 slot = std::min<u32>(g_gxState.currentPnMtx, MaxPnMtx - 1);
++    const u64 tag = g_gxState.drawTag;
++    const u16 kept = tag != 0 ? static_cast<u16>(g_gxState.tagPosLoaded | (1u << slot)) : 0;
++    std::array<Mat3x4<float>, MaxPnMtx> matrices;
++    u32 count = 0;
++    for (u32 i = 0; i < MaxPnMtx; ++i) {
++      if (kept & (1u << i)) {
++        matrices[count++] = g_gxState.pnMtx[i].pos;
++      }
++    }
++    u8 flags = 0;
++    flags |= g_gxState.projType == GX_PERSPECTIVE ? AURORA_BLOCK_PERSPECTIVE : 0;
++    flags |= g_gxState.viewLocked ? AURORA_BLOCK_VIEW_LOCKED : 0;
++    flags |= g_gxState.viewRotationOnly ? AURORA_BLOCK_ROTATION_ONLY : 0;
++    gfx::record_block(
++        AuroraDrawBlock{
++            .tag = tag,
++            .offset = range.offset,
++            .posOffset = posOffset,
++            .nrmOffset = posOffset + (MaxPnMtx + MaxTexMtx) * static_cast<u32>(sizeof(Mat3x4<float>)),
++            .prev = -1,
++            .posLoaded = g_gxState.tagPosLoaded,
++            .nrmLoaded = g_gxState.tagNrmLoaded,
++            .posMatrices = kept,
++            .currentMtx = static_cast<u8>(slot),
++            .flags = flags,
++        },
++        matrices.data(), count);
 +  }
 +  return range;
  }

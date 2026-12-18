@@ -9,7 +9,15 @@
  extern "C" int rand(void);
  
  #include "game/CVector3.h"
-@@ -107,7 +107,7 @@
+@@ -30,6 +30,7 @@
+ #include "game/CRenderList.h"
+ #include "game/CParticleSystem.h"
+ #include "game/CParticleSystemTextureBin.h"
++#include <pc/draw_tag.h>  // PC
+ #include "game/CShellMenu.h"
+ 
+ void DebugMsg(const char*, ...);
+@@ -107,7 +108,7 @@
  class CObjectPool {
  public:
      struct Node {
@@ -18,7 +26,7 @@
          Node* next;
          unsigned char unknown[12];
      };
-@@ -1178,6 +1178,7 @@
+@@ -1178,6 +1179,7 @@
  
              g_ParticleCounter++;
          }
@@ -26,3 +34,13 @@
          seconds += secondsStep;
          age += ageStep;
          emitTime += emitStep;
+@@ -1197,7 +1199,9 @@
+         load = false;
+     if (load)
+         m_textureBin->m_texture.Load(packet, 0);
++    pcDrawObject(this, PC_DRAW_PARTICLES, pc::stableAddr32(m_textureBin));  // PC: the system is its own bin
+     RenderSystem(packet);
++    pcDrawUntag();  // PC
+ }
+ 
+ void CParticleSystemManager::Link(CDmaTag*, CDmaPacket& packet) {

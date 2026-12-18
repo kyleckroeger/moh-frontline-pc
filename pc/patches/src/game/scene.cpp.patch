@@ -1,14 +1,15 @@
 --- a/src/game/scene.cpp
 +++ b/src/game/scene.cpp
-@@ -51,6 +51,7 @@
+@@ -51,6 +51,8 @@
  static const float MAX_TIME_STEP = 1.0f;
  
  #include "game/CFog.h"
 +#include <pc/view.h>  // PC
++#include <pc/draw_tag.h>  // PC
  
  /* inferred view: the event block sent with event 43 */
  struct ExclusionEventView {
-@@ -860,6 +861,11 @@
+@@ -860,6 +862,12 @@
      struct VRef { const CMatrix* p; } vr;
      vr.p = &(camera = static_cast<CCamera*>(m_camera))->m_projection;
      CDrawContext context(camera->m_worldToCamera, *vr.p, viewport.GetTMClipToView(), *screen.GetTMViewToScreen(), viewport.m_mode);
@@ -16,11 +17,26 @@
 +        float view[3][4];
 +        camera->m_worldToCamera.GetGAMECUBEMatrix34(view);
 +        pcReportView(view, camera);
++        pcDrawBegin();  // and which node draws what (pc/draw_tag.h)
 +    }
      SetupView(context, screen, viewport, fog);
      SetupFog(fog);
      m_lights.clear();
-@@ -919,6 +925,9 @@
+@@ -870,9 +878,12 @@
+     }
+     m_updating = true;
+     for (node2 = m_head; node2; node2 = node2->m_sceneNext) {
+-        if (node2->IsDrawEnabled() && node2->IsVisible(context))
++        if (node2->IsDrawEnabled() && node2->IsVisible(context)) {
++            pcDrawNode(node2);  // PC
+             node2->Draw(context);
++        }
+     }
++    pcDrawNode(0);  // PC
+     static_cast<CWorldObject*>(m_world)->DrawShadows(context);
+     ProcessCommands();
+ }
+@@ -919,6 +930,9 @@
  
  void CScene::AddNodeExtents(ISceneNode& node) {
      ISceneNode::SExtent extent;

@@ -3,6 +3,7 @@
 // pcGameMain by the build, on this thread.
 
 #include "audio_output.hpp"
+#include "draw_tags.hpp"
 #include "frame_dump.hpp"
 #include "game_memory.hpp"
 #include "fingerprint.hpp"
@@ -55,6 +56,7 @@ void log(AuroraLogLevel level, const char* module, const char* message, unsigned
 // Other game threads may be parked anywhere, so nothing is unwound.
 [[noreturn]] void quit(int code) {
   pc::stopProfiler();
+  pc::finishDrawTags(static_cast<unsigned>(std::max(g_frames, 0)));
   std::fflush(nullptr);
   std::_Exit(code);
 }
@@ -195,6 +197,9 @@ int main(int argc, char** argv) {
     motion.testDir = g_options.blendTest.empty() ? std::string() : g_options.dumpDir;
     motion.testEvery = g_options.dumpEvery;
     motion.testFrom = g_options.blendTestFrom;
+    if (g_options.smoothMotion) {
+      pc::initDrawTags(g_options.blockLog, g_options.latency);  // which object each draw is, to move objects too
+    }
     pc::initSmoothView(presentRate(info.window), g_options.latency, motion);
   }
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse,

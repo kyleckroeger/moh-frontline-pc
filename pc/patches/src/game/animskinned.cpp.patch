@@ -10,16 +10,25 @@
      unsigned char flag : 1;
  };
  
-@@ -94,6 +97,8 @@
+@@ -94,6 +97,9 @@
  
  
  
 +#include "game/AnimMotFrame.h"
++#include <pc/draw_tag.h>  // PC
 +
  class CAnimMorph;
  class CAnimSkinned;
  
-@@ -192,6 +197,18 @@
+@@ -179,6 +185,7 @@
+     g_animSkinnedCache.Update();
+     bool created;
+     AnimCacheSlot slot = g_animSkinnedCache.GetEntry(this, created);
++    pcDrawSkinCache(this, slot.matrices);  // PC: counted, to see whether a slot is taken from an object drawn before
+     m_cluster.matrices[0] = (float (*)[3][4])slot.matrices;
+     m_cluster.count = 192;
+     if (created)
+@@ -192,6 +199,18 @@
  CAnimSkinned::~CAnimSkinned() {
  }
  

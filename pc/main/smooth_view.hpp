@@ -2,6 +2,8 @@
 // turned by the stick input that has arrived since (pc/view.h).
 #pragma once
 
+#include "draw_tags.hpp"
+
 #include <string>
 #include <vector>
 
@@ -30,6 +32,16 @@ void initMotionLog(const std::string& path);
 // Game thread, just before the frame is handed to Aurora: attaches what this
 // update reported (pcReportLook, pcReportView) to the frame.
 void attachFrameView();
+
+// What a frame carries, for the block statistics (draw_tags.cpp): false if it has nothing.
+struct FrameInfo {
+  unsigned frame = 0;       // the game frame's number, from 1
+  bool hasView = false;
+  float view[3][4]{};       // world to eye
+  bool continuous = false;  // the camera moved from the frame before's without a cut, a switch or a jump
+  DrawTagCounts tags;
+};
+bool frameInfo(const void* user, FrameInfo& out);
 
 // Main thread, while the game waits: reads the controllers.
 void readFreshInput();

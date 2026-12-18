@@ -120,6 +120,7 @@ struct FrameView {
   uint64_t prevCamera;      // and the frame before
   u32 frame;                // the game frame's number, from 1
   f32 step;                 // the update's steps (pcReportUpdateStep)
+  DrawTagCounts tags;       // what the draw tag hooks saw (draw_tags.cpp)
 };
 static_assert(sizeof(FrameView) <= AURORA_FRAME_USER_SIZE);
 
@@ -847,6 +848,7 @@ void attachFrameView() {
   g_pending.cut = g_pendingCut;
   g_pending.step = g_pendingStep;
   g_pending.frame = ++g_frameCount;
+  g_pending.tags = takeDrawTagCounts();
   if (g_motionLog != nullptr) {
     const CameraMove move = cameraMove(g_pending);
     const Vec3 p = cameraPosition(g_pending.view);
@@ -874,6 +876,20 @@ void attachFrameView() {
   aurora_set_frame_user(&g_pending, sizeof(g_pending));
   g_pending = {};
   g_pendingCut = 0;
+}
+
+bool frameInfo(const void* user, FrameInfo& out) {
+  FrameView frame;
+  std::memcpy(&frame, user, sizeof(frame));
+  if (frame.frame == 0) {
+    return false;
+  }
+  out.frame = frame.frame;
+  out.hasView = frame.hasView != FALSE;
+  std::memcpy(out.view, frame.view, sizeof(out.view));
+  out.continuous = cameraMove(frame).blend;
+  out.tags = frame.tags;
+  return true;
 }
 
 void readFreshInput() {

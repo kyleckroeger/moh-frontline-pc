@@ -114,6 +114,7 @@ The `.exe` isn't signed, so Windows' Smart App Control may block it.
 - If a lockstep run stops making progress, it prints where the game is stuck.
 - `--blend-test A,B,...` checks moving the camera between updates: every game frame is presented as it is, then drawn again with the camera at each alpha (0: where it was an update earlier, 1: the frame's own) and read back. Results go to `blend_test.csv` in the `--dump-frames` folder, with the pictures every `--dump-every` frames. At alpha 1 the picture must be identical to the game's; at alpha 0 it should be closer to the frame before than the game's own frame is. `--blend-test-from N` starts at frame N.
 - `--motion-log FILE` writes each game frame's camera position, how far it moved since the frame before, and any cut the game reported.
+- `--block-log FILE`, with `--smooth-motion`, checks that each draw knows which object it is, for moving objects between updates later: a line per game frame counts its draws by kind (props, soldiers, the weapon in hand, sky, particles, tracers, the world, decals, other), how many carry their object's tag and how many match a draw of the frame before. At exit it adds how far matched objects moved and turned per update. `--latency` prints the same counts every 5 seconds.
 - `--press` also moves the player: `forward`, `back`, `strafeleft` and `straferight` push the main stick. And the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
 
 ### Profiling

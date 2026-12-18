@@ -35,6 +35,8 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
   --extrapolate-motion  for comparison: show the camera ahead of the last update instead, as if it kept
                      moving the same way; no delay, but it overshoots when the camera stops or turns
   --motion-log FILE  write each game frame's camera position, how far it moved and any cut to FILE
+  --block-log FILE   with --smooth-motion: write each game frame's draws, how many carry the object they
+                     draw and match the frame before's, to FILE, and at exit how far objects moved
   --blend-test A,B,...  for tests: present every game frame as it is, then redraw it with the camera at
                      each alpha (0: the update before, 1: the frame's own), read each back and compare
                      them with the game's frames, into DIR/blend_test.csv (--dump-frames DIR; pictures
@@ -128,6 +130,8 @@ Options parseOptions(int argc, char** argv) {
       o.blendTestFrom = number();
     } else if (arg == "--motion-log") {
       o.motionLog = value();
+    } else if (arg == "--block-log") {
+      o.blockLog = value();
     } else if (arg == "--blend-test") {
       const std::string list = value();
       size_t start = 0;
