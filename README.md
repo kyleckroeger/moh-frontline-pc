@@ -46,10 +46,13 @@ The approach is expected to change as testing produces real data.
 
 The game's logic stays exactly as on the GameCube: 59.94 updates a second, each one a whole step. Running it faster or in fractional steps would change how the game plays: timers, animation blending, AI and weapon timing all assume whole steps.
 
-Above 60 frames a second, the frames between updates are the last frame drawn again, with the view turned by the stick and mouse input that has arrived since. The next update turns by exactly that amount, so turning reaches the screen within a millisecond or two of the stick moving, and the game itself is unaffected. Everything else in those frames is as the last update left it, so objects still move 60 times a second. Blending their movement between updates is planned.
+Above 60 frames a second, the frames between updates are the last frame drawn again, with the view turned by the stick and mouse input that has arrived since. The next update turns by exactly that amount, so turning reaches the screen within a millisecond or two of the stick moving, and the game itself is unaffected. Everything else in those frames is as the last update left it, so objects still move 60 times a second. Blending their movement between updates is being built, starting with the camera.
+
+`--smooth-motion` (off by default) also moves the camera between updates: each frame shows it partway from where it was at the update before the last to where the last update put it. Walking and riding then look smooth instead of stepping 60 times a second, but where the camera is reaches the screen one update (16.7 ms) later, as a steady delay instead of one that varies between 0 and 16.7 ms: at 119 Hz the camera position on screen is about 21 ms old on average, against about 13 ms without it. Turning stays immediate. Soldiers and other objects still step 60 times a second for now, so whatever the player rides, such as the landing craft, steps against the gliding view. Respawns, being placed at a start, mounting a gun, restarts, a change of camera and jumps of more than a few steps aren't blended.
 
 - `--fps N` presents at most N frames a second. The default is the display's refresh rate. `--fps 60` shows only the game's own frames. Without tearing, no more frames can be shown than the display refreshes, so `--fps max` goes past the refresh rate only with `--no-vsync`, which shows each frame as soon as it's drawn and lets the picture tear.
-- `--latency` prints how old the turning input is when frames are presented, how soon mouse motion reaches the screen, and the snap check: how far each new game frame's view is from the turned frame shown before it. Near zero means turning doesn't jump when an update arrives.
+- `--latency` prints how old the turning input is when frames are presented, how soon mouse motion reaches the screen, and the snap check: how far each new game frame's view is from the turned frame shown before it. Near zero means turning doesn't jump when an update arrives. It also prints how old the camera position on screen is, averaged over time, with `--smooth-motion` or without.
+- `--extrapolate-motion` is for comparison: it shows the camera ahead of the last update instead, as if it kept moving the same way. That has no delay, but overshoots and jumps back whenever the camera stops or changes direction.
 
 ### Mouse look
 
@@ -109,7 +112,9 @@ The `.exe` isn't signed, so Windows' Smart App Control may block it.
 - `--fingerprint FILE` writes a hash of all of game memory every frame. Compare two runs' files to check they match, for example with extra frames on and off.
 - `--dump-memory F+F...,PREFIX` writes game memory at those frames, to find where two runs differ.
 - If a lockstep run stops making progress, it prints where the game is stuck.
-- `--press` also moves the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
+- `--blend-test A,B,...` checks moving the camera between updates: every game frame is presented as it is, then drawn again with the camera at each alpha (0: where it was an update earlier, 1: the frame's own) and read back. Results go to `blend_test.csv` in the `--dump-frames` folder, with the pictures every `--dump-every` frames. At alpha 1 the picture must be identical to the game's; at alpha 0 it should be closer to the frame before than the game's own frame is. `--blend-test-from N` starts at frame N.
+- `--motion-log FILE` writes each game frame's camera position, how far it moved since the frame before, and any cut the game reported.
+- `--press` also moves the player: `forward`, `back`, `strafeleft` and `straferight` push the main stick. And the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
 
 ### Profiling
 

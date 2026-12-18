@@ -47,7 +47,15 @@
          return true;
      }
      return false;
-@@ -1396,6 +1401,8 @@
+@@ -687,6 +692,7 @@
+ }
+ 
+ void CPlayerObject::Respawn() {
++    pcReportViewCut(PC_VIEW_CUT_RESPAWN);  // PC: don't blend the view across it (pc/view.h)
+     if (!g_bMPEndLevel) {
+         BSObject* script = (BSObject*)(GetScriptObject());
+         if (script) {
+@@ -1396,6 +1402,8 @@
          m_heightSpeed = m_heightSpeed / dt;
      }
      g_CameraOffset.d.v[2] = 0.1f + m_localCapsule.m_line.GetEnd().d.v[2];
@@ -56,7 +64,7 @@
      if (m_aiming) {
          if (m_flag396_01) {
              if (g_bInMultiplayerMode) {
-@@ -1410,8 +1417,15 @@
+@@ -1410,8 +1418,15 @@
                      pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 138));
                  else
                      pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 10));
@@ -72,7 +80,7 @@
              CPlayerWeaponObject* playerWeapon = GetCurrentPlayerWeapon();
              if (playerWeapon) {
                  float scale = 1.0f;
-@@ -1423,6 +1437,10 @@
+@@ -1423,6 +1438,10 @@
                      scale *= 2.0f;
                  pitchRate *= scale;
                  yawRate *= scale;
@@ -83,7 +91,7 @@
              }
          } else {
              pitchRate = 0.0f;
-@@ -1471,11 +1489,11 @@
+@@ -1471,11 +1490,11 @@
          }
      } else if (m_usingMountedWeapon) {
          if (m_mgIsHier) {
@@ -97,7 +105,7 @@
              view = matrix;
              CVector3 front(view.front);
              float oldAngle = MathFunAtan2F(m_mgDirection.d.v[0], m_mgDirection.d.v[1]);
-@@ -1520,8 +1538,8 @@
+@@ -1520,8 +1539,8 @@
              m_mgYaw += 6.2831855f;
          CMatrix mount;
          if (!m_mgIsHier) {
@@ -108,7 +116,7 @@
              node->m_rotation.GetMatrix(mount);
              mount.RotateZ(-m_mgYaw);
              CMatrix axis(mount);
-@@ -1623,6 +1641,14 @@
+@@ -1623,6 +1642,14 @@
                  invert = g_inputMgr.m_inverted ? -1.0f : 1.0f;
              pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 10));
              yawRate = 0.00035156251f * (float)-g_inputMgr.GetValue(m_controller, 9);
@@ -123,7 +131,7 @@
          } else {
              pitchRate = 0.0f;
              yawRate = 0.0f;
-@@ -1690,10 +1716,20 @@
+@@ -1690,10 +1717,20 @@
          if (m_deathTime > 0.0f)
              UpdateDeathSequence(dt);
      }
@@ -144,7 +152,7 @@
          if (m_yaw > (double)6.2831855f)
              m_yaw -= (double)6.2831855f;
          else if (m_yaw < -(double)6.2831855f)
-@@ -1734,7 +1770,14 @@
+@@ -1734,7 +1771,14 @@
          m_recoilPitch -= recoil;
          if (m_recoilPitch < 0.0f)
              m_recoilPitch = 0.0f;
@@ -159,7 +167,7 @@
      UpdateMovePath(dt);
      if (!m_noExplosionPush || m_flag396_01) {
          m_cameraTM.BuildRotX(-m_pitch);
-@@ -1766,7 +1809,7 @@
+@@ -1766,7 +1810,7 @@
          if (!fired && !m_weaponHidden && (m_currentWeapon >= 0 || m_usingMountedWeapon)) {
              if (fire) {
                  if (m_respawnFireDelay <= 0) {
@@ -168,7 +176,7 @@
                      m_fireValue = fire;
                      if (m_usingMountedWeapon && m_mountedWeapon != m_lastWeapon) {
                          static float osc = 0.0f;
-@@ -1795,7 +1838,7 @@
+@@ -1795,7 +1839,7 @@
                      }
                  }
              } else if (!fire && m_fireValue) {
@@ -177,7 +185,7 @@
                  if (m_usingMountedWeapon)
                      m_mountedWeapon->Shoot((EWeaponShootType)1, 0.0f, -1.0f);
                  else
-@@ -1819,7 +1862,7 @@
+@@ -1819,7 +1863,7 @@
              if (g_inputMgr.GetValue(m_controller, 13)) {
                  if (!g_bInMultiplayerMode) {
                      if (m_triggerChecks && m_grenadeHoldTime < 0.0f && m_fireDelay < 0.0f)
@@ -186,7 +194,15 @@
                  } else if (g_Shell.PassPlayersMultiPlayerControllerValue(m_controller) != 2) {
                      BSObjectTriggerEvent(m_script, 18, 0, 0, false);
                  }
-@@ -3184,9 +3227,9 @@
+@@ -2970,6 +3014,7 @@
+ }
+ 
+ void CPlayerObject::SetUsingMountedMachineGun(bool use, CStaticObject* mg) {
++    pcReportViewCut(PC_VIEW_CUT_MOUNT);  // PC: don't blend the view across it (pc/view.h)
+     if (use && !m_usingMountedWeapon && !m_mountingMG) {
+         m_weaponNode = mg;
+         m_mgIsHier = mg->AsHierObject() != 0;
+@@ -3184,9 +3229,9 @@
      if (m_currentWeapon >= 0) {
          m_weapons[m_currentWeapon]->m_drawEnabled = false;
          m_weapons[m_currentWeapon]->Shoot((EWeaponShootType)1, 0);

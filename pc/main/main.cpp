@@ -175,7 +175,10 @@ int main(int argc, char** argv) {
 
   pc::setRestartArguments(argc, argv, info.userPath);
   pc::loadRestartState(g_options);
-  pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
+  if (g_options.blendTest.empty()) {
+    pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
+  }
+  pc::initMotionLog(g_options.motionLog);
   pc::initFingerprint(g_options.fingerprint, !g_options.restartState.empty(), g_options.dumpMemory);
   if (g_options.lockstep) {
     pcOSSetLockstep();
@@ -185,7 +188,14 @@ int main(int argc, char** argv) {
   openDisc(g_options.disc);
   if (!g_options.headless) {
     aurora_allow_tearing(!g_options.vsync);  // without vsync, show frames as soon as they're drawn
-    pc::initSmoothView(presentRate(info.window), g_options.latency);
+    pc::SmoothMotion motion;
+    motion.blend = g_options.smoothMotion;
+    motion.extrapolate = g_options.extrapolateMotion;
+    motion.testAlphas = g_options.blendTest;
+    motion.testDir = g_options.blendTest.empty() ? std::string() : g_options.dumpDir;
+    motion.testEvery = g_options.dumpEvery;
+    motion.testFrom = g_options.blendTestFrom;
+    pc::initSmoothView(presentRate(info.window), g_options.latency, motion);
   }
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse,
                 pc::scriptedInput());

@@ -1,8 +1,8 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..81af2e2 100644
+index ac91e99..90188fc 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
-@@ -198,6 +198,29 @@ const AuroraEvent* aurora_update();
+@@ -198,6 +198,44 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -19,10 +19,25 @@ index ac91e99..81af2e2 100644
 + * is first presented, with waitMicros null: returning true presents the new frame turned by `fix` instead. The hook
 + * runs on the render worker thread.
 + */
-+#define AURORA_FRAME_USER_SIZE 128
++#define AURORA_FRAME_USER_SIZE 256
 +typedef bool (*AuroraReplayHook)(const void* frameUser, float fix[4][4], uint32_t* waitMicros);
 +void aurora_set_frame_user(const void* data, size_t size);
 +void aurora_set_replay_hook(AuroraReplayHook hook);
++/** While set, with a replay hook, a new frame isn't presented when it is finished, and the hook isn't called for it
++ * with waitMicros null: the hook's next call from the idle worker presents it, so the game thread doesn't wait for
++ * that redraw. */
++void aurora_set_replay_presents(bool replayPresents);
++
++/**
++ * For tests of redrawn frames: every finished frame is presented as usual. If `fixes` returns true for index -1, the
++ * frame is read back (index -1), then redrawn as aurora_set_replay_hook would, once for each index from 0 while
++ * `fixes` fills `fix` and returns true, and each redraw read back without being presented. `capture` gets the displayed picture, RGBA, 4 bytes a pixel, rows
++ * `bytesPerRow` apart. Both run on the render worker. Slow: each readback waits for the GPU. Null hooks turn it off.
++ */
++typedef bool (*AuroraReplayTestHook)(const void* frameUser, int index, float fix[4][4]);
++typedef void (*AuroraReplayCaptureHook)(const void* frameUser, int index, const uint8_t* rgba, uint32_t width,
++                                        uint32_t height, uint32_t bytesPerRow);
++void aurora_set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture);
 +
 +/** A replacement for the game's clock: OSGetTime and OSGetSystemTime return source() instead, in OS_TIMER_CLOCK
 + * ticks. For reproducible runs, where time advances only when the host says so. Set it before the game starts. */
@@ -47,10 +62,10 @@ index 94504b1..6cf5994 100644
  #ifdef __cplusplus
  }
 diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
-index 60a64be..3ba382d 100644
+index 60a64be..16f3b6e 100644
 --- a/include/dolphin/gx/GXAurora.h
 +++ b/include/dolphin/gx/GXAurora.h
-@@ -111,6 +111,10 @@ extern "C" {
+@@ -111,6 +111,14 @@ extern "C" {
  /** Sets whether subsequent draws wait for pipeline compilation. Followed by a u8 boolean. */
  #define GX_AURORA_SET_DRAWS_BLOCKING 0x0042
  
@@ -58,10 +73,14 @@ index 60a64be..3ba382d 100644
 + * u8 boolean. */
 +#define GX_AURORA_SET_VIEW_LOCKED 0x0043
 +
++/** Sets whether subsequent draws follow only the view's rotation, such as a sky box: aurora_replay_frame applies its
++ * eye-space correction without the translation. Followed by a u8 boolean. (0x0044 is kept for draw tags.) */
++#define GX_AURORA_SET_VIEW_ROTATION_ONLY 0x0045
++
  /**
   * Asynchronous readback of EFB points.
   *
-@@ -202,6 +206,12 @@ void AuroraGXSync(void);
+@@ -202,6 +210,18 @@ void AuroraGXSync(void);
   */
  void AuroraSetDrawsBlocking(bool blocking);
  
@@ -71,33 +90,48 @@ index 60a64be..3ba382d 100644
 + */
 +void AuroraSetViewLocked(bool locked);
 +
++/**
++ * Marks the draws that follow as drawn around the eye, such as a sky box: when aurora_replay_frame redraws a frame
++ * from a moved view, they follow its rotation but not its translation. Defaults to false.
++ */
++void AuroraSetViewRotationOnly(bool rotationOnly);
++
  /**
   * Sets the actual render viewport in native framebuffer coordinates.
   * Overrides the automatically scaled values set by the logical GXSetViewport.
 diff --git a/lib/aurora.cpp b/lib/aurora.cpp
-index 0806828..f520729 100644
+index 0806828..ad06759 100644
 --- a/lib/aurora.cpp
 +++ b/lib/aurora.cpp
-@@ -361,6 +361,8 @@ void aurora_shutdown() { aurora::shutdown(); }
+@@ -361,6 +361,12 @@ void aurora_shutdown() { aurora::shutdown(); }
  const AuroraEvent* aurora_update() { return aurora::update(); }
  bool aurora_begin_frame() { return aurora::begin_frame(); }
  void aurora_end_frame() { aurora::end_frame(); }
 +void aurora_set_frame_user(const void* data, size_t size) { aurora::gfx::set_frame_user(data, size); }
 +void aurora_set_replay_hook(AuroraReplayHook hook) { aurora::gfx::set_replay_hook(hook); }
++void aurora_set_replay_presents(bool replayPresents) { aurora::gfx::set_replay_presents(replayPresents); }
++void aurora_set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) {
++  aurora::gfx::set_replay_test(fixes, capture);
++}
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
  
 diff --git a/lib/dolphin/gx/GXAurora.cpp b/lib/dolphin/gx/GXAurora.cpp
-index 6cfb354..ce5e892 100644
+index 6cfb354..d4b9c47 100644
 --- a/lib/dolphin/gx/GXAurora.cpp
 +++ b/lib/dolphin/gx/GXAurora.cpp
-@@ -56,6 +56,11 @@ void AuroraSetDrawsBlocking(bool blocking) {
+@@ -56,6 +56,16 @@ void AuroraSetDrawsBlocking(bool blocking) {
    GX_WRITE_U8(blocking);
  }
  
 +void AuroraSetViewLocked(bool locked) {
 +  GX_WRITE_AURORA(GX_AURORA_SET_VIEW_LOCKED);
 +  GX_WRITE_U8(locked);
++}
++
++void AuroraSetViewRotationOnly(bool rotationOnly) {
++  GX_WRITE_AURORA(GX_AURORA_SET_VIEW_ROTATION_ONLY);
++  GX_WRITE_U8(rotationOnly);
 +}
 +
  void GXSetViewportRender(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
@@ -150,7 +184,7 @@ index c9da595..e736541 100644
    return system_time_to_ticks(aurora::time::wall_clock::now());
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..00e3972 100644
+index 82e25ea..8109b60 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -160,25 +194,33 @@ index 82e25ea..00e3972 100644
  #include "pipeline_cache.hpp"
  #include "readback/readback.hpp"
  #include "recording.hpp"
-@@ -213,6 +214,62 @@ void pace_frame_start() {
+@@ -213,6 +214,158 @@ void pace_frame_start() {
    }
  }
  
-+// aurora_replay_frame. Render worker only, but the hook.
++// aurora_replay_frame. Render worker only, but the hooks.
 +std::atomic<AuroraReplayHook> g_replayHook = nullptr;
++std::atomic<AuroraReplayTestHook> g_replayTestHook = nullptr;
++std::atomic<AuroraReplayCaptureHook> g_replayCaptureHook = nullptr;
++std::atomic_bool g_replayPresents = false;
 +std::optional<FramePacket> g_replayFrame;
 +
-+// Redraws g_replayFrame with its perspective projections multiplied by `fix`, and presents it. Its uniforms, vertices
-+// and textures are still on the GPU: the next frame's own copies are submitted after this.
-+void replay_frame(const Mat4x4<float>& fix) {
++// Redraws `frame` with its perspective projections multiplied by `fix`, and presents it unless `present` is false.
++// Its uniforms, vertices and textures are still on the GPU: the next frame's own copies are submitted after this.
++void replay_frame(FramePacket& frame, const Mat4x4<float>& fix, bool present = true) {
 +  ZoneScopedN("Replay frame");
-+  auto& frame = *g_replayFrame;
 +  auto& res = resources();
-+  for (const auto& [offset, proj] : frame.projections) {
++  // Draws around the eye (AuroraSetViewRotationOnly) take fix without its translation.
++  Mat4x4<float> rotationFix = fix;
++  for (int r = 0; r < 3; ++r) {
++    rotationFix[r][3] = 0.0f;
++  }
++  for (const auto& [offset, rotationOnly, proj] : frame.projections) {
++    const auto& f = rotationOnly ? rotationFix : fix;
 +    Mat4x4<float> out;
 +    for (int r = 0; r < 4; ++r) {
 +      for (int c = 0; c < 4; ++c) {
-+        out[r][c] = proj[r][0] * fix[0][c] + proj[r][1] * fix[1][c] + proj[r][2] * fix[2][c] + proj[r][3] * fix[3][c];
++        out[r][c] = proj[r][0] * f[0][c] + proj[r][1] * f[1][c] + proj[r][2] * f[2][c] + proj[r][3] * f[3][c];
 +      }
 +    }
 +    g_queue.WriteBuffer(res.uniformBuffer, offset, &out, sizeof(out));
@@ -194,9 +236,97 @@ index 82e25ea..00e3972 100644
 +  constexpr wgpu::CommandBufferDescriptor commandsDescriptor{.label = "Replay command buffer"};
 +  const auto commands = encoder.Finish(&commandsDescriptor);
 +  g_queue.Submit(1, &commands);
-+  for (const auto& request : frame.presents) {
-+    present::submit(request);
++  if (present) {
++    for (const auto& request : frame.presents) {
++      present::submit(request);
++    }
 +  }
++}
++
++// aurora_set_replay_test: reads back the picture `frame` presents and hands it to the capture hook. Waits for the GPU.
++void capture_replay(const FramePacket& frame, int index) {
++  ZoneScopedN("Capture replay");
++  const auto capture = g_replayCaptureHook.load(std::memory_order_acquire);
++  const present::Request* shown = nullptr;
++  for (const auto& request : frame.presents) {
++    if (shown == nullptr || request.primary) {
++      shown = &request;
++    }
++  }
++  if (capture == nullptr || shown == nullptr || !shown->source.texture) {
++    return;
++  }
++  const auto& source = shown->source;
++  const bool bgra = source.format == wgpu::TextureFormat::BGRA8Unorm;
++  if (!bgra && source.format != wgpu::TextureFormat::RGBA8Unorm) {
++    Log.warn("capture_replay: can't read back format {}", magic_enum::enum_name(source.format));
++    return;
++  }
++  const uint32_t width = source.size.width;
++  const uint32_t height = source.size.height;
++  const uint32_t bytesPerRow = AURORA_ALIGN(width * 4, 256);
++  const uint64_t size = static_cast<uint64_t>(bytesPerRow) * height;
++  const wgpu::BufferDescriptor bufferDescriptor{
++      .label = "Replay capture",
++      .usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst,
++      .size = size,
++  };
++  const auto buffer = g_device.CreateBuffer(&bufferDescriptor);
++  constexpr wgpu::CommandEncoderDescriptor encoderDescriptor{.label = "Replay capture encoder"};
++  auto encoder = g_device.CreateCommandEncoder(&encoderDescriptor);
++  const wgpu::TexelCopyTextureInfo from{.texture = source.texture};
++  const wgpu::TexelCopyBufferInfo to{
++      .layout = {.offset = 0, .bytesPerRow = bytesPerRow, .rowsPerImage = height},
++      .buffer = buffer,
++  };
++  const wgpu::Extent3D extent{width, height, 1};
++  encoder.CopyTextureToBuffer(&from, &to, &extent);
++  const auto commands = encoder.Finish();
++  g_queue.Submit(1, &commands);
++  bool mapped = false;
++  const auto future = buffer.MapAsync(wgpu::MapMode::Read, 0, size, wgpu::CallbackMode::WaitAnyOnly,
++                                      [&mapped](wgpu::MapAsyncStatus status, wgpu::StringView) {
++                                        mapped = status == wgpu::MapAsyncStatus::Success;
++                                      });
++  g_instance.WaitAny(future, UINT64_MAX);
++  if (!mapped) {
++    Log.warn("capture_replay: mapping failed");
++    return;
++  }
++  const auto* data = static_cast<const uint8_t*>(buffer.GetConstMappedRange(0, size));
++  if (bgra) {
++    std::vector<uint8_t> rgba(data, data + size);
++    for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
++      std::swap(rgba[i], rgba[i + 2]);
++    }
++    capture(frame.user.data(), index, rgba.data(), width, height, bytesPerRow);
++  } else {
++    capture(frame.user.data(), index, data, width, height, bytesPerRow);
++  }
++  buffer.Unmap();
++}
++
++// aurora_set_replay_test: the frame, then each redraw the test asks for, read back.
++void test_replays(FramePacket& frame) {
++  const auto fixes = g_replayTestHook.load(std::memory_order_acquire);
++  float fix[4][4]{};
++  if (!fixes(frame.user.data(), -1, fix)) {
++    return;
++  }
++  capture_replay(frame, -1);
++  for (int index = 0; fixes(frame.user.data(), index, fix); ++index) {
++    Mat4x4<float> matrix;
++    std::memcpy(static_cast<void*>(&matrix), fix, sizeof(matrix));
++    replay_frame(frame, matrix, false);
++    capture_replay(frame, index);
++    std::memset(fix, 0, sizeof(fix));
++  }
++  // As the frame left them, for anything the next frame reads, such as copies of the picture.
++  Mat4x4<float> identity{};
++  for (int i = 0; i < 4; ++i) {
++    identity[i][i] = 1.0f;
++  }
++  replay_frame(frame, identity, false);
 +}
 +
 +// The render worker has nothing to do: the time it may wait before asking again.
@@ -214,7 +344,7 @@ index 82e25ea..00e3972 100644
 +  if (hook(g_replayFrame->user.data(), fix, &waitMicros)) {
 +    Mat4x4<float> matrix;
 +    std::memcpy(static_cast<void*>(&matrix), fix, sizeof(matrix));
-+    replay_frame(matrix);
++    replay_frame(*g_replayFrame, matrix);
 +    return std::chrono::microseconds{0};
 +  }
 +  return std::chrono::microseconds{waitMicros};
@@ -223,31 +353,42 @@ index 82e25ea..00e3972 100644
  void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
    auto expected = BufferMapState::Unmapped;
    if (!g_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
-@@ -700,8 +757,21 @@ void end_frame(EndFrameCallback callback) {
+@@ -700,8 +853,32 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
 -    for (const auto& request : packet.presents) {
 -      present::submit(request);
++    if (g_replayTestHook.load(std::memory_order_acquire) != nullptr) {
++      for (const auto& request : packet.presents) {
++        present::submit(request);
++      }
++      test_replays(packet);
++    }
 +    // The replay hook may turn the new frame before it is first presented: it is then drawn again, turned.
-+    const auto hook = g_replayHook.load(std::memory_order_acquire);
++    const auto hook = g_replayTestHook.load(std::memory_order_acquire) == nullptr
++                          ? g_replayHook.load(std::memory_order_acquire)
++                          : nullptr;
 +    float fix[4][4]{};
-+    const bool turn = hook != nullptr && hook(packet.user.data(), fix, nullptr);
++    const bool deferred = hook != nullptr && g_replayPresents.load(std::memory_order_acquire);
++    const bool turn = hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
 +    if (hook != nullptr) {
 +      g_replayFrame.emplace(std::move(packet));
 +    }
-+    if (turn) {
++    if (deferred) {
++      // The idle worker's next call to the hook presents it.
++    } else if (turn) {
 +      Mat4x4<float> matrix;
 +      std::memcpy(static_cast<void*>(&matrix), fix, sizeof(matrix));
-+      replay_frame(matrix);
-+    } else {
++      replay_frame(*g_replayFrame, matrix);
++    } else if (g_replayTestHook.load(std::memory_order_acquire) == nullptr) {
 +      for (const auto& request : hook != nullptr ? g_replayFrame->presents : packet.presents) {
 +        present::submit(request);
 +      }
      }
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
-@@ -715,6 +785,11 @@ void end_frame(EndFrameCallback callback) {
+@@ -715,6 +892,20 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
@@ -256,11 +397,20 @@ index 82e25ea..00e3972 100644
 +  render_worker::set_idle_callback(hook != nullptr ? replay_idle : nullptr);
 +}
 +
++void set_replay_presents(bool replayPresents) noexcept {
++  g_replayPresents.store(replayPresents, std::memory_order_release);
++}
++
++void set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) noexcept {
++  g_replayCaptureHook.store(capture, std::memory_order_release);
++  g_replayTestHook.store(fixes, std::memory_order_release);
++}
++
  void gpu_synchronize() { render_worker::synchronize(); }
  
  void synchronize() { render_worker::synchronize(); }
 diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
-index 9e1152c..9f2d082 100644
+index 9e1152c..4f40db0 100644
 --- a/lib/gfx/frame.hpp
 +++ b/lib/gfx/frame.hpp
 @@ -3,6 +3,8 @@
@@ -272,23 +422,39 @@ index 9e1152c..9f2d082 100644
  #include <optional>
  
  namespace aurora::gfx::detail {
-@@ -39,4 +41,5 @@ uint32_t current_frame() noexcept;
+@@ -39,4 +41,7 @@ uint32_t current_frame() noexcept;
  void gpu_synchronize();
  void after_present() noexcept;
  float calculate_fps() noexcept;
 +void set_replay_hook(AuroraReplayHook hook) noexcept;
++void set_replay_presents(bool replayPresents) noexcept;
++void set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) noexcept;
  } // namespace aurora::gfx
 diff --git a/lib/gfx/frame_packet.hpp b/lib/gfx/frame_packet.hpp
-index a49f144..36d579f 100644
+index a49f144..e4bd5ca 100644
 --- a/lib/gfx/frame_packet.hpp
 +++ b/lib/gfx/frame_packet.hpp
-@@ -233,6 +233,10 @@ struct FramePacket {
+@@ -208,6 +208,13 @@ struct FrameOp {
+ 
+ using RenderPassList = std::deque<RenderPass>;
+ 
++// A perspective projection in a frame's uniforms, for aurora_replay_frame.
++struct RecordedProjection {
++  uint32_t offset;
++  bool rotationOnly; // AuroraSetViewRotationOnly
++  Mat4x4<float> proj;
++};
++
+ struct FramePacket {
+   efb::State efb;
+   RenderPassList renderPasses;
+@@ -233,6 +240,10 @@ struct FramePacket {
    size_t stagingBuffer = 0;
    StagingHighWater copied;
    AuroraStats stats{};
 +  // For aurora_replay_frame: where each perspective projection is in `uniforms`, as recorded, and the
 +  // caller's description of the frame (aurora_set_frame_user).
-+  std::vector<std::pair<uint32_t, Mat4x4<float>>> projections;
++  std::vector<RecordedProjection> projections;
 +  std::array<uint8_t, AURORA_FRAME_USER_SIZE> user{};
  };
  
@@ -327,16 +493,16 @@ index ee960cb..3d7c3cb 100644
  bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
  
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..56dd517 100644
+index c2e51f5..69770e8 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
 @@ -1500,6 +1500,20 @@ Range push_uniform(const uint8_t* data, size_t length) {
    return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
  }
  
-+void record_projection(uint32_t offset, const Mat4x4<float>& proj) {
++void record_projection(uint32_t offset, const Mat4x4<float>& proj, bool rotationOnly) {
 +  if (g_recorder.active()) {
-+    current_frame_packet().projections.emplace_back(offset, proj);
++    current_frame_packet().projections.push_back({offset, rotationOnly, proj});
 +  }
 +}
 +
@@ -352,7 +518,7 @@ index c2e51f5..56dd517 100644
    ZoneScoped;
    if (!check_recording("push_storage")) {
 diff --git a/lib/gfx/recording.hpp b/lib/gfx/recording.hpp
-index 15f52cd..3b73183 100644
+index 15f52cd..ca6048e 100644
 --- a/lib/gfx/recording.hpp
 +++ b/lib/gfx/recording.hpp
 @@ -91,6 +91,9 @@ Range push_indices(ArrayRef<T> data, size_t alignment) {
@@ -361,7 +527,7 @@ index 15f52cd..3b73183 100644
  Range push_uniform(const uint8_t* data, size_t length);
 +void set_frame_user(const void* data, size_t size);
 +// A perspective projection at this offset in the frame's uniforms, for aurora_replay_frame.
-+void record_projection(uint32_t offset, const Mat4x4<float>& proj);
++void record_projection(uint32_t offset, const Mat4x4<float>& proj, bool rotationOnly);
  template <typename T>
  Range push_uniform(const T& data) {
    return push_uniform(reinterpret_cast<const uint8_t*>(&data), sizeof(T));
@@ -531,10 +697,10 @@ index a3171e9..63f3dd9 100644
  void enqueue_encode_pass(uint64_t frameId, uint32_t passIndex, WorkCallback work);
  void enqueue_end_frame(uint64_t frameId, WorkCallback work);
 diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
-index e846a89..169f7ba 100644
+index e846a89..847eb79 100644
 --- a/lib/gx/command_processor.cpp
 +++ b/lib/gx/command_processor.cpp
-@@ -714,6 +714,12 @@ void handle_aurora(ByteReader& reader) noexcept {
+@@ -714,6 +714,17 @@ void handle_aurora(ByteReader& reader) noexcept {
        g_gxState.clamp = clamp;
        g_gxState.dirty |= DirtyPipeline;
      }
@@ -544,23 +710,29 @@ index e846a89..169f7ba 100644
 +      g_gxState.viewLocked = locked;
 +      g_gxState.dirty |= DirtyUniform;
 +    }
++  } else if (subCmd == GX_AURORA_SET_VIEW_ROTATION_ONLY) {
++    if (const bool rotationOnly = reader.read<u8>() != 0; rotationOnly != g_gxState.viewRotationOnly) {
++      g_gxState.viewRotationOnly = rotationOnly;
++      g_gxState.dirty |= DirtyUniform;
++    }
    } else if (subCmd == GX_AURORA_SET_DRAWS_BLOCKING) {
      const bool blocking = reader.read<u8>() != 0;
      if (g_gxState.drawsBlocking != blocking) {
 diff --git a/lib/gx/gx.hpp b/lib/gx/gx.hpp
-index 257f127..4b24f41 100644
+index 257f127..8819e3e 100644
 --- a/lib/gx/gx.hpp
 +++ b/lib/gx/gx.hpp
-@@ -415,6 +415,7 @@ struct GXState {
+@@ -415,6 +415,8 @@ struct GXState {
  
    // Cache state
    bool drawsBlocking = false;
 +  bool viewLocked = false; // AuroraSetViewLocked
++  bool viewRotationOnly = false; // AuroraSetViewRotationOnly
    std::array<gfx::TextureBind, MaxTextures> textures;
    u16 lastVtxSize = 0;
    GXVtxFmt lastVtxFmt = GX_MAX_VTXFMT;
 diff --git a/lib/gx/shader_info.cpp b/lib/gx/shader_info.cpp
-index bccde64..8a067a9 100644
+index bccde64..e207465 100644
 --- a/lib/gx/shader_info.cpp
 +++ b/lib/gx/shader_info.cpp
 @@ -598,6 +598,14 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
@@ -574,7 +746,7 @@ index bccde64..8a067a9 100644
 +    const u32 projOffset = 16 + (info.lineMode != 0 ? 16 : 0);
 +    Mat4x4<float> proj;
 +    std::memcpy(static_cast<void*>(&proj), buf.data() + projOffset, sizeof(proj));
-+    gfx::record_projection(range.offset + projOffset, proj);
++    gfx::record_projection(range.offset + projOffset, proj, g_gxState.viewRotationOnly);
 +  }
 +  return range;
  }

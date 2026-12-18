@@ -15,7 +15,7 @@
 +    {  // PC: the view this frame is drawn from, for turning it between updates (pc/view.h)
 +        float view[3][4];
 +        camera->m_worldToCamera.GetGAMECUBEMatrix34(view);
-+        pcReportView(view);
++        pcReportView(view, camera);
 +    }
      SetupView(context, screen, viewport, fog);
      SetupFog(fog);

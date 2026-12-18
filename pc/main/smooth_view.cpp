@@ -12,7 +12,7 @@
 //
 // Everything else in a redrawn frame is as the update left it: objects move 60
 // times a second. The gun in hand is drawn view-locked
-// (player_weapon_object.cpp), so it stays put while the world turns.
+// (the weapon render bin, dmesh.cpp), so it stays put while the world turns.
 //
 // To predict the turn, the player's update reports how it turned
 // (CPlayerObject::BeginUpdate, pcReportLook): the scales from the input
@@ -30,6 +30,34 @@
 // the frame before show it; so a new frame, too, is presented turned by the
 // motion its update didn't take (Aurora asks before presenting it), or it
 // would jump back by that motion until the next redrawn frame.
+//
+// Moving the camera (--smooth-motion, off by default) is shown differently from
+// turning: there is no input to predict it from that the game's movement would
+// follow exactly (collisions, slopes, speed-ups), so a frame instead shows the
+// camera's position partway between the last two updates, the view a frame
+// was drawn from moved back towards the update before it. A new game frame
+// starts at the last update's position (alpha 0) and reaches its own as the
+// next update is due (alpha 1). That delays where the camera is by one update,
+// 16.7 ms, but not where it looks: turning is shown at once, as without it. The
+// correction is one eye-space translation, C = V_shown * V_N^-1 = translate by
+// R_N * (p_N - p_shown), so it goes into the same projection fix as the turn
+// and moves everything drawn from the view: the world, objects, decals,
+// lights and fog, all at once. The sky is drawn around the eye
+// (AuroraSetViewRotationOnly) and only turns. Objects themselves still move 60
+// times a second, so whatever carries the camera, such as the landing craft,
+// steps against the gliding view until objects are blended too. The game reports cuts (pcReportViewCut) and which camera it
+// draws from, and a frame isn't blended across a cut, a camera switch, a
+// frame without a view, or a jump longer than kMaxCameraStep.
+// --extrapolate-motion, for comparison only, shows the camera ahead instead:
+// where it would be if it kept the last update's velocity, without the delay
+// but overshooting whenever it stops or turns.
+//
+// --latency reports how old the camera position on screen is, averaged over
+// time, either way.
+//
+// --motion-log writes each update's camera position and cuts, to set the
+// limits from. --blend-test redraws every game frame at fixed alphas, reads
+// each back and compares it with the game's own frames (blend_test.csv).
 //
 // --latency also reports the snap check: when a new game frame is presented
 // after turned frames, how far its own view is from the last turned frame's.
@@ -52,7 +80,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
+#include <string>
+#include <vector>
 
 namespace pc {
 namespace {
@@ -65,6 +96,12 @@ constexpr double kUpdateNs = 1e9 * 1001.0 / 60000.0;
 // The player's pitch limit (CPlayerObject::BeginUpdate).
 constexpr float kPitchLimit = 1.45f;
 
+// The longest camera move between two updates that is still blended, in the game's units. On Omaha Beach
+// (--motion-log) the landing craft moves the camera about 0.04 an update, wading about 0.02 and running up the beach
+// about 0.09, 0.12 at most. The scripted camera cuts the game doesn't report (pcReportViewCut), at the level's start
+// and around the landing, jump 100-200. A longer move than this is taken for a cut.
+constexpr double kMaxCameraStep = 1.0;
+
 int64_t now() { return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count(); }
 
 // What a frame carries (aurora_set_frame_user).
@@ -75,12 +112,32 @@ struct FrameView {
   s32 lookLeadNs;           // how long before frameNs the update turned the view
   int64_t frameNs;          // when the frame was handed to Aurora
   MouseTotals mouseTaken;   // the mouse motion updates had taken by then
+  // For moving the camera between updates: the view of the frame before, if it had one.
+  f32 prevView[3][4];
+  BOOL hasPrevView;
+  u32 cut;                  // PC_VIEW_CUT_*: the view jumped in this update
+  uint64_t camera;          // the camera the frame is drawn from
+  uint64_t prevCamera;      // and the frame before
+  u32 frame;                // the game frame's number, from 1
+  f32 step;                 // the update's steps (pcReportUpdateStep)
 };
 static_assert(sizeof(FrameView) <= AURORA_FRAME_USER_SIZE);
 
 // Game thread: what this update has reported so far.
 FrameView g_pending{};
 int64_t g_pendingLookNs = 0;
+f32 g_pendingStep = 1.0f;
+u32 g_pendingCut = 0;
+// Game thread: the last frame's view, camera and number.
+f32 g_lastView[3][4]{};
+BOOL g_lastHasView = FALSE;
+uint64_t g_lastCamera = 0;
+u32 g_frameCount = 0;
+int64_t g_lastFrameNs = 0;
+std::FILE* g_motionLog = nullptr;
+
+enum class Motion { Off, Blend, Extrapolate };
+Motion g_motion = Motion::Off;
 
 // Main thread writes, render worker reads.
 std::mutex g_inputLock;
@@ -116,6 +173,20 @@ double g_mouseAgeMaxMs = 0.0;
 int64_t g_snaps = 0;  // new game frames checked against the last turned frame
 double g_snapDeg = 0.0;
 double g_snapMaxDeg = 0.0;
+// How old the camera position on screen is: what each presented frame shows, held until the next is presented.
+int64_t g_shownAtNs = 0;    // when the frame on screen was presented
+int64_t g_shownTimeNs = 0;  // the moment of the game its camera position is from
+bool g_shownValid = false;
+double g_ageIntegral = 0.0;  // ms * ms
+double g_ageTimeMs = 0.0;
+double g_ageMaxMs = 0.0;
+double g_firstShownMs = 0.0;  // how long after a game frame is handed to Aurora its first picture is presented
+int64_t g_firstShown = 0;
+int64_t g_moved = 0;         // presented frames whose camera position was moved
+int64_t g_presented = 0;
+int64_t g_cuts = 0;          // game frames not blended: a cut, a camera switch or a jump
+int64_t g_backwards = 0;     // frames whose camera position was from earlier than the frame before's
+int64_t g_alphaBins[5]{};    // alpha of moved frames, in fifths
 
 // CGCDevice::Update: the device's analog byte for one of the sticks' axes.
 u8 analogByte(const PADStatus& pad, unsigned input) {
@@ -277,6 +348,18 @@ void printLatency(int64_t t) {
                  "(%lld frames)\n",
                  g_snapDeg / g_snaps, g_snapMaxDeg, static_cast<long long>(g_snaps));
   }
+  if (g_ageTimeMs > 0.0) {
+    std::fprintf(stderr,
+                 "camera: position on screen %.2f ms old on average, %.2f ms at most; game frames first shown %.2f ms "
+                 "after they're handed over; %.0f%% of %lld presented frames moved, %lld game frames cut, %lld went "
+                 "back in time; alpha in fifths %lld %lld %lld %lld %lld\n",
+                 g_ageIntegral / g_ageTimeMs, g_ageMaxMs, g_firstShownMs / std::max<int64_t>(g_firstShown, 1),
+                 100.0 * g_moved / std::max<int64_t>(g_presented, 1), static_cast<long long>(g_presented),
+                 static_cast<long long>(g_cuts), static_cast<long long>(g_backwards),
+                 static_cast<long long>(g_alphaBins[0]), static_cast<long long>(g_alphaBins[1]),
+                 static_cast<long long>(g_alphaBins[2]), static_cast<long long>(g_alphaBins[3]),
+                 static_cast<long long>(g_alphaBins[4]));
+  }
   if (g_stickReplays > 0) {
     std::fprintf(stderr,
                  "frames: %.0f/s from the game (%.0f%% with the player's view), %.0f/s redrawn; turning input %.2f ms "
@@ -301,6 +384,68 @@ void printLatency(int64_t t) {
   g_snaps = 0;
   g_snapDeg = 0.0;
   g_snapMaxDeg = 0.0;
+  g_ageIntegral = 0.0;
+  g_ageTimeMs = 0.0;
+  g_ageMaxMs = 0.0;
+  g_firstShownMs = 0.0;
+  g_firstShown = 0;
+  g_moved = 0;
+  g_presented = 0;
+  g_cuts = 0;
+  g_backwards = 0;
+  std::fill(std::begin(g_alphaBins), std::end(g_alphaBins), 0);
+}
+
+// The camera's position in the world, from a world-to-eye matrix: p = -R^-1 * t.
+Vec3 cameraPosition(const f32 view[3][4]) {
+  const double a = view[0][0], b = view[0][1], c = view[0][2];
+  const double d = view[1][0], e = view[1][1], f = view[1][2];
+  const double g = view[2][0], h = view[2][1], i = view[2][2];
+  const double det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  if (std::fabs(det) < 1e-12) {
+    return {0.0, 0.0, 0.0};
+  }
+  const double inv[3][3] = {{(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det},
+                            {(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det},
+                            {(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det}};
+  const double t[3] = {view[0][3], view[1][3], view[2][3]};
+  return {-(inv[0][0] * t[0] + inv[0][1] * t[1] + inv[0][2] * t[2]),
+          -(inv[1][0] * t[0] + inv[1][1] * t[1] + inv[1][2] * t[2]),
+          -(inv[2][0] * t[0] + inv[2][1] * t[1] + inv[2][2] * t[2])};
+}
+
+// How a frame's camera moved since the frame before: the move in the frame's eye space, R_N * (p_N - p_N-1).
+struct CameraMove {
+  bool blend = false;  // false: a cut, a camera switch, a jump, or no view to blend from
+  double eye[3]{};
+  double length = 0.0;  // in the world
+};
+
+CameraMove cameraMove(const FrameView& frame) {
+  CameraMove move;
+  if (!frame.hasView || !frame.hasPrevView) {
+    return move;
+  }
+  const Vec3 now = cameraPosition(frame.view);
+  const Vec3 before = cameraPosition(frame.prevView);
+  const double d[3] = {now.x - before.x, now.y - before.y, now.z - before.z};
+  move.length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+  if (frame.cut != 0 || frame.camera != frame.prevCamera || move.length > kMaxCameraStep) {
+    return move;
+  }
+  for (int r = 0; r < 3; ++r) {
+    move.eye[r] = frame.view[r][0] * d[0] + frame.view[r][1] * d[1] + frame.view[r][2] * d[2];
+  }
+  move.blend = true;
+  return move;
+}
+
+// The eye-space translation that shows the camera at phase `alpha` of the move (0: the frame before's position, 1:
+// the frame's own), or past it when extrapolating.
+void cameraShift(const CameraMove& move, double alpha, double shift[3]) {
+  for (int r = 0; r < 3; ++r) {
+    shift[r] = move.blend ? (1.0 - alpha) * move.eye[r] : 0.0;
+  }
 }
 
 // The angle between two views' rotations: trace(A * B^T) = 1 + 2 cos(angle).
@@ -341,37 +486,106 @@ bool followsLook(const FrameView& frame) {
 // Render worker: whether to draw the last frame again now, and turned how. With waitMicros null, a new frame is
 // about to be presented for the first time: it is turned by mouse motion its update didn't take, if there is any,
 // and by nothing else.
+// The render worker's camera move for the frame on hand (cameraMove), worked out when it is first presented.
+CameraMove g_move;
+double g_lastShift[3]{};
+// While the camera moves between updates, Aurora doesn't present a new frame when it is finished
+// (aurora_set_replay_presents): the hook's next call presents it, off the game's path. The frame it last saw.
+bool g_deferred = false;
+u32 g_frameOnHand = 0;
+
+void identityFix(float fix[4][4]) {
+  std::memset(fix, 0, sizeof(float[4][4]));
+  for (int i = 0; i < 4; ++i) {
+    fix[i][i] = 1.0f;
+  }
+}
+
+// --latency: a frame is presented at `t` showing the camera where it was at `shownTimeNs`.
+void notePresent(int64_t t, int64_t shownTimeNs, bool fresh, int64_t frameNs) {
+  if (!g_latency) {
+    return;
+  }
+  if (g_shownValid) {
+    const double heldMs = (t - g_shownAtNs) / 1e6;
+    const double ageMs = (g_shownAtNs - g_shownTimeNs) / 1e6;
+    // The age grows from ageMs to ageMs + heldMs while the frame is on screen.
+    g_ageIntegral += heldMs * (ageMs + heldMs / 2.0);
+    g_ageTimeMs += heldMs;
+    g_ageMaxMs = std::max(g_ageMaxMs, ageMs + heldMs);
+    g_backwards += shownTimeNs < g_shownTimeNs;
+  }
+  if (fresh) {
+    g_firstShownMs += (t - frameNs) / 1e6;
+    ++g_firstShown;
+  }
+  ++g_presented;
+  g_shownAtNs = t;
+  g_shownTimeNs = shownTimeNs;
+  g_shownValid = true;
+}
+
 bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   FrameView frame;
   std::memcpy(&frame, user, sizeof(frame));
   const int64_t t = now();
   const bool fresh = waitMicros == nullptr;
+  // Deferred presenting: the first call for a new frame, which presents it at once.
+  const bool first = g_deferred && !fresh && frame.frame != g_frameOnHand;
+  const bool newFrame = fresh || first;
+  g_frameOnHand = frame.frame;
   const bool stick = !fresh && frame.look.active && frame.look.port >= 0 && frame.look.port < PAD_CHANMAX;
   const bool mouse = frame.look.mouseYawScale != 0.0f || frame.look.mousePitchScale != 0.0f;
   const bool turns = (frame.look.active || mouse) && frame.hasView && followsLook(frame);
-  if (fresh) {
+  if (newFrame) {
     ++g_frames;
     g_lookFrames += frame.look.active && frame.hasView && followsLook(frame);
     // The game's frame itself shows no turn, and all the mouse motion its update took.
     g_lastYaw = 0.0f;
     g_lastPitch = 0.0f;
     g_shownMouse = std::max(g_shownMouse, frame.mouseTaken.count);
-  } else {
+    // Nor a moved camera.
+    std::fill(std::begin(g_lastShift), std::end(g_lastShift), 0.0);
+    g_move = g_motion != Motion::Off ? cameraMove(frame) : CameraMove{};
+    g_cuts += g_motion != Motion::Off && frame.hasView && !g_move.blend && g_move.length > 0.0;
+  }
+  if (!fresh) {
     printLatency(t);
     *waitMicros = 1000;
   }
-  if (!turns) {
-    g_hasPrediction = g_hasPrediction && !fresh;
+  // Where in the move from the frame before to this one the camera is shown, and the moment of the game that is.
+  const double phase = std::clamp((t - frame.frameNs) / kUpdateNs, 0.0, 1.0);
+  const bool moves = g_move.blend && g_move.length > 0.0;
+  const double alpha = g_motion == Motion::Extrapolate ? 1.0 + phase : phase;
+  const int64_t shownTimeNs =
+      moves ? frame.frameNs - static_cast<int64_t>((1.0 - alpha) * kUpdateNs) : frame.frameNs;
+  // A new frame shown as the game drew it: by Aurora, or deferred, by presenting it untouched now.
+  const auto asDrawn = [&] {
+    if (newFrame) {
+      notePresent(t, shownTimeNs, true, frame.frameNs);
+    }
+    if (first) {
+      identityFix(fix);
+      std::fill(std::begin(g_lastShift), std::end(g_lastShift), 0.0);
+      return true;
+    }
     return false;
+  };
+  if (!turns) {
+    g_hasPrediction = g_hasPrediction && !newFrame;
+    if (!moves) {
+      return asDrawn();
+    }
   }
-  if (fresh && g_hasPrediction) {
+  if (turns && newFrame && g_hasPrediction) {
     checkSnap(frame);
     g_hasPrediction = false;
   }
-  if (!(stick || mouse)) {
-    return false;
+  const bool turnInput = turns && (stick || mouse);
+  if (!(turnInput || moves)) {
+    return asDrawn();
   }
-  if (!fresh) {
+  if (!newFrame) {
     const int64_t since = t - std::max(g_lastPresentNs, frame.frameNs);
     if (since < g_intervalNs) {
       *waitMicros = static_cast<uint32_t>((g_intervalNs - since) / 1000);
@@ -382,7 +596,7 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   float yaw = 0.0f;
   float pitchTarget = frame.look.pitch;
   int64_t padNs = 0;
-  if (stick) {
+  if (stick && turnInput) {
     PADStatus pad;
     {
       std::lock_guard lock{g_inputLock};
@@ -396,7 +610,7 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   }
   // The mouse motion the frame's update didn't take, all of it: the next update takes it whole.
   MouseTotals motion{};
-  if (mouse) {
+  if (mouse && turnInput) {
     motion = mouseMotion();
     float mouseYaw, mousePitch;
     mouseLookRadians(motion.x - frame.mouseTaken.x, motion.y - frame.mouseTaken.y, &mouseYaw, &mousePitch);
@@ -408,23 +622,50 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
     }
   }
   pitchTarget = std::clamp(pitchTarget, -kPitchLimit, kPitchLimit);
-  const float pitch = pitchTarget - frame.look.pitch;
+  const float pitch = turnInput ? pitchTarget - frame.look.pitch : 0.0f;
 
-  if (yaw == g_lastYaw && pitch == g_lastPitch) {
+  double shift[3];
+  cameraShift(g_move, alpha, shift);
+  const bool shiftSame = shift[0] == g_lastShift[0] && shift[1] == g_lastShift[1] && shift[2] == g_lastShift[2];
+  if (yaw == g_lastYaw && pitch == g_lastPitch && shiftSame && !first) {
+    if (fresh) {
+      notePresent(t, shownTimeNs, true, frame.frameNs);
+    }
     return false;  // it would look the same as what is on screen
   }
-  turnFix(fix, g_predicted, frame.view, yaw, pitch);
-  g_hasPrediction = true;
+  if (turnInput) {
+    turnFix(fix, g_predicted, frame.view, yaw, pitch);
+    g_hasPrediction = true;
+  } else {
+    identityFix(fix);
+  }
+  // Moved, then turned: fix = turn * C, and C only translates.
+  if (moves) {
+    for (int r = 0; r < 3; ++r) {
+      fix[r][3] = static_cast<float>(fix[r][0] * shift[0] + fix[r][1] * shift[1] + fix[r][2] * shift[2]);
+    }
+  }
   g_lastYaw = yaw;
   g_lastPitch = pitch;
-  g_lastPresentNs = t;
+  std::copy(std::begin(shift), std::end(shift), std::begin(g_lastShift));
+  // Deferred, a new frame's first present doesn't move the redrawn frames after it: they keep their cadence from
+  // when the frame was handed over (frameNs), as when Aurora presents new frames itself. Later ones would read the
+  // controllers' state from further into the game's next update, while the main thread can't refresh it.
+  if (!(g_deferred && newFrame)) {
+    g_lastPresentNs = t;
+  }
+  notePresent(t, shownTimeNs, newFrame, frame.frameNs);
+  if (moves) {
+    ++g_moved;
+    g_alphaBins[std::clamp(static_cast<int>(phase * 5.0), 0, 4)]++;
+  }
 
   if (fresh) {
     ++g_freshTurns;
-  } else {
+  } else if (!first) {
     ++g_replays;
   }
-  if (stick) {
+  if (stick && turnInput) {
     ++g_stickReplays;
     const double ageMs = (t - padNs) / 1e6;
     g_inputAgeMs += ageMs;
@@ -443,11 +684,147 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   return true;
 }
 
+// --blend-test: the alphas each game frame is redrawn at, and where the results go.
+std::vector<float> g_testAlphas;
+std::FILE* g_testLog = nullptr;
+std::filesystem::path g_testDir;
+int g_testEvery = 0;
+u32 g_testFrom = 0;
+std::vector<uint8_t> g_testFrame;  // the game's frame on hand, RGB
+std::vector<uint8_t> g_testPrev;   // and the one before
+u32 g_testFrameNumber = 0;
+u32 g_testPrevNumber = 0;
+uint32_t g_testWidth = 0;
+uint32_t g_testHeight = 0;
+
+bool testFix(const void* user, int index, float fix[4][4]) {
+  FrameView frame;
+  std::memcpy(&frame, user, sizeof(frame));
+  if (index < 0) {
+    return frame.frame + 1 >= g_testFrom;  // the frame before the first tested is read back, to compare with
+  }
+  if (static_cast<size_t>(index) >= g_testAlphas.size() || frame.frame < g_testFrom) {
+    return false;
+  }
+  double shift[3];
+  cameraShift(cameraMove(frame), g_testAlphas[index], shift);
+  std::memset(fix, 0, sizeof(float[4][4]));
+  for (int i = 0; i < 4; ++i) {
+    fix[i][i] = 1.0f;
+  }
+  for (int r = 0; r < 3; ++r) {
+    fix[r][3] = static_cast<float>(shift[r]);
+  }
+  return true;
+}
+
+void writePpm(const std::filesystem::path& path, const std::vector<uint8_t>& rgb, uint32_t width, uint32_t height) {
+  std::FILE* f = std::fopen(path.string().c_str(), "wb");
+  if (f == nullptr) {
+    std::fprintf(stderr, "can't write %s\n", path.string().c_str());
+    return;
+  }
+  std::fprintf(f, "P6\n%u %u\n255\n", width, height);
+  std::fwrite(rgb.data(), 1, rgb.size(), f);
+  std::fclose(f);
+}
+
+// Mean absolute difference per colour byte, and how many bytes differ.
+std::pair<double, size_t> difference(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+  if (a.size() != b.size() || a.empty()) {
+    return {-1.0, 0};
+  }
+  uint64_t sum = 0;
+  size_t differ = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    const int d = std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i]));
+    sum += d;
+    differ += d != 0;
+  }
+  return {static_cast<double>(sum) / a.size(), differ};
+}
+
+// The game's frame (index -1) or its redraw at g_testAlphas[index], read back.
+void testCapture(const void* user, int index, const uint8_t* rgba, uint32_t width, uint32_t height,
+                 uint32_t bytesPerRow) {
+  FrameView frame;
+  std::memcpy(&frame, user, sizeof(frame));
+  std::vector<uint8_t> rgb(static_cast<size_t>(width) * height * 3);
+  for (uint32_t y = 0; y < height; ++y) {
+    const uint8_t* row = rgba + static_cast<size_t>(y) * bytesPerRow;
+    for (uint32_t x = 0; x < width; ++x) {
+      std::memcpy(&rgb[(static_cast<size_t>(y) * width + x) * 3], row + x * 4, 3);
+    }
+  }
+  const bool dump = !g_testDir.empty() && g_testEvery > 0 && frame.frame % g_testEvery == 0;
+  const bool consecutive = g_testPrevNumber + 1 == frame.frame && g_testWidth == width && g_testHeight == height;
+  const CameraMove move = cameraMove(frame);
+  char name[64];
+  if (index < 0) {
+    g_testPrev.swap(g_testFrame);
+    g_testPrevNumber = g_testFrameNumber;
+    g_testFrame = std::move(rgb);
+    g_testFrameNumber = frame.frame;
+    const bool follows = g_testPrevNumber + 1 == frame.frame && g_testWidth == width && g_testHeight == height;
+    g_testWidth = width;
+    g_testHeight = height;
+    const auto [vsPrev, differPrev] = follows ? difference(g_testFrame, g_testPrev) : std::pair<double, size_t>{-1.0, 0};
+    std::fprintf(g_testLog, "%u,game,%u,%d,%.5f,,%.4f,,%zu\n", frame.frame, frame.cut, move.blend ? 1 : 0, move.length,
+                 vsPrev, differPrev);
+    if (dump) {
+      std::snprintf(name, sizeof name, "blend_%06u_game.ppm", frame.frame);
+      writePpm(g_testDir / name, g_testFrame, width, height);
+    }
+  } else {
+    const float alpha = g_testAlphas[index];
+    const auto [vsOwn, differOwn] = difference(rgb, g_testFrame);
+    const auto [vsPrev, differPrev] =
+        consecutive ? difference(rgb, g_testPrev) : std::pair<double, size_t>{-1.0, 0};
+    std::fprintf(g_testLog, "%u,%.3f,%u,%d,%.5f,%.4f,%.4f,%zu,%zu\n", frame.frame, alpha, frame.cut,
+                 move.blend ? 1 : 0, move.length, vsOwn, vsPrev, differOwn, differPrev);
+    if (dump) {
+      std::snprintf(name, sizeof name, "blend_%06u_a%.3f.ppm", frame.frame, alpha);
+      writePpm(g_testDir / name, rgb, width, height);
+    }
+  }
+  std::fflush(g_testLog);
+}
+
 }  // namespace
 
-void initSmoothView(int fps, bool latency) {
+void initMotionLog(const std::string& path) {
+  if (path.empty()) {
+    return;
+  }
+  g_motionLog = std::fopen(path.c_str(), "w");
+  if (g_motionLog == nullptr) {
+    std::fprintf(stderr, "can't write %s\n", path.c_str());
+    return;
+  }
+  std::fprintf(g_motionLog, "frame,ms,step,view,camera,x,y,z,move,turn_deg,cut\n");
+}
+
+void initSmoothView(int fps, bool latency, const SmoothMotion& motion) {
   g_latency = latency;
   g_statsNs = now();
+  g_motion = motion.extrapolate ? Motion::Extrapolate : motion.blend ? Motion::Blend : Motion::Off;
+  if (!motion.testAlphas.empty()) {
+    // Every game frame is presented as it is, then redrawn at each alpha and read back.
+    g_testAlphas = motion.testAlphas;
+    g_testDir = motion.testDir;
+    g_testEvery = motion.testEvery;
+    g_testFrom = static_cast<u32>(motion.testFrom);
+    std::filesystem::create_directories(g_testDir);
+    const auto path = (g_testDir / "blend_test.csv").string();
+    g_testLog = std::fopen(path.c_str(), "w");
+    if (g_testLog == nullptr) {
+      std::fprintf(stderr, "can't write %s\n", path.c_str());
+      std::exit(2);
+    }
+    std::fprintf(g_testLog, "frame,alpha,cut,blended,move,mad_vs_own,mad_vs_prev,differ_vs_own,differ_vs_prev\n");
+    aurora_set_replay_test(testFix, testCapture);
+    return;
+  }
   if (fps > 0 && fps <= 60) {
     return;  // the game's own frames only
   }
@@ -455,6 +832,8 @@ void initSmoothView(int fps, bool latency) {
   // The port paces presenting itself. Without vsync Aurora presents in mailbox mode, which doesn't tear; on D3D12 it
   // still presents no faster than the display refreshes. Past that takes --no-vsync, which lets frames tear.
   aurora_enable_vsync(false);
+  g_deferred = g_motion != Motion::Off;
+  aurora_set_replay_presents(g_deferred);
   aurora_set_replay_hook(replay);
 }
 
@@ -462,8 +841,39 @@ void attachFrameView() {
   g_pending.frameNs = now();
   g_pending.lookLeadNs = static_cast<s32>(std::clamp<int64_t>(g_pending.frameNs - g_pendingLookNs, 0, INT32_MAX));
   g_pending.mouseTaken = mouseTaken();
+  std::memcpy(g_pending.prevView, g_lastView, sizeof(g_lastView));
+  g_pending.hasPrevView = g_lastHasView;
+  g_pending.prevCamera = g_lastCamera;
+  g_pending.cut = g_pendingCut;
+  g_pending.step = g_pendingStep;
+  g_pending.frame = ++g_frameCount;
+  if (g_motionLog != nullptr) {
+    const CameraMove move = cameraMove(g_pending);
+    const Vec3 p = cameraPosition(g_pending.view);
+    double turn = 0.0;
+    if (g_pending.hasView && g_pending.hasPrevView) {
+      double a[3][3], b[3][3];
+      for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+          a[r][c] = g_pending.view[r][c];
+          b[r][c] = g_pending.prevView[r][c];
+        }
+      }
+      turn = angleDegrees(a, b);
+    }
+    std::fprintf(g_motionLog, "%u,%.3f,%.2f,%d,%llx,%.5f,%.5f,%.5f,%.5f,%.4f,%u\n", g_pending.frame,
+                 g_lastFrameNs != 0 ? (g_pending.frameNs - g_lastFrameNs) / 1e6 : 0.0, g_pending.step,
+                 g_pending.hasView ? 1 : 0, static_cast<unsigned long long>(g_pending.camera), p.x, p.y, p.z,
+                 g_pending.hasView && g_pending.hasPrevView ? move.length : 0.0, turn, g_pending.cut);
+    std::fflush(g_motionLog);
+  }
+  g_lastFrameNs = g_pending.frameNs;
+  std::memcpy(g_lastView, g_pending.view, sizeof(g_lastView));
+  g_lastHasView = g_pending.hasView;
+  g_lastCamera = g_pending.camera;
   aurora_set_frame_user(&g_pending, sizeof(g_pending));
   g_pending = {};
+  g_pendingCut = 0;
 }
 
 void readFreshInput() {
@@ -486,7 +896,12 @@ extern "C" void pcReportLook(const PCLook* look) {
   pc::g_padReady.store(true, std::memory_order_release);
 }
 
-extern "C" void pcReportView(const f32 view[3][4]) {
+extern "C" void pcReportView(const f32 view[3][4], const void* camera) {
   std::memcpy(pc::g_pending.view, view, sizeof(pc::g_pending.view));
   pc::g_pending.hasView = TRUE;
+  pc::g_pending.camera = reinterpret_cast<uintptr_t>(camera);
 }
+
+extern "C" void pcReportViewCut(u32 reason) { pc::g_pendingCut |= reason; }
+
+extern "C" void pcReportUpdateStep(f32 step) { pc::g_pendingStep = step; }

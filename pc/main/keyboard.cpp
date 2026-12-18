@@ -36,6 +36,8 @@ struct Press {
   u16 button;
   s8 lookX;
   s8 lookY;
+  s8 moveX;
+  s8 moveY;
 };
 
 struct Name {
@@ -43,6 +45,8 @@ struct Name {
   u16 button;
   s8 lookX = 0;  // the C stick, which turns the view
   s8 lookY = 0;
+  s8 moveX = 0;  // the main stick, which moves the player
+  s8 moveY = 0;
 };
 
 constexpr Name kNames[] = {
@@ -50,6 +54,8 @@ constexpr Name kNames[] = {
     {"y", PAD_BUTTON_Y},         {"z", PAD_TRIGGER_Z},      {"l", PAD_TRIGGER_L},      {"r", PAD_TRIGGER_R},
     {"up", PAD_BUTTON_UP},       {"down", PAD_BUTTON_DOWN}, {"left", PAD_BUTTON_LEFT}, {"right", PAD_BUTTON_RIGHT},
     {"lookleft", 0, -kStick, 0}, {"lookright", 0, kStick, 0}, {"lookup", 0, 0, kStick}, {"lookdown", 0, 0, -kStick},
+    {"forward", 0, 0, 0, 0, kStick},     {"back", 0, 0, 0, 0, -kStick},
+    {"strafeleft", 0, 0, 0, -kStick, 0}, {"straferight", 0, 0, 0, kStick, 0},
 };
 
 constexpr int kPressFrames = 6;
@@ -98,7 +104,7 @@ bool setScriptedPresses(const std::string& list) {
       return false;
     }
     if (parseMouseMove(rest + 1, static_cast<int>(frame))) {
-      g_presses.push_back({static_cast<int>(frame), 0, 0, 0});  // scripted from here on: the keyboard is replaced
+      g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0});  // scripted from here on: the keyboard is replaced
       continue;
     }
     const Name* found = nullptr;
@@ -110,7 +116,7 @@ bool setScriptedPresses(const std::string& list) {
     if (found == nullptr) {
       return false;
     }
-    g_presses.push_back({static_cast<int>(frame), found->button, found->lookX, found->lookY});
+    g_presses.push_back({static_cast<int>(frame), found->button, found->lookX, found->lookY, found->moveX, found->moveY});
   }
   return true;
 }
@@ -131,6 +137,8 @@ void updateKeyboardPad(int frame) {
         pad.button |= press.button;
         pad.substickX = static_cast<s8>(std::clamp(pad.substickX + press.lookX, -128, 127));  // presses can overlap
         pad.substickY = static_cast<s8>(std::clamp(pad.substickY + press.lookY, -128, 127));
+        pad.stickX = static_cast<s8>(std::clamp(pad.stickX + press.moveX, -128, 127));
+        pad.stickY = static_cast<s8>(std::clamp(pad.stickY + press.moveY, -128, 127));
       }
     }
     pad.triggerLeft = (pad.button & PAD_TRIGGER_L) ? 255 : 0;

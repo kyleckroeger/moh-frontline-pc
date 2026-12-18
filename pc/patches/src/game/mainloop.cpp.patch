@@ -1,0 +1,18 @@
+--- a/src/game/mainloop.cpp
++++ b/src/game/mainloop.cpp
+@@ -43,6 +43,7 @@
+ // symbols; the object sizes come from the symbols and the other members are
+ // opaque here.
+ #include "game/LevelFileContents.h"
++#include <pc/view.h>  // PC
+ #include "game/AnimFile.h"
+ 
+ 
+@@ -207,6 +208,7 @@
+ void ResetOneShotBank();
+ 
+ void Gameloop_Restart() {
++    pcReportViewCut(PC_VIEW_CUT_RESTART);  // PC: don't blend the view across it (pc/view.h)
+     SoundSetMasterVolume(0);
+     g_SoundSchedule.Shutdown();
+     MUSIC_Stop();

@@ -1,6 +1,14 @@
 --- a/src/game/propdat.cpp
 +++ b/src/game/propdat.cpp
-@@ -153,7 +153,7 @@
+@@ -31,6 +31,7 @@
+ 
+ // Header-defined hash-table primes; every unit that includes the header carries a copy.
+ #include "game/DwiHashMap.h"
++#include <pc/view.h>  // PC
+ 
+ extern "C" int rand();
+ void DebugMsg(const char*, ...);
+@@ -153,7 +154,7 @@
  
  #include "game/MGTriggerObject.h"
  
@@ -9,3 +17,11 @@
  bool BSObjectTriggerEvent(BSObject*, unsigned short, void*, BSObject*, bool);
  void CreateObject(TriggerObject_struct*, int, void*);
  
+@@ -730,6 +731,7 @@
+             trigger->core->rotation.GetMatrix(matrix);
+             matrix.SetPos(CVector3(trigger->core->position[0], trigger->core->position[1], trigger->core->position[2]));
+             ((IMovingSceneNode*)g_scene.GetPlayer(player))->SetTMLocalToWorld(matrix);
++            pcReportViewCut(PC_VIEW_CUT_PLACE);  // PC: don't blend the view across it (pc/view.h)
+             return;
+         }
+     }

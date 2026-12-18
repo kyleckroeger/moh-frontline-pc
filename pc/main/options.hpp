@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace pc {
 
@@ -20,6 +21,11 @@ struct Options {
   bool verbose = false;
   int fps = -1;  // -1: the display's refresh rate; 0: no limit
   bool latency = false;
+  bool smoothMotion = false;       // show the camera partway between updates (smooth_view.cpp)
+  bool extrapolateMotion = false;  // or ahead of the last one, for comparison
+  std::string motionLog;           // write each frame's camera position and cuts here
+  std::vector<float> blendTest;    // redraw every frame at these alphas and compare (smooth_view.hpp)
+  int blendTestFrom = 0;           // from this frame on
   double mouseSensitivity = 2.5;  // mouse.hpp: 0.022 degrees a count for each unit
   bool invertMouse = false;       // flip the mouse's up and down, on top of the game's inverted look setting
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output

@@ -1,5 +1,6 @@
 #include "options.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,6 +29,17 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
                      but the display's refresh rate, or none with --no-vsync
   --latency          print how old the turning input is when frames are presented, and how far game frames
                      turn from the frame shown before them, every 5 seconds
+  --smooth-motion    in frames between game updates, show the camera moving smoothly from where it was
+                     at the update before the last to where it is: walking looks smooth, but where the
+                     camera is shows up to one update (16.7 ms) later. Turning stays immediate
+  --extrapolate-motion  for comparison: show the camera ahead of the last update instead, as if it kept
+                     moving the same way; no delay, but it overshoots when the camera stops or turns
+  --motion-log FILE  write each game frame's camera position, how far it moved and any cut to FILE
+  --blend-test A,B,...  for tests: present every game frame as it is, then redraw it with the camera at
+                     each alpha (0: the update before, 1: the frame's own), read each back and compare
+                     them with the game's frames, into DIR/blend_test.csv (--dump-frames DIR; pictures
+                     every --dump-every frames). Slow
+  --blend-test-from N  start the blend test at frame N
   --mouse-sensitivity N  how far the mouse turns the view: 0.022 degrees per count for each unit, as in
                      Quake and Source games, so the same number turns the same (default 2.5)
   --invert-mouse     moving the mouse forward looks down. The game's own inverted look setting flips it too
@@ -42,7 +54,8 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
   --dump-audio FILE  write the sound to FILE as a .wav
   --exit-after N     stop after N frames
   --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,...
-                     (start a b x y z l r up down left right lookleft lookright lookup lookdown), and
+                     (start a b x y z l r up down left right lookleft lookright lookup lookdown, and
+                     forward back strafeleft straferight on the main stick), and
                      move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down)
   --profile FILE     sample every thread's stack about every millisecond and write where they spend
                      CPU time to FILE at exit (tools/profile_report.py reads it)
@@ -107,6 +120,28 @@ Options parseOptions(int argc, char** argv) {
       }
     } else if (arg == "--latency") {
       o.latency = true;
+    } else if (arg == "--smooth-motion") {
+      o.smoothMotion = true;
+    } else if (arg == "--extrapolate-motion") {
+      o.extrapolateMotion = true;
+    } else if (arg == "--blend-test-from") {
+      o.blendTestFrom = number();
+    } else if (arg == "--motion-log") {
+      o.motionLog = value();
+    } else if (arg == "--blend-test") {
+      const std::string list = value();
+      size_t start = 0;
+      while (start <= list.size()) {
+        const size_t comma = std::min(list.find(',', start), list.size());
+        const std::string item = list.substr(start, comma - start);
+        char* end = nullptr;
+        const double alpha = std::strtod(item.c_str(), &end);
+        if (item.empty() || *end != '\0' || !(alpha >= -1.0 && alpha <= 2.0)) {
+          fail("--blend-test: not a list of alphas: %s", list.c_str());
+        }
+        o.blendTest.push_back(static_cast<float>(alpha));
+        start = comma + 1;
+      }
     } else if (arg == "--mouse-sensitivity") {
       const char* text = value();
       char* end = nullptr;
@@ -147,6 +182,9 @@ Options parseOptions(int argc, char** argv) {
   }
   if (o.disc.empty()) {
     fail("%s", "no disc image given");
+  }
+  if (!o.blendTest.empty() && (o.dumpDir.empty() || o.headless)) {
+    fail("%s", "--blend-test needs --dump-frames DIR, and a window");
   }
   std::error_code ec;
   if (!std::filesystem::is_regular_file(o.disc, ec)) {

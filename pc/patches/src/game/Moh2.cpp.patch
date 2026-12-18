@@ -1,6 +1,22 @@
 --- a/src/game/Moh2.cpp
 +++ b/src/game/Moh2.cpp
-@@ -371,7 +371,13 @@
+@@ -20,6 +20,7 @@
+ 
+ // Header-defined hash-table primes; every unit that includes the header carries a copy.
+ #include "game/CScreen.h"
++#include <pc/view.h>  // PC
+ #include "game/DwiHashMap.h"
+ 
+ extern "C" unsigned int OSGetTick();
+@@ -325,6 +326,7 @@
+     g_flipWait -= OSGetTick();
+     g_screen.Flip();
+     g_frameDel = g_screen.Wait();
++    pcReportUpdateStep(g_frameDel);  // PC: for blending the view between updates (pc/view.h)
+     g_flipWait += OSGetTick();
+     g_ProfileBins[20].m_time += OSGetTick();
+     g_ProfileBins[20].m_count++;
+@@ -371,7 +373,13 @@
  }
  #pragma dont_inline reset
  
@@ -14,7 +30,7 @@
      float width = g_screen.GetWidth();
      float height = g_screen.GetHeight();
      if (background) {
-@@ -442,14 +448,16 @@
+@@ -442,14 +450,16 @@
      DrawStatusScreen(&screen, &bar, 0.0f);
      DrawStatusScreen(&screen, &bar, 0.0f);
      MohDVDErrorTask(0, 0);

@@ -1,15 +1,18 @@
 #ifndef PC_VIEW_H
 #define PC_VIEW_H
 
-/* PC-only: turning the view between game updates.
+/* PC-only: turning, and with --smooth-motion moving, the view between game
+ * updates.
  *
  * The game updates 59.94 times a second. To present more often, pc/main
  * redraws the last frame with the view turned by the stick and mouse input
  * that has arrived since (pc/main/smooth_view.cpp). The game's own turning is left
  * alone: the next update turns by exactly what it always would, and the
- * redrawn frames only show it sooner.
+ * redrawn frames only show it sooner. With --smooth-motion, redrawn frames
+ * also show the camera's position partway between the last two updates.
  *
- * CPlayerObject::BeginUpdate (a PC patch) reports how this update turned. */
+ * CPlayerObject::BeginUpdate (a PC patch) reports how this update turned.
+ * Everything here only reports to the host: none of it changes the game. */
 
 #include <dolphin/types.h>
 
@@ -46,8 +49,20 @@ void pcReportLook(const PCLook* look);
  * for every port but the first. PC-only: the GameCube had no mouse. */
 void pcTakeMouseLook(s32 port, f32* yaw, f32* pitch);
 
-/* Called by the game as it draws the scene: the world-to-eye matrix GX gets. */
-void pcReportView(const f32 view[3][4]);
+/* Called by the game as it draws the scene: the world-to-eye matrix GX gets,
+ * and the camera it is drawn from (CScene's m_camera), to notice a switch. */
+void pcReportView(const f32 view[3][4], const void* camera);
+
+/* The view jumped this update, so it isn't blended from the last one. */
+#define PC_VIEW_CUT_RESPAWN 1u /* CPlayerObject::Respawn */
+#define PC_VIEW_CUT_PLACE 2u   /* the player placed at a start: objcreate.cpp, propdat.cpp */
+#define PC_VIEW_CUT_MOUNT 4u   /* a mounted gun taken or left: CPlayerObject::SetUsingMountedMachineGun */
+#define PC_VIEW_CUT_RESTART 8u /* Gameloop_Restart */
+void pcReportViewCut(u32 reason);
+
+/* Called once per update, before it runs: how many 59.94 Hz steps it takes
+ * (g_frameDel, Moh2.cpp's WaitScreen). */
+void pcReportUpdateStep(f32 step);
 
 /* The input manager's settings for a key: false if no analog input drives it. */
 BOOL pcInputLookKey(u32 player, u32 key, PCLookKey* out);
