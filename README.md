@@ -63,6 +63,61 @@ The cursor is captured while the game window has focus and you're playing. It's 
 - `--mouse-sensitivity N` sets how far the mouse turns: 0.022 degrees per count for each unit, the scale Quake and Source games use, so the sensitivity you use there turns the same here. The default is 2.5, about 0.055 degrees per count.
 - `--invert-mouse` makes moving the mouse forward look down. The game's own inverted look setting inverts the mouse too.
 
+### Controls
+
+Keys and mouse buttons drive the game's own actions (reload, jump, next weapon...), not GameCube buttons, so they mean the same whichever controller layout is picked in the game's options. A controller works alongside them, through that layout. Each key gives the game what the controller input mapped to that action would: the same dead zone and response for movement, and one press for actions that happen once per press.
+
+| Action | Keys | |
+|---|---|---|
+| Move | W A S D | full stick; diagonals as the stick's |
+| Look | Mouse, arrow keys | arrows turn as the C stick does |
+| Fire | Left mouse button | also throws a grenade in hand |
+| Aim / scope | Right mouse button | while held |
+| Use (open, pick up, activate) | E | the game's ACTION |
+| Reload | R | |
+| Melee | Q | hits with the weapon in hand; not with grenades |
+| Crouch | Ctrl, C | toggles, as on the GameCube |
+| Jump | Space | |
+| Grenade | G | see below |
+| Next / previous weapon | Mouse wheel down / up | |
+| Weapon 1-9 | 1-9 | the Nth weapon carried, in next weapon's order |
+| Zoom the sniper scope | Mouse wheel up / down | while looking through it |
+| Level the view | V | the game's CENTER VIEW |
+| Call HQ for a hint | Tab | |
+| Pause | Escape | Escape again resumes |
+
+In the menus and on the pause screen the keys stand for the controller's buttons the screens name:
+
+| Button | Keys |
+|---|---|
+| Control pad | Arrow keys, W A S D |
+| A (accept) | Enter, Space |
+| B (back) | Escape, Backspace |
+| START | P |
+| X, Y, Z, L, R | X, Y, Z, Q, E |
+
+A key held when play pauses or resumes does nothing until it is let go, so the Escape that pauses doesn't also resume.
+
+The GameCube game has no grenade button and no weapon number keys: a grenade is a weapon you switch to. **G** does what a player would: it presses next or previous weapon until a grenade is up, holds fire until the pin is pulled, throws when G is let go (hold G to wait before throwing), then switches back to the weapon you had. The number keys switch the same way. Every step waits for the game's own animations, so it takes as long as doing it by hand. They do nothing while you can't switch weapons (on a ladder, on a mounted gun, aiming or zoomed, with the weapon put away) or have no grenades.
+
+#### Changing the keys
+
+The keys are set in `bindings.ini` in the user folder (`--user`, or Aurora's default folder), written with the defaults on the first run:
+
+```ini
+[play]
+reload = R
+crouch = Left Ctrl, Right Ctrl, C
+grenade = G, Mouse4
+
+[menu]
+accept = Return, Keypad Enter, Space
+```
+
+Each line is an action and its keys, separated by commas; an empty right side leaves the action without a key. Keys use SDL's names (`A`, `1`, `Space`, `Left Ctrl`, `Left Shift`, `Return`, `Escape`, `Tab`, `Up`, `F1`, `Keypad 1`, see [SDL_Scancode](https://wiki.libsdl.org/SDL3/SDL_Scancode)); mouse buttons are `Mouse1` (left) to `Mouse5`, `Wheel Up` and `Wheel Down`. Actions the file leaves out keep their defaults, so new actions get keys after an update. Lines the port can't read are reported when it starts and ignored. Delete the file to get the defaults back. There is no in-game key menu yet.
+
+Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming with the game's controller layout 2, which pitches the aimed view with the left stick's Y (the mouse works there).
+
 ## Repository layout
 
 | Path | Contents |
@@ -116,6 +171,7 @@ The `.exe` isn't signed, so Windows' Smart App Control may block it.
 - `--motion-log FILE` writes each game frame's camera position, how far it moved since the frame before, and any cut the game reported.
 - `--block-log FILE`, with `--smooth-motion`, checks that each draw knows which object it is, for moving objects between updates later: a line per game frame counts its draws by kind (props, soldiers, the weapon in hand, sky, particles, tracers, the world, decals, other), how many carry their object's tag and how many match a draw of the frame before. At exit it adds how far matched objects moved and turned per update. `--latency` prints the same counts every 5 seconds.
 - `--press` also moves the player: `forward`, `back`, `strafeleft` and `straferight` push the main stick. And the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
+- `FRAME:key=NAME` holds a key or mouse button through its binding (`bindings.ini`'s names: `key=R`, `key=Left Ctrl`, `key=Mouse1`, `key=Wheel Up`), for as long as a button press lasts. The script replaces the real keyboard and mouse.
 
 ### Profiling
 

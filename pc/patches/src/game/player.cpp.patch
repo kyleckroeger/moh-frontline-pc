@@ -1,14 +1,15 @@
 --- a/src/game/player.cpp
 +++ b/src/game/player.cpp
-@@ -24,6 +24,7 @@
+@@ -24,6 +24,8 @@
  #include "game/CQuaternion.h"
  #include "game/BSGO_Basic.h"
  #include "game/CPlayerObject.h"
++#include <pc/input.h>  // PC
 +#include <pc/view.h>  // PC
  #include "game/CPlayerWeaponObject.h"
  #include "game/CWeapon.h"
  #include "game/WeaponProperties.h"
-@@ -390,6 +391,7 @@
+@@ -390,6 +392,7 @@
  // ---- player_sqrtf
  namespace std {
  
@@ -16,7 +17,7 @@
  inline float sqrtf(float x)
  {
      const double _half = .5;
-@@ -406,6 +408,9 @@
+@@ -406,6 +409,9 @@
      }
      return x;
  }
@@ -26,7 +27,7 @@
  
  }
  // ---- player_vec_sub
-@@ -440,7 +445,7 @@
+@@ -440,7 +446,7 @@
  };
  struct WeaponSetResource {
      unsigned char unknown00[8];
@@ -35,7 +36,7 @@
  };
  extern int g_levelWeaponSetID;
  // ---- player_respawn
-@@ -545,9 +550,9 @@
+@@ -545,9 +551,9 @@
  }
  
  bool CPlayerObject::SetWeaponEnable(EWeaponTypes type, bool enable) {
@@ -47,7 +48,7 @@
          return true;
      }
      return false;
-@@ -687,6 +692,7 @@
+@@ -687,6 +693,7 @@
  }
  
  void CPlayerObject::Respawn() {
@@ -55,7 +56,18 @@
      if (!g_bMPEndLevel) {
          BSObject* script = (BSObject*)(GetScriptObject());
          if (script) {
-@@ -1396,6 +1402,8 @@
+@@ -1246,7 +1253,10 @@
+     m_worldCapsule.TransformedCopy(m_localCapsule, m_tm);
+ }
+ 
++static void PCPlayerActions(CPlayerObject* player);  // PC
++
+ void CPlayerObject::BeginUpdate(float dt) {
++    PCPlayerActions(this);  // PC: the keyboard's grenade and weapon keys (pc/input.h)
+     for (int i = 0; i < 45; i++) {
+         if (m_weapons[i])
+             m_weapons[i]->m_lightVolumes.Update(dt);
+@@ -1396,6 +1406,8 @@
          m_heightSpeed = m_heightSpeed / dt;
      }
      g_CameraOffset.d.v[2] = 0.1f + m_localCapsule.m_line.GetEnd().d.v[2];
@@ -64,7 +76,7 @@
      if (m_aiming) {
          if (m_flag396_01) {
              if (g_bInMultiplayerMode) {
-@@ -1410,8 +1418,15 @@
+@@ -1410,8 +1422,15 @@
                      pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 138));
                  else
                      pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 10));
@@ -80,7 +92,7 @@
              CPlayerWeaponObject* playerWeapon = GetCurrentPlayerWeapon();
              if (playerWeapon) {
                  float scale = 1.0f;
-@@ -1423,6 +1438,10 @@
+@@ -1423,6 +1442,10 @@
                      scale *= 2.0f;
                  pitchRate *= scale;
                  yawRate *= scale;
@@ -91,7 +103,7 @@
              }
          } else {
              pitchRate = 0.0f;
-@@ -1471,11 +1490,11 @@
+@@ -1471,11 +1494,11 @@
          }
      } else if (m_usingMountedWeapon) {
          if (m_mgIsHier) {
@@ -105,7 +117,7 @@
              view = matrix;
              CVector3 front(view.front);
              float oldAngle = MathFunAtan2F(m_mgDirection.d.v[0], m_mgDirection.d.v[1]);
-@@ -1520,8 +1539,8 @@
+@@ -1520,8 +1543,8 @@
              m_mgYaw += 6.2831855f;
          CMatrix mount;
          if (!m_mgIsHier) {
@@ -116,7 +128,7 @@
              node->m_rotation.GetMatrix(mount);
              mount.RotateZ(-m_mgYaw);
              CMatrix axis(mount);
-@@ -1623,6 +1642,14 @@
+@@ -1623,6 +1646,14 @@
                  invert = g_inputMgr.m_inverted ? -1.0f : 1.0f;
              pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 10));
              yawRate = 0.00035156251f * (float)-g_inputMgr.GetValue(m_controller, 9);
@@ -131,7 +143,7 @@
          } else {
              pitchRate = 0.0f;
              yawRate = 0.0f;
-@@ -1690,10 +1717,20 @@
+@@ -1690,10 +1721,20 @@
          if (m_deathTime > 0.0f)
              UpdateDeathSequence(dt);
      }
@@ -152,7 +164,7 @@
          if (m_yaw > (double)6.2831855f)
              m_yaw -= (double)6.2831855f;
          else if (m_yaw < -(double)6.2831855f)
-@@ -1734,7 +1771,14 @@
+@@ -1734,7 +1775,14 @@
          m_recoilPitch -= recoil;
          if (m_recoilPitch < 0.0f)
              m_recoilPitch = 0.0f;
@@ -167,7 +179,7 @@
      UpdateMovePath(dt);
      if (!m_noExplosionPush || m_flag396_01) {
          m_cameraTM.BuildRotX(-m_pitch);
-@@ -1766,7 +1810,7 @@
+@@ -1766,7 +1814,7 @@
          if (!fired && !m_weaponHidden && (m_currentWeapon >= 0 || m_usingMountedWeapon)) {
              if (fire) {
                  if (m_respawnFireDelay <= 0) {
@@ -176,7 +188,7 @@
                      m_fireValue = fire;
                      if (m_usingMountedWeapon && m_mountedWeapon != m_lastWeapon) {
                          static float osc = 0.0f;
-@@ -1795,7 +1839,7 @@
+@@ -1795,7 +1843,7 @@
                      }
                  }
              } else if (!fire && m_fireValue) {
@@ -185,7 +197,7 @@
                  if (m_usingMountedWeapon)
                      m_mountedWeapon->Shoot((EWeaponShootType)1, 0.0f, -1.0f);
                  else
-@@ -1819,7 +1863,7 @@
+@@ -1819,7 +1867,7 @@
              if (g_inputMgr.GetValue(m_controller, 13)) {
                  if (!g_bInMultiplayerMode) {
                      if (m_triggerChecks && m_grenadeHoldTime < 0.0f && m_fireDelay < 0.0f)
@@ -194,7 +206,7 @@
                  } else if (g_Shell.PassPlayersMultiPlayerControllerValue(m_controller) != 2) {
                      BSObjectTriggerEvent(m_script, 18, 0, 0, false);
                  }
-@@ -2970,6 +3014,7 @@
+@@ -2970,6 +3018,7 @@
  }
  
  void CPlayerObject::SetUsingMountedMachineGun(bool use, CStaticObject* mg) {
@@ -202,7 +214,7 @@
      if (use && !m_usingMountedWeapon && !m_mountingMG) {
          m_weaponNode = mg;
          m_mgIsHier = mg->AsHierObject() != 0;
-@@ -3184,9 +3229,9 @@
+@@ -3184,9 +3233,9 @@
      if (m_currentWeapon >= 0) {
          m_weapons[m_currentWeapon]->m_drawEnabled = false;
          m_weapons[m_currentWeapon]->Shoot((EWeaponShootType)1, 0);
@@ -214,3 +226,181 @@
      }
      m_deathTime = 180.0f;
      m_flag396_01 = false;
+@@ -3547,3 +3596,177 @@
+ bool GelziabarStone::Visit(ISceneNode& node) {
+     return true;
+ }
++
++// PC: the grenade key and the weapon number keys, which the GameCube didn't have, done with the player's own keys
++// as a player would press them: next and previous weapon (keys 19 and 20) one step at a time until the weapon is
++// up, then fire (key 14) held until the pin is pulled and released to throw, then back to the weapon before. Each
++// step waits for the game: switches and throws go through the player's script and its animations. Counted in
++// player updates, so the same presses do the same every run. Where the player couldn't switch (dead, on a
++// ladder, on a mounted gun, aiming, the weapon put away) or has no grenade, nothing happens.
++unsigned int PCTakeActions(bool inPlay, unsigned int* held);
++void PCSetKey(unsigned int key, int value);
++
++enum { PC_IDLE, PC_SELECT, PC_PULL, PC_THROW, PC_RETURN };
++static const int kPCStageUpdates = 300;  // give up on a step after 5 seconds
++static const int kPCRepress = 8;         // press a switch key again if the weapon hasn't changed after this many
++
++static struct {
++    int stage;
++    bool grenade;     // throw once selected
++    int target;       // the weapon slot being selected
++    int previous;     // the slot to go back to, -1 for none
++    int grenades;     // grenades carried when released
++    int pressedFrom;  // the weapon when a switch key was last pressed, -1 for none
++    int pressAge;
++    int age;          // updates in this stage
++} s_pcMacro;
++
++static bool PCSelectable(CPlayerObject* player, int slot) {
++    return slot >= 0 && slot < 45 && player->m_weapons[slot] && player->m_weapons[slot]->IsSelectable();
++}
++
++static bool PCCanSwitch(CPlayerObject* player) {
++    return !player->IsDisabled() && !player->m_usingMountedWeapon && !player->m_mountingMG && !player->m_climbing &&
++           !player->m_weaponHidden && player->m_flag396_01 && !player->m_noShells && !player->m_aiming &&
++           player->m_currentWeapon >= 0;
++}
++
++// How many presses of next (1) or previous (-1) weapon reach the slot: CycleWeapon's order. 0 if none do.
++static int PCSteps(CPlayerObject* player, int target, int direction) {
++    int steps = 0;
++    for (int i = 1; i < 45; i++) {
++        int slot = (player->m_currentWeapon + direction * i + 45) % 45;
++        if (PCSelectable(player, slot)) {
++            steps++;
++            if (slot == target)
++                return steps;
++        }
++    }
++    return 0;
++}
++
++static int PCGrenades(CPlayerObject* player, int slot) {
++    CPlayerWeaponObject* weapon = player->m_weapons[slot];
++    return weapon ? weapon->m_weapon->m_loaded + weapon->m_weapon->m_reserve : 0;
++}
++
++// One step toward the target: true once it is the current weapon, false while switching. *failed if it can't be.
++static bool PCSwitchTo(CPlayerObject* player, int target, bool* failed) {
++    *failed = false;
++    if (player->m_currentWeapon == target)
++        return true;
++    if (s_pcMacro.pressedFrom == player->m_currentWeapon && ++s_pcMacro.pressAge < kPCRepress)
++        return false;
++    int next = PCSteps(player, target, 1);
++    int previous = PCSteps(player, target, -1);
++    if (!next && !previous) {
++        *failed = true;
++        return false;
++    }
++    PCSetKey(next && (!previous || next <= previous) ? 19 : 20, 1);
++    s_pcMacro.pressedFrom = player->m_currentWeapon;
++    s_pcMacro.pressAge = 0;
++    return false;
++}
++
++static void PCStage(int stage) {
++    s_pcMacro.stage = stage;
++    s_pcMacro.age = 0;
++    s_pcMacro.pressedFrom = -1;
++}
++
++static void PCPlayerActions(CPlayerObject* player) {
++    if (player->m_controller != 0)
++        return;
++    // In play: alive, and no pause, death or intro screen up (Pause.cpp's states), so the keys are the player's.
++    int state = g_Pause.m_state;
++    bool inPlay = !player->IsDisabled() && !g_Pause.bIsGamePaused() && (state == 0 || state == 6);
++    unsigned int held;
++    unsigned int pressed = PCTakeActions(inPlay, &held);
++    bool failed;
++    s_pcMacro.age++;
++    switch (s_pcMacro.stage) {
++    case PC_IDLE:
++        if (!pressed || !PCCanSwitch(player))
++            break;
++        if (pressed & PC_ACTION_GRENADE) {
++            // The grenade the fewest presses away.
++            int best = -1;
++            int bestSteps = 0;
++            for (int slot = 33; slot <= 34; slot++) {
++                if (slot == player->m_currentWeapon && PCSelectable(player, slot)) {
++                    best = slot;
++                    break;
++                }
++                int next = PCSteps(player, slot, 1);
++                int previous = PCSteps(player, slot, -1);
++                int steps = next && (!previous || next <= previous) ? next : previous;
++                if (steps && (best < 0 || steps < bestSteps)) {
++                    best = slot;
++                    bestSteps = steps;
++                }
++            }
++            if (best < 0)
++                break;
++            s_pcMacro.grenade = true;
++            s_pcMacro.target = best;
++            s_pcMacro.previous = best == player->m_currentWeapon ? -1 : player->m_currentWeapon;
++            PCStage(PC_SELECT);
++        } else {
++            // The nth weapon carried, in the order next weapon goes through them.
++            int n = 0;
++            for (int i = 1; i <= 9; i++) {
++                if (pressed & PC_ACTION_WEAPON(i))
++                    n = i;
++            }
++            int target = -1;
++            for (int slot = 0; slot < 45 && n > 0; slot++) {
++                if (PCSelectable(player, slot) && --n == 0)
++                    target = slot;
++            }
++            if (target < 0 || target == player->m_currentWeapon)
++                break;
++            s_pcMacro.grenade = false;
++            s_pcMacro.target = target;
++            s_pcMacro.previous = -1;
++            PCStage(PC_SELECT);
++        }
++        break;
++    case PC_SELECT:
++        if (!PCCanSwitch(player) || s_pcMacro.age > kPCStageUpdates) {
++            PCStage(PC_RETURN);
++            break;
++        }
++        if (PCSwitchTo(player, s_pcMacro.target, &failed))
++            PCStage(s_pcMacro.grenade ? PC_PULL : PC_IDLE);
++        else if (failed)
++            PCStage(PC_RETURN);
++        break;
++    case PC_PULL:
++        // Fire held until the pin is pulled (the script's StartGrenadeHold), then for as long as the key is.
++        if (player->m_currentWeapon != s_pcMacro.target || player->IsDisabled() || s_pcMacro.age > kPCStageUpdates) {
++            PCSetKey(14, 0);
++            PCStage(PC_RETURN);
++        } else if (player->m_grenadeHoldTime >= 0.0f && !(held & PC_ACTION_GRENADE)) {
++            s_pcMacro.grenades = PCGrenades(player, s_pcMacro.target);
++            PCSetKey(14, 0);
++            PCStage(PC_THROW);
++        } else {
++            PCSetKey(14, 1);
++        }
++        break;
++    case PC_THROW:
++        // Until the grenade has left the hand.
++        PCSetKey(14, 0);
++        if (PCGrenades(player, s_pcMacro.target) < s_pcMacro.grenades || player->m_currentWeapon != s_pcMacro.target ||
++            s_pcMacro.age > kPCStageUpdates)
++            PCStage(PC_RETURN);
++        break;
++    case PC_RETURN:
++        // Presses during the throw's animation are ignored by the script, so they repeat until one takes.
++        if (!PCSelectable(player, s_pcMacro.previous) || !PCCanSwitch(player) || s_pcMacro.age > kPCStageUpdates ||
++            PCSwitchTo(player, s_pcMacro.previous, &failed) || failed)
++            PCStage(PC_IDLE);
++        break;
++    }
++}

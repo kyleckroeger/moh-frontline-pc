@@ -7,6 +7,7 @@
 #include "frame_dump.hpp"
 #include "game_memory.hpp"
 #include "fingerprint.hpp"
+#include "bindings.hpp"
 #include "keyboard.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
@@ -204,6 +205,10 @@ int main(int argc, char** argv) {
   }
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse,
                 pc::scriptedInput());
+  pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
+  if (!g_options.headless && !pc::scriptedInput()) {
+    pc::initBindings();
+  }
   pcOSSetHostIdle(hostIdle);
 
   pcVISetFrameHook(onFrame);

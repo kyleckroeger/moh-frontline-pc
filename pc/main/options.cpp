@@ -21,7 +21,10 @@ constexpr char kUsage[] =
 DISC_IMAGE is your own copy of Medal of Honor: Frontline (USA, GMFE69): .iso, .rvz and the
 other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can name it too.
 
-  --user DIR         keep saves and settings in DIR
+Keys and mouse buttons are set in bindings.ini in the user folder, written with the defaults on the
+first run (README: Controls).
+
+  --user DIR         keep saves, settings and bindings.ini in DIR
   --fullscreen       start in full screen
   --no-vsync         don't wait for the display: show frames as soon as they're drawn, letting them tear
   --fps N            present at most N frames a second (default: the display's refresh rate). Above 60,
@@ -57,7 +60,8 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
   --exit-after N     stop after N frames
   --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,...
                      (start a b x y z l r up down left right lookleft lookright lookup lookdown, and
-                     forward back strafeleft straferight on the main stick), and
+                     forward back strafeleft straferight on the main stick), keys and mouse buttons
+                     through their bindings: FRAME:key=NAME (R, Left Ctrl, Mouse1, Wheel Up...), and
                      move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down)
   --profile FILE     sample every thread's stack about every millisecond and write where they spend
                      CPU time to FILE at exit (tools/profile_report.py reads it)

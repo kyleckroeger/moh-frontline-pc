@@ -66,6 +66,7 @@
 
 #include "smooth_view.hpp"
 
+#include "bindings.hpp"
 #include "mouse.hpp"
 
 #include <aurora/aurora.h>
@@ -188,32 +189,6 @@ int64_t g_presented = 0;
 int64_t g_cuts = 0;          // game frames not blended: a cut, a camera switch or a jump
 int64_t g_backwards = 0;     // frames whose camera position was from earlier than the frame before's
 int64_t g_alphaBins[5]{};    // alpha of moved frames, in fifths
-
-// CGCDevice::Update: the device's analog byte for one of the sticks' axes.
-u8 analogByte(const PADStatus& pad, unsigned input) {
-  float x = 1.76 * pad.stickX;
-  float y = 1.76 * -pad.stickY;
-  float sx = 2.15 * pad.substickX;
-  float sy = 2.15 * -pad.substickY;
-  const auto round = [](float& a, float& b) {
-    float ratio;
-    if (std::fabs(a) > std::fabs(b)) {
-      ratio = std::fabs(b) / std::fabs(a);
-    } else if (b != 0.0f) {
-      ratio = std::fabs(a) / std::fabs(b);
-    } else {
-      ratio = 1.0f;
-    }
-    const double scale = 0.8 * ratio + 1.0;
-    a *= scale;
-    b *= scale;
-  };
-  round(x, y);
-  round(sx, sy);
-  const float bytes[4] = {128.0f + x, 128.0f + y, 128.0f + sx, 128.0f + sy};
-  // As the game's float-to-byte store does: through an int, keeping the low byte.
-  return static_cast<u8>(static_cast<int>(bytes[input]));
-}
 
 // CInputManager::Update: a key's value from its analog byte.
 int keyValue(const PADStatus& pad, const PCLookKey& key) {
@@ -606,8 +581,20 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
     }
     // How far into the next update we are. The next update turns by one update's worth.
     const double progress = std::clamp((t - (frame.frameNs - frame.lookLeadNs)) / kUpdateNs, 0.0, 1.0);
-    yaw = static_cast<float>(frame.look.yawScale * keyValue(pad, frame.look.yawKey) * progress);
-    pitchTarget = static_cast<float>(frame.look.pitch + frame.look.pitchScale * keyValue(pad, frame.look.pitchKey) * progress);
+    int yawValue = keyValue(pad, frame.look.yawKey);
+    int pitchValue = keyValue(pad, frame.look.pitchKey);
+    // The keyboard's look keys, which the input manager adds to the keys as a C stick (bindings.cpp).
+    PADStatus keys{};
+    if (frame.look.port == 0 && keyboardLook(&keys)) {
+      PCLookKey yawKey = frame.look.yawKey;
+      PCLookKey pitchKey = frame.look.pitchKey;
+      yawKey.input = 2;
+      pitchKey.input = 3;
+      yawValue = std::clamp(yawValue + keyValue(keys, yawKey), -128, 127);
+      pitchValue = std::clamp(pitchValue + keyValue(keys, pitchKey), -128, 127);
+    }
+    yaw = static_cast<float>(frame.look.yawScale * yawValue * progress);
+    pitchTarget = static_cast<float>(frame.look.pitch + frame.look.pitchScale * pitchValue * progress);
   }
   // The mouse motion the frame's update didn't take, all of it: the next update takes it whole.
   MouseTotals motion{};

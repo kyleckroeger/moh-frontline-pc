@@ -1,14 +1,15 @@
 --- a/src/game/input.cpp
 +++ b/src/game/input.cpp
-@@ -14,6 +14,7 @@
+@@ -14,6 +14,8 @@
  #include "game/CInputManager.h"
  #include "game/CShellMenu.h"
  #include "game/KEYMAP.h"
++#include <pc/input.h>  // PC
 +#include <pc/view.h>  // PC
  
  /* inferred: the pad state's button word and analog bytes */
  struct InputPadView {
-@@ -22,9 +23,15 @@
+@@ -22,9 +24,15 @@
  };
  
  struct InputKeyView {
@@ -24,7 +25,25 @@
      int previousValue;
      int value;
  };
-@@ -260,3 +267,25 @@
+@@ -66,6 +74,8 @@
+ 
+ CInputManager g_inputMgr;
+ 
++static void PCAddKeyboard(CInputManager* manager, InputKeyTableView* table);  // PC
++
+ void CInputManager::Init() {
+     m_deviceMgr.Init();
+     m_keymap = 0;
+@@ -184,6 +194,8 @@
+                 m_anyInput = 1;
+             key->value = value;
+         }
++        if (player == 0)
++            PCAddKeyboard(this, table);  // PC: the keyboard and mouse (pc/input.h)
+     }
+     m_deviceMgr.UpdateActuators(dt);
+ }
+@@ -260,3 +272,127 @@
          }
      }
  }
@@ -49,4 +68,106 @@
 +        return TRUE;
 +    }
 +    return FALSE;
++}
++
++// PC: the keyboard and mouse, added to the first controller's keys (pc/input.h). Each key gets what a controller
++// input mapped to it would give: the same dead zone, range and response for analog keys, the same edge for keys
++// that fire once per press, with the keyboard's own previous values.
++static int s_pcPlayerUpdates;        // the first player's updates in play so far (PCTakeActions)
++static int s_pcSeenUpdates;          // as of the last input update
++static int s_pcPrevious[189];        // the keyboard's last value of each edge key
++static unsigned int s_pcHeld;        // PC_ACTION_* held at the last input update
++static unsigned int s_pcPressed;     // and pressed since the player last took them
++
++// CInputManager::Update's value for an analog byte.
++static int PCAnalogValue(const InputKeyView* key, unsigned char raw) {
++    unsigned short flags = key->flags;
++    int value = raw;
++    unsigned int sign = flags & 4;
++    if (sign)
++        value -= 128;
++    int deadZone = key->deadZone;
++    int range = sign ? 128 : 255;
++    if (value > 0) {
++        value = range * (value - deadZone) / (range - deadZone);
++        if (value < 0)
++            value = 0;
++    } else {
++        value = range * (value + deadZone) / (range - deadZone);
++        if (value > 0)
++            value = 0;
++    }
++    if (sign)
++        value = MathFunClamp<int>(value, -128, 127);
++    else
++        value = MathFunClamp<int>(value, 0, 255);
++    if (flags & 8) {
++        int direction = 1;
++        if (value < 0) {
++            direction = -1;
++            value *= -1;
++        }
++        value = value * (value * (direction * value)) / 16129;
++    }
++    return value;
++}
++
++static void PCAddKeyboard(CInputManager* manager, InputKeyTableView* table) {
++    bool inPlay = s_pcPlayerUpdates != s_pcSeenUpdates;
++    s_pcSeenUpdates = s_pcPlayerUpdates;
++    PCInputKeys in;
++    if (!pcInputKeys(inPlay ? PC_INPUT_PLAY : g_Shell.bIsShellOn() ? PC_INPUT_MENU : PC_INPUT_PAUSE, &in))
++        __builtin_memset(&in, 0, sizeof(in));
++    for (int j = 0; j < 189; j++) {
++        InputKeyView* key = &table->keys[j];
++        unsigned short flags = key->flags;
++        int value;
++        if (flags & 1) {
++            value = in.analog[j] ? PCAnalogValue(key, in.analog[j]) : 0;
++        } else {
++            value = in.down[j];
++            if (flags & 8)
++                value = value * value * value / 65025;  // as the game's response gives a button: nothing
++        }
++        if (flags & 2) {
++            bool edge = value != 0 && value != s_pcPrevious[j];
++            s_pcPrevious[j] = value;
++            value = edge;
++        }
++        // While zoomed in, the D-pad's up and down only zoom: so do the keys for next and previous weapon.
++        if (manager->m_zooming[0] && (j == 19 || j == 20))
++            value = 0;
++        if (value == 0)
++            continue;
++        manager->m_anyInput = 1;
++        if (flags & 1) {
++            value += key->value;
++            key->value = (flags & 4) ? MathFunClamp<int>(value, -128, 127) : MathFunClamp<int>(value, 0, 255);
++        } else if (key->value == 0) {
++            key->value = value;
++        }
++    }
++    s_pcPressed |= in.actions & ~s_pcHeld;
++    s_pcHeld = in.actions;
++    if (!inPlay)
++        s_pcPressed = 0;
++}
++
++// PC: called by the first player's update before it reads its keys. Counts the update if the player is in play, so
++// the keyboard's next input update uses the player's bindings, and returns the PC actions pressed since the last call
++// (held: those held now).
++unsigned int PCTakeActions(bool inPlay, unsigned int* held) {
++    if (inPlay)
++        s_pcPlayerUpdates++;
++    unsigned int pressed = s_pcPressed;
++    s_pcPressed = 0;
++    *held = s_pcHeld;
++    return pressed;
++}
++
++// PC: sets a key of the first controller for this update, for the actions the GameCube had no key for.
++void PCSetKey(unsigned int key, int value) {
++    InputKeyTableView* table = GetKeyTable(&g_inputMgr.m_deviceMgr, 0);
++    if (table && key < 189)
++        table->keys[key].value = value;
 +}

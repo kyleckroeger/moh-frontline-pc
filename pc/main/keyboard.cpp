@@ -1,9 +1,8 @@
 #include "keyboard.hpp"
 
+#include "bindings.hpp"
 #include "mouse.hpp"
 
-#include <SDL3/SDL_keyboard.h>
-#include <SDL3/SDL_scancode.h>
 #include <dolphin/pad.h>
 
 #include <algorithm>
@@ -12,20 +11,6 @@
 
 namespace pc {
 namespace {
-
-struct Key {
-  SDL_Scancode code;
-  u16 button;
-};
-
-constexpr Key kButtons[] = {
-    {SDL_SCANCODE_RETURN, PAD_BUTTON_START}, {SDL_SCANCODE_SPACE, PAD_BUTTON_A},
-    {SDL_SCANCODE_BACKSPACE, PAD_BUTTON_B},  {SDL_SCANCODE_X, PAD_BUTTON_X},
-    {SDL_SCANCODE_C, PAD_BUTTON_Y},          {SDL_SCANCODE_Z, PAD_TRIGGER_Z},
-    {SDL_SCANCODE_Q, PAD_TRIGGER_L},         {SDL_SCANCODE_E, PAD_TRIGGER_R},
-    {SDL_SCANCODE_1, PAD_BUTTON_UP},         {SDL_SCANCODE_2, PAD_BUTTON_DOWN},
-    {SDL_SCANCODE_3, PAD_BUTTON_LEFT},       {SDL_SCANCODE_4, PAD_BUTTON_RIGHT},
-};
 
 // Full stick. Aurora's PADClamp, which the game calls after every PADRead (ipad.cpp), takes a PC range of ±127 down
 // to the GameCube's clamped range (main stick ±72, C stick ±59), so 127 is a pad pushed all the way.
@@ -107,6 +92,14 @@ bool setScriptedPresses(const std::string& list) {
       g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0});  // scripted from here on: the keyboard is replaced
       continue;
     }
+    const std::string what = rest + 1;
+    if (what.rfind("key=", 0) == 0) {
+      if (!addScriptedKey(static_cast<int>(frame), kPressFrames, what.substr(4))) {
+        return false;
+      }
+      g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0});
+      continue;
+    }
     const Name* found = nullptr;
     for (const Name& name : kNames) {
       if (name.name == std::string(rest + 1)) {
@@ -124,6 +117,7 @@ bool setScriptedPresses(const std::string& list) {
 bool scriptedInput() { return !g_presses.empty(); }
 
 void updateKeyboardPad(int frame) {
+  setBindingsFrame(frame);
   for (const MouseMove& move : g_mouseMoves) {
     if (move.frame > g_mouseDone && move.frame <= frame) {
       addScriptedMouseMotion(move.x, move.y);
@@ -151,25 +145,9 @@ void updateKeyboardPad(int frame) {
     PADClearVirtualStatus(0);
     return;
   }
-  const bool* down = SDL_GetKeyboardState(nullptr);
-  if (down == nullptr) {
-    return;
-  }
-  const auto axis = [&](SDL_Scancode negative, SDL_Scancode positive) -> s8 {
-    return static_cast<s8>((down[positive] ? kStick : 0) - (down[negative] ? kStick : 0));
-  };
+  // No controller: an idle one stands in, so the game finds one in port 1. The keyboard and mouse drive the game's
+  // actions through their bindings (bindings.cpp), not through it.
   PADStatus pad{};
-  for (const Key& key : kButtons) {
-    if (down[key.code]) {
-      pad.button |= key.button;
-    }
-  }
-  pad.stickX = axis(SDL_SCANCODE_A, SDL_SCANCODE_D);
-  pad.stickY = axis(SDL_SCANCODE_S, SDL_SCANCODE_W);
-  pad.substickX = axis(SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT);
-  pad.substickY = axis(SDL_SCANCODE_DOWN, SDL_SCANCODE_UP);
-  pad.triggerLeft = down[SDL_SCANCODE_Q] ? 255 : 0;
-  pad.triggerRight = down[SDL_SCANCODE_E] ? 255 : 0;
   pad.err = PAD_ERR_NONE;
   PADSetVirtualStatus(0, &pad);
 }
