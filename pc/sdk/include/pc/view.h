@@ -4,8 +4,8 @@
 /* PC-only: turning the view between game updates.
  *
  * The game updates 59.94 times a second. To present more often, pc/main
- * redraws the last frame with the view turned by the stick input that has
- * arrived since (pc/main/smooth_view.cpp). The game's own turning is left
+ * redraws the last frame with the view turned by the stick and mouse input
+ * that has arrived since (pc/main/smooth_view.cpp). The game's own turning is left
  * alone: the next update turns by exactly what it always would, and the
  * redrawn frames only show it sooner.
  *
@@ -31,12 +31,20 @@ typedef struct PCLook {
   f32 pitchScale;   /* the same for pitch, inverted look included */
   f32 pitch;        /* the player's pitch after the update */
   f32 yaw;          /* and yaw */
+  f32 mouseYawScale;   /* what the mouse's yaw (pcTakeMouseLook) is multiplied by: 0 if it doesn't turn the view */
+  f32 mousePitchScale; /* the same for pitch, inverted look included */
   PCLookKey yawKey;
   PCLookKey pitchKey;
 } PCLook;
 
 /* Called by the game once per update, from the player's update. */
 void pcReportLook(const PCLook* look);
+
+/* Called by the player's update once per update: the mouse motion that has
+ * arrived since the last call, in radians (yaw grows turning left, pitch grows
+ * looking down), for the update to scale and add to its yaw and pitch. Zero
+ * for every port but the first. PC-only: the GameCube had no mouse. */
+void pcTakeMouseLook(s32 port, f32* yaw, f32* pitch);
 
 /* Called by the game as it draws the scene: the world-to-eye matrix GX gets. */
 void pcReportView(const f32 view[3][4]);

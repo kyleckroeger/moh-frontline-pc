@@ -20,6 +20,8 @@ struct Options {
   bool verbose = false;
   int fps = -1;  // -1: the display's refresh rate; 0: no limit
   bool latency = false;
+  double mouseSensitivity = 2.5;  // mouse.hpp: 0.022 degrees a count for each unit
+  bool invertMouse = false;       // flip the mouse's up and down, on top of the game's inverted look setting
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output
   std::string fingerprint;  // write a hash of game memory here every frame
   std::string dumpMemory;   // FRAME+FRAME...,PREFIX: write those frames' game memory (fingerprint.hpp)

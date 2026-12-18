@@ -46,10 +46,19 @@ The approach is expected to change as testing produces real data.
 
 The game's logic stays exactly as on the GameCube: 59.94 updates a second, each one a whole step. Running it faster or in fractional steps would change how the game plays: timers, animation blending, AI and weapon timing all assume whole steps.
 
-Above 60 frames a second, the frames between updates are the last frame drawn again, with the view turned by the stick input that has arrived since. The next update turns by exactly that amount, so turning reaches the screen within a millisecond or two of the stick moving, and the game itself is unaffected. Everything else in those frames is as the last update left it, so objects still move 60 times a second. Blending their movement between updates is planned.
+Above 60 frames a second, the frames between updates are the last frame drawn again, with the view turned by the stick and mouse input that has arrived since. The next update turns by exactly that amount, so turning reaches the screen within a millisecond or two of the stick moving, and the game itself is unaffected. Everything else in those frames is as the last update left it, so objects still move 60 times a second. Blending their movement between updates is planned.
 
 - `--fps N` presents at most N frames a second. The default is the display's refresh rate, and `--fps max` removes the limit. `--fps 60` shows only the game's own frames.
-- `--latency` prints how old the turning input is when frames are presented.
+- `--latency` prints how old the turning input is when frames are presented, how soon mouse motion reaches the screen, and the snap check: how far each new game frame's view is from the turned frame shown before it. Near zero means turning doesn't jump when an update arrives.
+
+### Mouse look
+
+The mouse turns the view on foot and while aiming, as the C stick does. The game reads it once per update and adds all the motion since the last update straight to the player's yaw and pitch, with no acceleration or smoothing, and on top of the stick. Frames drawn between updates show the motion the moment it arrives, so mouse turning reaches the screen within a millisecond or two, and the next update turns by exactly what is already on screen. A new game frame is presented turned by any motion that arrived after its update read the mouse, so it doesn't jump back either. The motion is raw, read in SDL's relative mouse mode, so Windows' pointer speed and acceleration don't apply. Scoped and zoomed weapons scale the mouse as they scale the stick.
+
+The cursor is captured while the game window has focus and you're playing. It's freed when the window loses focus (Alt+Tab), and half a second after the player stops updating, as in the front-end menus. Mouse motion made while the player isn't updating is dropped.
+
+- `--mouse-sensitivity N` sets how far the mouse turns: 0.022 degrees per count for each unit, the scale Quake and Source games use, so the sensitivity you use there turns the same here. The default is 2.5, about 0.055 degrees per count.
+- `--invert-mouse` makes moving the mouse forward look down. The game's own inverted look setting inverts the mouse too.
 
 ## Repository layout
 
@@ -57,7 +66,7 @@ Above 60 frames a second, the frames between updates are the last frame drawn ag
 |---|---|
 | `extern/decomp` | The decompilation, pinned as a submodule |
 | `extern/aurora` | Aurora, pinned as a submodule |
-| `pc/main` | The executable: window, disc, sound output, keyboard, crash reports, and options for scripted test runs |
+| `pc/main` | The executable: window, disc, sound output, keyboard and mouse, crash reports, and options for scripted test runs |
 | `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, memory cards, and the audio mixer (AX) |
 | `pc/patches` | Changes to game source that only the PC needs, one patch per file |
 | `pc/aurora/aurora.patch` | The port's changes to Aurora, such as redrawing a frame from a turned view. CMake applies it to `extern/aurora`; after editing there, save it with `git -C extern/aurora diff > pc/aurora/aurora.patch` |
@@ -99,6 +108,7 @@ The `.exe` isn't signed, so Windows' Smart App Control may block it.
 - `--fingerprint FILE` writes a hash of all of game memory every frame. Compare two runs' files to check they match, for example with extra frames on and off.
 - `--dump-memory F+F...,PREFIX` writes game memory at those frames, to find where two runs differ.
 - If a lockstep run stops making progress, it prints where the game is stuck.
+- `--press` also moves the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
 
 ## Medal of Honor: Rising Sun
 

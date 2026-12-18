@@ -1,0 +1,181 @@
+// Mouse look.
+//
+// The cursor is captured (SDL's relative mouse mode, which reads raw motion,
+// without Windows' pointer acceleration) while the game window has focus and
+// the player is in play: the player's update ran in the last half second. So it
+// is freed on Alt+Tab or any other loss of focus, and in the menus and the
+// pause screen, where the player doesn't update. Aurora sets the mode, from an
+// input layer's pointer preference, on the main thread.
+//
+// Motion is counted the moment SDL queues it (an event watch, which may run on
+// any thread), not when the main thread next polls events, so frames drawn
+// between updates show it within a millisecond. Each player update takes all
+// motion counted since the last one (pcTakeMouseLook) and adds it straight to
+// the yaw and pitch: no acceleration, no smoothing. A redrawn frame shows the
+// motion its update didn't take, so the next update turns by exactly what is
+// already on screen.
+//
+// With --press, the real mouse is ignored and scripted motion is counted at
+// its frame instead, so lockstep runs stay reproducible.
+
+#include "mouse.hpp"
+
+#include <aurora/input.hpp>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_mouse.h>
+#include <pc/view.h>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <mutex>
+
+namespace pc {
+namespace {
+
+// How long after the player's last update the cursor stays captured, in game frames.
+constexpr int kInPlayFrames = 30;
+
+SDL_Window* g_window = nullptr;
+double g_radiansPerCount = 0.0;
+float g_pitchSign = 1.0f;
+bool g_scripted = false;
+
+std::mutex g_lock;
+MouseTotals g_motion{};  // every count so far
+MouseTotals g_taken{};   // the counts player updates have taken or dropped
+bool g_tookThisFrame = false;
+// When recent motions arrived, by number.
+constexpr uint64_t kArrivals = 4096;
+int64_t g_arrivalNs[kArrivals]{};
+
+// Game frames so far, and the last in which a player update took the motion.
+std::atomic_int g_frame = 0;
+std::atomic_int g_lastTakeFrame = -kInPlayFrames - 1;
+
+// Main thread sets, any thread reads.
+std::atomic_bool g_wantCapture = false;
+std::atomic_bool g_captured = false;
+
+int64_t now() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+void add(double x, double y) {
+  if (x == 0.0 && y == 0.0) {
+    return;
+  }
+  std::lock_guard lock{g_lock};
+  g_motion.x += x;
+  g_motion.y += y;
+  ++g_motion.count;
+  g_arrivalNs[g_motion.count % kArrivals] = now();
+}
+
+bool SDLCALL watchEvents(void*, SDL_Event* event) {
+  switch (event->type) {
+  case SDL_EVENT_MOUSE_MOTION:
+    if (event->motion.which != SDL_TOUCH_MOUSEID && g_captured.load(std::memory_order_relaxed)) {
+      add(event->motion.xrel, event->motion.yrel);
+    }
+    break;
+  case SDL_EVENT_WINDOW_FOCUS_LOST:
+    g_captured = false;
+    break;
+  default:
+    break;
+  }
+  return true;
+}
+
+aurora::input::EventResult passEvent(const aurora::input::InputEvent&, void*) {
+  return aurora::input::EventResult::Pass;
+}
+
+aurora::input::PointerMode pointerMode(void*) {
+  return g_wantCapture.load(std::memory_order_relaxed) ? aurora::input::PointerMode::Relative
+                                                       : aurora::input::PointerMode::None;
+}
+
+}  // namespace
+
+void initMouse(SDL_Window* window, double sensitivity, bool invert, bool scripted) {
+  g_window = window;
+  g_radiansPerCount = sensitivity * kMouseDegreesPerCount * (M_PI / 180.0);
+  g_pitchSign = invert ? -1.0f : 1.0f;
+  g_scripted = scripted;
+  if (window == nullptr || scripted) {
+    return;
+  }
+  SDL_AddEventWatch(watchEvents, nullptr);
+  (void)aurora::input::register_layer({
+      .label = "mouse look",
+      .priority = aurora::input::kGameLayerPriority + 10,
+      .onEvent = passEvent,
+      .pointerMode = pointerMode,
+  });
+}
+
+void updateMouseCapture() {
+  if (g_window == nullptr || g_scripted) {
+    return;
+  }
+  const bool focused = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+  const bool inPlay = g_frame - g_lastTakeFrame.load(std::memory_order_relaxed) <= kInPlayFrames;
+  g_wantCapture = focused && inPlay;
+  // Aurora applies the preference when it next polls events; motion counts only once relative mode is on.
+  g_captured = g_wantCapture && SDL_GetWindowRelativeMouseMode(g_window);
+}
+
+void addScriptedMouseMotion(double x, double y) { add(x, y); }
+
+void endMouseFrame() {
+  ++g_frame;
+  std::lock_guard lock{g_lock};
+  if (!g_tookThisFrame) {
+    g_taken = g_motion;
+  }
+  g_tookThisFrame = false;
+}
+
+MouseTotals mouseMotion() {
+  std::lock_guard lock{g_lock};
+  return g_motion;
+}
+
+MouseTotals mouseTaken() {
+  std::lock_guard lock{g_lock};
+  return g_taken;
+}
+
+int64_t mouseArrivalNs(uint64_t n) {
+  std::lock_guard lock{g_lock};
+  return n > 0 && n <= g_motion.count && g_motion.count - n < kArrivals ? g_arrivalNs[n % kArrivals] : 0;
+}
+
+void mouseLookRadians(double x, double y, float* yaw, float* pitch) {
+  *yaw = static_cast<float>(-x * g_radiansPerCount);
+  *pitch = static_cast<float>(y * g_radiansPerCount) * g_pitchSign;
+}
+
+}  // namespace pc
+
+extern "C" void pcTakeMouseLook(s32 port, f32* yaw, f32* pitch) {
+  *yaw = 0.0f;
+  *pitch = 0.0f;
+  if (port != 0) {
+    return;  // the mouse belongs to the first player
+  }
+  pc::MouseTotals motion;
+  {
+    std::lock_guard lock{pc::g_lock};
+    motion = {pc::g_motion.x - pc::g_taken.x, pc::g_motion.y - pc::g_taken.y};
+    pc::g_taken = pc::g_motion;
+    pc::g_tookThisFrame = true;
+  }
+  pc::g_lastTakeFrame = pc::g_frame.load();
+  if (motion.x != 0.0 || motion.y != 0.0) {
+    pc::mouseLookRadians(motion.x, motion.y, yaw, pitch);
+  }
+}

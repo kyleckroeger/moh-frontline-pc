@@ -7,7 +7,12 @@
 namespace pc {
 void updateKeyboardPad(int frame);
 
-// Buttons to press at given frames, as FRAME:BUTTON,... (the --press option).
-// False if the list is malformed. Replaces the keyboard.
+// Buttons to press at given frames, as FRAME:BUTTON,... (the --press option),
+// and mouse motion, as FRAME:mousex=N or FRAME:mousey=N: N counts, all of it at
+// that frame (x right, y down). False if the list is malformed. Replaces the
+// keyboard and the real mouse.
 bool setScriptedPresses(const std::string& list);
+
+// Whether --press gave a script.
+bool scriptedInput();
 }

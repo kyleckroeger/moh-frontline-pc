@@ -1,5 +1,7 @@
 #include "keyboard.hpp"
 
+#include "mouse.hpp"
+
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
 #include <dolphin/pad.h>
@@ -54,6 +56,31 @@ constexpr int kPressFrames = 6;
 
 std::vector<Press> g_presses;
 
+// Scripted mouse motion: counts, all of it at its frame.
+struct MouseMove {
+  int frame;
+  double x;
+  double y;
+};
+std::vector<MouseMove> g_mouseMoves;
+int g_mouseDone = -1;  // moves up to this frame have been made
+
+// "mousex=N" or "mousey=N", N a signed number of counts.
+bool parseMouseMove(const std::string& what, int frame) {
+  const bool x = what.rfind("mousex=", 0) == 0;
+  if (!x && what.rfind("mousey=", 0) != 0) {
+    return false;
+  }
+  const char* text = what.c_str() + 7;
+  char* end = nullptr;
+  const double counts = std::strtod(text, &end);
+  if (end == text || *end != '\0') {
+    return false;
+  }
+  g_mouseMoves.push_back({frame, x ? counts : 0.0, x ? 0.0 : counts});
+  return true;
+}
+
 }  // namespace
 
 bool setScriptedPresses(const std::string& list) {
@@ -70,6 +97,10 @@ bool setScriptedPresses(const std::string& list) {
     if (rest == item.c_str() || *rest != ':' || frame < 0) {
       return false;
     }
+    if (parseMouseMove(rest + 1, static_cast<int>(frame))) {
+      g_presses.push_back({static_cast<int>(frame), 0, 0, 0});  // scripted from here on: the keyboard is replaced
+      continue;
+    }
     const Name* found = nullptr;
     for (const Name& name : kNames) {
       if (name.name == std::string(rest + 1)) {
@@ -84,7 +115,15 @@ bool setScriptedPresses(const std::string& list) {
   return true;
 }
 
+bool scriptedInput() { return !g_presses.empty(); }
+
 void updateKeyboardPad(int frame) {
+  for (const MouseMove& move : g_mouseMoves) {
+    if (move.frame > g_mouseDone && move.frame <= frame) {
+      addScriptedMouseMotion(move.x, move.y);
+    }
+  }
+  g_mouseDone = std::max(g_mouseDone, frame);
   if (!g_presses.empty()) {
     PADStatus pad{};
     for (const Press& press : g_presses) {

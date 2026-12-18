@@ -7,6 +7,7 @@
 #include "game_memory.hpp"
 #include "fingerprint.hpp"
 #include "keyboard.hpp"
+#include "mouse.hpp"
 #include "options.hpp"
 #include "restart.hpp"
 #include "smooth_view.hpp"
@@ -62,6 +63,7 @@ void pumpEvents() {
     }
   }
   pc::updateKeyboardPad(g_frames);
+  pc::updateMouseCapture();
 }
 
 void beginFrame() {
@@ -85,6 +87,7 @@ void onFrame(void*, BOOL black) {
   ++g_frames;
   pc::writeFingerprint(g_frames);
   pc::attachFrameView();
+  pc::endMouseFrame();
   aurora_end_frame();
   pumpEvents();
   if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter && !pc::frameDumpPending()) {
@@ -101,6 +104,7 @@ void onDisplayCopy() { pc::dumpFrame(g_frames); }
 void hostIdle() {
   SDL_PumpEvents();
   pc::updateKeyboardPad(g_frames);
+  pc::updateMouseCapture();
   pc::readFreshInput();
 }
 
@@ -134,7 +138,7 @@ int main(int argc, char** argv) {
 
   if (!pc::setScriptedPresses(g_options.presses)) {
     std::fprintf(stderr, "--press: not a FRAME:BUTTON,... list: %s\n", g_options.presses.c_str());
-    return 2;
+    quit(2);  // not return: the game's static destructors expect a game that started
   }
 
   AuroraConfig config{};
@@ -172,6 +176,8 @@ int main(int argc, char** argv) {
   if (!g_options.headless) {
     pc::initSmoothView(presentRate(info.window), g_options.latency);
   }
+  pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse,
+                pc::scriptedInput());
   pcOSSetHostIdle(hostIdle);
 
   pcVISetFrameHook(onFrame);

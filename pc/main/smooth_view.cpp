@@ -4,8 +4,8 @@
 // the GameCube. To present more often, Aurora keeps the last frame it drew and
 // asks here, whenever it is idle, whether to draw it again
 // (aurora_set_replay_hook). What changes in a redrawn frame is only the view:
-// it is turned by the stick input that has arrived since the update, the same
-// way the next update will turn it. So turning shows on screen within a
+// it is turned by the stick and mouse input that has arrived since the update,
+// the same way the next update will turn it. So turning shows on screen within a
 // millisecond or two of the stick moving, instead of after the next update, and
 // the game itself is untouched: what the next update does doesn't depend on
 // anything here.
@@ -21,8 +21,24 @@
 // while the game waits (readFreshInput). The conversion from pad to value
 // repeats the game's own (CGCDevice::Update, CInputManager::Update), so a held
 // stick gives the redrawn frames exactly the turn the next update makes.
+//
+// Mouse motion (mouse.cpp) is simpler: each update adds the motion that arrived
+// since the last one to the yaw and pitch, so a redrawn frame shows all motion
+// its update didn't take, at once. The next update takes exactly that, plus
+// whatever arrives after the last redrawn frame. Motion can also arrive after
+// an update took it and before its frame is presented, and redrawn frames of
+// the frame before show it; so a new frame, too, is presented turned by the
+// motion its update didn't take (Aurora asks before presenting it), or it
+// would jump back by that motion until the next redrawn frame.
+//
+// --latency also reports the snap check: when a new game frame is presented
+// after turned frames, how far its own view is from the last turned frame's.
+// The update took exactly the input that frame showed, so the two match unless
+// something else turned the view; a large error would be a visible jump.
 
 #include "smooth_view.hpp"
+
+#include "mouse.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/gfx.h>
@@ -56,13 +72,15 @@ struct FrameView {
   PCLook look;
   f32 view[3][4];
   BOOL hasView;
-  int64_t lookNs;   // when the update turned the view
-  int64_t frameNs;  // when the frame was handed to Aurora
+  s32 lookLeadNs;           // how long before frameNs the update turned the view
+  int64_t frameNs;          // when the frame was handed to Aurora
+  MouseTotals mouseTaken;   // the mouse motion updates had taken by then
 };
 static_assert(sizeof(FrameView) <= AURORA_FRAME_USER_SIZE);
 
 // Game thread: what this update has reported so far.
 FrameView g_pending{};
+int64_t g_pendingLookNs = 0;
 
 // Main thread writes, render worker reads.
 std::mutex g_inputLock;
@@ -75,32 +93,28 @@ std::atomic_bool g_padReady = false;
 // Render worker.
 int64_t g_intervalNs = 0;
 int64_t g_lastPresentNs = 0;
-int64_t g_lastFrameNs = 0;
 float g_lastYaw = 0.0f;
 float g_lastPitch = 0.0f;
+// The last turned frame's view rotation, for the snap check.
+double g_predicted[3][3]{};
+bool g_hasPrediction = false;
+uint64_t g_shownMouse = 0;  // how many mouse motions presented frames have shown
 
 // Latency statistics, render worker.
 bool g_latency = false;
 int64_t g_statsNs = 0;
 int64_t g_replays = 0;
+int64_t g_stickReplays = 0;
 double g_inputAgeMs = 0.0;
 double g_inputAgeMaxMs = 0.0;
 int64_t g_frames = 0;
 int64_t g_lookFrames = 0;  // frames in which the player's own view could turn
-int64_t g_lastSeenFrameNs = 0;
-
-// The snap check: the view the frames drawn between updates were heading for (the last one's input, a whole update's
-// turn) against the view the game's next frame has. A difference shows as a jump when that frame arrives.
-struct Prediction {
-  bool valid = false;
-  int64_t frameNs = 0;
-  f32 view[3][4];
-  float yaw = 0.0f;
-  float pitch = 0.0f;
-};
-Prediction g_prediction;
-int64_t g_snaps = 0;
-double g_snapSumDeg = 0.0;
+int64_t g_freshTurns = 0;   // new game frames presented turned by mouse motion their update didn't take
+int64_t g_mouseShows = 0;   // turned frames that showed mouse motion for the first time
+double g_mouseAgeMs = 0.0;
+double g_mouseAgeMaxMs = 0.0;
+int64_t g_snaps = 0;  // new game frames checked against the last turned frame
+double g_snapDeg = 0.0;
 double g_snapMaxDeg = 0.0;
 
 // CGCDevice::Update: the device's analog byte for one of the sticks' axes.
@@ -205,7 +219,7 @@ void multiply(Mat3& out, const Mat3& a, const Mat3& b) {
 // rotation is orthogonal, so its inverse is its transpose. The game's yaw
 // turns left as it grows and its pitch looks down as it grows
 // (CPlayerObject::BeginUpdate, CPlayerObject::AttemptUpdate).
-void turnFix(float fix[4][4], const f32 view[3][4], double yaw, double pitch) {
+void turnFix(float fix[4][4], double turned[3][3], const f32 view[3][4], double yaw, double pitch) {
   const Mat3 v = {{view[0][0], view[0][1], view[0][2]},
                   {view[1][0], view[1][1], view[1][2]},
                   {view[2][0], view[2][1], view[2][2]}};
@@ -237,6 +251,12 @@ void turnFix(float fix[4][4], const f32 view[3][4], double yaw, double pitch) {
       fix[r][c] = static_cast<float>(out[r][c]);
     }
   }
+  // The turned view's rotation: fix * V = V * Q^T.
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      turned[r][c] = fix[r][0] * v[0][c] + fix[r][1] * v[1][c] + fix[r][2] * v[2][c];
+    }
+  }
   fix[3][3] = 1.0f;
 }
 
@@ -245,26 +265,69 @@ void printLatency(int64_t t) {
     return;
   }
   const double seconds = (t - g_statsNs) / 1e9;
-  if (g_replays > 0) {
+  if (g_mouseShows > 0) {
+    std::fprintf(stderr,
+                 "mouse: motion on screen %.2f ms after it arrived on average, %.2f ms at most; %.0f/s game frames "
+                 "turned by motion their update didn't take\n",
+                 g_mouseAgeMs / g_mouseShows, g_mouseAgeMaxMs, g_freshTurns / seconds);
+  }
+  if (g_snaps > 0) {
+    std::fprintf(stderr,
+                 "snap: game frames' views %.4f degrees from the turned frame before them on average, %.4f at most "
+                 "(%lld frames)\n",
+                 g_snapDeg / g_snaps, g_snapMaxDeg, static_cast<long long>(g_snaps));
+  }
+  if (g_stickReplays > 0) {
     std::fprintf(stderr,
                  "frames: %.0f/s from the game (%.0f%% with the player's view), %.0f/s redrawn; turning input %.2f ms "
-                 "old on average, %.2f ms at most; view snap at the game's frames %.3f deg on average, %.3f at most\n",
+                 "old on average, %.2f ms at most\n",
                  g_frames / seconds, 100.0 * g_lookFrames / std::max<int64_t>(g_frames, 1), g_replays / seconds,
-                 g_inputAgeMs / g_replays, g_inputAgeMaxMs, g_snaps > 0 ? g_snapSumDeg / g_snaps : 0.0,
-                 g_snapMaxDeg);
+                 g_inputAgeMs / g_stickReplays, g_inputAgeMaxMs);
   } else {
-    std::fprintf(stderr, "frames: %.0f/s from the game (%.0f%% with the player's view), none redrawn\n",
-                 g_frames / seconds, 100.0 * g_lookFrames / std::max<int64_t>(g_frames, 1));
+    std::fprintf(stderr, "frames: %.0f/s from the game (%.0f%% with the player's view), %.0f/s redrawn\n",
+                 g_frames / seconds, 100.0 * g_lookFrames / std::max<int64_t>(g_frames, 1), g_replays / seconds);
   }
   g_statsNs = t;
   g_replays = 0;
+  g_stickReplays = 0;
   g_frames = 0;
   g_lookFrames = 0;
   g_inputAgeMs = 0.0;
   g_inputAgeMaxMs = 0.0;
+  g_freshTurns = 0;
+  g_mouseShows = 0;
+  g_mouseAgeMs = 0.0;
+  g_mouseAgeMaxMs = 0.0;
   g_snaps = 0;
-  g_snapSumDeg = 0.0;
+  g_snapDeg = 0.0;
   g_snapMaxDeg = 0.0;
+}
+
+// The angle between two views' rotations: trace(A * B^T) = 1 + 2 cos(angle).
+double angleDegrees(const double a[3][3], const double b[3][3]) {
+  double trace = 0.0;
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      trace += a[r][c] * b[r][c];
+    }
+  }
+  return std::acos(std::clamp((trace - 1.0) / 2.0, -1.0, 1.0)) * (180.0 / M_PI);
+}
+
+// The snap check, as a new game frame is first presented after turned frames: how far its own view is from the
+// last turned frame's. The update took the motion that frame showed, so the two match unless something else turned
+// the view.
+void checkSnap(const FrameView& frame) {
+  double own[3][3];
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      own[r][c] = frame.view[r][c];
+    }
+  }
+  const double degrees = angleDegrees(g_predicted, own);
+  ++g_snaps;
+  g_snapDeg += degrees;
+  g_snapMaxDeg = std::max(g_snapMaxDeg, degrees);
 }
 
 // Whether the frame was drawn from the player's own view: the camera looks where the player's pitch says. A
@@ -275,102 +338,108 @@ bool followsLook(const FrameView& frame) {
   return std::fabs(elevation + frame.look.pitch) < 0.05;
 }
 
-// The largest angle, in degrees, between the axes of the view the last frame's redraws were heading for and the view
-// the game's new frame has.
-double snapDegrees(const Prediction& p, const f32 next[3][4]) {
-  float fix[4][4];
-  turnFix(fix, p.view, p.yaw, p.pitch);
-  double worst = 0.0;
-  for (int row = 0; row < 3; ++row) {
-    double predicted[3];
-    double length = 0.0;
-    for (int col = 0; col < 3; ++col) {
-      predicted[col] = fix[row][0] * p.view[0][col] + fix[row][1] * p.view[1][col] + fix[row][2] * p.view[2][col];
-      length += predicted[col] * predicted[col];
-    }
-    double dot = 0.0;
-    double nextLength = 0.0;
-    for (int col = 0; col < 3; ++col) {
-      dot += predicted[col] * next[row][col];
-      nextLength += next[row][col] * next[row][col];
-    }
-    const double cosine = std::clamp(dot / std::sqrt(length * nextLength), -1.0, 1.0);
-    worst = std::max(worst, std::acos(cosine) * 180.0 / 3.14159265358979323846);
-  }
-  return worst;
-}
-
-// Render worker: whether to draw the last frame again now, and turned how.
+// Render worker: whether to draw the last frame again now, and turned how. With waitMicros null, a new frame is
+// about to be presented for the first time: it is turned by mouse motion its update didn't take, if there is any,
+// and by nothing else.
 bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   FrameView frame;
   std::memcpy(&frame, user, sizeof(frame));
   const int64_t t = now();
-  if (frame.frameNs != g_lastSeenFrameNs) {
-    g_lastSeenFrameNs = frame.frameNs;
+  const bool fresh = waitMicros == nullptr;
+  const bool stick = !fresh && frame.look.active && frame.look.port >= 0 && frame.look.port < PAD_CHANMAX;
+  const bool mouse = frame.look.mouseYawScale != 0.0f || frame.look.mousePitchScale != 0.0f;
+  const bool turns = (frame.look.active || mouse) && frame.hasView && followsLook(frame);
+  if (fresh) {
     ++g_frames;
-    const bool looks = frame.look.active && frame.hasView && followsLook(frame);
-    g_lookFrames += looks;
-    if (looks && g_prediction.valid) {
-      const double snap = snapDegrees(g_prediction, frame.view);
-      ++g_snaps;
-      g_snapSumDeg += snap;
-      g_snapMaxDeg = std::max(g_snapMaxDeg, snap);
-    }
-    g_prediction.valid = false;
-  }
-  printLatency(t);
-  *waitMicros = 1000;
-  if (!frame.look.active || !frame.hasView || frame.look.port < 0 || frame.look.port >= PAD_CHANMAX ||
-      !followsLook(frame)) {
-    return false;
-  }
-  const int64_t since = t - std::max(g_lastPresentNs, frame.frameNs);
-  if (since < g_intervalNs) {
-    *waitMicros = static_cast<uint32_t>((g_intervalNs - since) / 1000);
-    return false;
-  }
-
-  PADStatus pad;
-  int64_t padNs;
-  {
-    std::lock_guard lock{g_inputLock};
-    pad = g_pads[frame.look.port];
-    padNs = g_padsNs;
-  }
-  // How far into the next update we are. The next update turns by one update's worth.
-  const double progress = std::clamp((t - frame.lookNs) / kUpdateNs, 0.0, 1.0);
-  const float yaw = static_cast<float>(frame.look.yawScale * keyValue(pad, frame.look.yawKey) * progress);
-  const float pitchTarget =
-      std::clamp(static_cast<float>(frame.look.pitch + frame.look.pitchScale * keyValue(pad, frame.look.pitchKey) * progress),
-                 -kPitchLimit, kPitchLimit);
-  const float pitch = pitchTarget - frame.look.pitch;
-
-  if (frame.frameNs != g_lastFrameNs) {
-    // The game's frame itself shows no turn.
-    g_lastFrameNs = frame.frameNs;
+    g_lookFrames += frame.look.active && frame.hasView && followsLook(frame);
+    // The game's frame itself shows no turn, and all the mouse motion its update took.
     g_lastYaw = 0.0f;
     g_lastPitch = 0.0f;
+    g_shownMouse = std::max(g_shownMouse, frame.mouseTaken.count);
+  } else {
+    printLatency(t);
+    *waitMicros = 1000;
   }
+  if (!turns) {
+    g_hasPrediction = g_hasPrediction && !fresh;
+    return false;
+  }
+  if (fresh && g_hasPrediction) {
+    checkSnap(frame);
+    g_hasPrediction = false;
+  }
+  if (!(stick || mouse)) {
+    return false;
+  }
+  if (!fresh) {
+    const int64_t since = t - std::max(g_lastPresentNs, frame.frameNs);
+    if (since < g_intervalNs) {
+      *waitMicros = static_cast<uint32_t>((g_intervalNs - since) / 1000);
+      return false;
+    }
+  }
+
+  float yaw = 0.0f;
+  float pitchTarget = frame.look.pitch;
+  int64_t padNs = 0;
+  if (stick) {
+    PADStatus pad;
+    {
+      std::lock_guard lock{g_inputLock};
+      pad = g_pads[frame.look.port];
+      padNs = g_padsNs;
+    }
+    // How far into the next update we are. The next update turns by one update's worth.
+    const double progress = std::clamp((t - (frame.frameNs - frame.lookLeadNs)) / kUpdateNs, 0.0, 1.0);
+    yaw = static_cast<float>(frame.look.yawScale * keyValue(pad, frame.look.yawKey) * progress);
+    pitchTarget = static_cast<float>(frame.look.pitch + frame.look.pitchScale * keyValue(pad, frame.look.pitchKey) * progress);
+  }
+  // The mouse motion the frame's update didn't take, all of it: the next update takes it whole.
+  MouseTotals motion{};
+  if (mouse) {
+    motion = mouseMotion();
+    float mouseYaw, mousePitch;
+    mouseLookRadians(motion.x - frame.mouseTaken.x, motion.y - frame.mouseTaken.y, &mouseYaw, &mousePitch);
+    if (mouseYaw != 0.0f) {
+      yaw += mouseYaw * frame.look.mouseYawScale;
+    }
+    if (mousePitch != 0.0f) {
+      pitchTarget += mousePitch * frame.look.mousePitchScale;
+    }
+  }
+  pitchTarget = std::clamp(pitchTarget, -kPitchLimit, kPitchLimit);
+  const float pitch = pitchTarget - frame.look.pitch;
+
   if (yaw == g_lastYaw && pitch == g_lastPitch) {
     return false;  // it would look the same as what is on screen
   }
+  turnFix(fix, g_predicted, frame.view, yaw, pitch);
+  g_hasPrediction = true;
   g_lastYaw = yaw;
   g_lastPitch = pitch;
-  turnFix(fix, frame.view, yaw, pitch);
-  g_prediction.valid = true;
-  g_prediction.frameNs = frame.frameNs;
-  std::memcpy(g_prediction.view, frame.view, sizeof(g_prediction.view));
-  g_prediction.yaw = static_cast<float>(frame.look.yawScale * keyValue(pad, frame.look.yawKey));
-  g_prediction.pitch =
-      std::clamp(static_cast<float>(frame.look.pitch + frame.look.pitchScale * keyValue(pad, frame.look.pitchKey)),
-                 -kPitchLimit, kPitchLimit) -
-      frame.look.pitch;
   g_lastPresentNs = t;
 
-  const double ageMs = (t - padNs) / 1e6;
-  ++g_replays;
-  g_inputAgeMs += ageMs;
-  g_inputAgeMaxMs = std::max(g_inputAgeMaxMs, ageMs);
+  if (fresh) {
+    ++g_freshTurns;
+  } else {
+    ++g_replays;
+  }
+  if (stick) {
+    ++g_stickReplays;
+    const double ageMs = (t - padNs) / 1e6;
+    g_inputAgeMs += ageMs;
+    g_inputAgeMaxMs = std::max(g_inputAgeMaxMs, ageMs);
+  }
+  if (mouse && motion.count > g_shownMouse) {
+    // The oldest motion no frame has shown yet.
+    if (const int64_t arrivedNs = mouseArrivalNs(g_shownMouse + 1); arrivedNs != 0) {
+      const double ageMs = (t - arrivedNs) / 1e6;
+      ++g_mouseShows;
+      g_mouseAgeMs += ageMs;
+      g_mouseAgeMaxMs = std::max(g_mouseAgeMaxMs, ageMs);
+    }
+    g_shownMouse = motion.count;
+  }
   return true;
 }
 
@@ -390,6 +459,8 @@ void initSmoothView(int fps, bool latency) {
 
 void attachFrameView() {
   g_pending.frameNs = now();
+  g_pending.lookLeadNs = static_cast<s32>(std::clamp<int64_t>(g_pending.frameNs - g_pendingLookNs, 0, INT32_MAX));
+  g_pending.mouseTaken = mouseTaken();
   aurora_set_frame_user(&g_pending, sizeof(g_pending));
   g_pending = {};
 }
@@ -410,7 +481,7 @@ void readFreshInput() {
 
 extern "C" void pcReportLook(const PCLook* look) {
   pc::g_pending.look = *look;
-  pc::g_pending.lookNs = pc::now();
+  pc::g_pendingLookNs = pc::now();
   pc::g_padReady.store(true, std::memory_order_release);
 }
 

@@ -1,8 +1,8 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..3739921 100644
+index ac91e99..81af2e2 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
-@@ -198,6 +198,27 @@ const AuroraEvent* aurora_update();
+@@ -198,6 +198,29 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -15,7 +15,9 @@ index ac91e99..3739921 100644
 + * and returns true: the frame's commands are encoded again, with each perspective projection P (except those of
 + * view-locked draws, AuroraSetViewLocked) replaced by P * fix, and presented. `fix` is row-major and acts on eye
 + * space, so it turns or moves the view. Otherwise the hook returns false and sets *waitMicros, the longest the
-+ * worker may wait for other work before calling it again. The hook runs on the render worker thread.
++ * worker may wait for other work before calling it again. The hook is also called once for each new frame before it
++ * is first presented, with waitMicros null: returning true presents the new frame turned by `fix` instead. The hook
++ * runs on the render worker thread.
 + */
 +#define AURORA_FRAME_USER_SIZE 128
 +typedef bool (*AuroraReplayHook)(const void* frameUser, float fix[4][4], uint32_t* waitMicros);
@@ -134,7 +136,7 @@ index c9da595..e736541 100644
    return system_time_to_ticks(aurora::time::wall_clock::now());
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..39f946c 100644
+index 82e25ea..00e3972 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -207,17 +209,31 @@ index 82e25ea..39f946c 100644
  void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
    auto expected = BufferMapState::Unmapped;
    if (!g_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
-@@ -705,6 +762,9 @@ void end_frame(EndFrameCallback callback) {
+@@ -700,8 +757,21 @@ void end_frame(EndFrameCallback callback) {
+     if (callback) {
+       callback(encoder, std::move(afterSubmitCallbacks));
+     }
+-    for (const auto& request : packet.presents) {
+-      present::submit(request);
++    // The replay hook may turn the new frame before it is first presented: it is then drawn again, turned.
++    const auto hook = g_replayHook.load(std::memory_order_acquire);
++    float fix[4][4]{};
++    const bool turn = hook != nullptr && hook(packet.user.data(), fix, nullptr);
++    if (hook != nullptr) {
++      g_replayFrame.emplace(std::move(packet));
++    }
++    if (turn) {
++      Mat4x4<float> matrix;
++      std::memcpy(static_cast<void*>(&matrix), fix, sizeof(matrix));
++      replay_frame(matrix);
++    } else {
++      for (const auto& request : hook != nullptr ? g_replayFrame->presents : packet.presents) {
++        present::submit(request);
++      }
      }
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
-+    if (g_replayHook.load(std::memory_order_acquire) != nullptr) {
-+      g_replayFrame.emplace(std::move(packet));
-+    }
-     packet = {};
-     g_frameSlots.release(frameSlot);
-     expire_cached_bind_groups();
-@@ -715,6 +775,11 @@ void end_frame(EndFrameCallback callback) {
+@@ -715,6 +785,11 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  

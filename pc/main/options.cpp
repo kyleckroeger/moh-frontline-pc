@@ -25,7 +25,11 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
   --no-vsync         don't wait for the display
   --fps N            present at most N frames a second (default: the display's refresh rate). Above 60,
                      frames between game updates turn the view with fresh stick input. max: no limit
-  --latency          print how old the turning input is when frames are presented, every 5 seconds
+  --latency          print how old the turning input is when frames are presented, and how far game frames
+                     turn from the frame shown before them, every 5 seconds
+  --mouse-sensitivity N  how far the mouse turns the view: 0.022 degrees per count for each unit, as in
+                     Quake and Source games, so the same number turns the same (default 2.5)
+  --invert-mouse     moving the mouse forward looks down. The game's own inverted look setting flips it too
   --headless         draw without a window, and play no sound
   --lockstep         for tests: game time moves only when the game waits, so the same presses give the same
                      game every run, as fast as the PC can go. Plays no sound
@@ -37,7 +41,8 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
   --dump-audio FILE  write the sound to FILE as a .wav
   --exit-after N     stop after N frames
   --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,...
-                     (start a b x y z l r up down left right lookleft lookright lookup lookdown)
+                     (start a b x y z l r up down left right lookleft lookright lookup lookdown), and
+                     move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down)
   --verbose          log everything Aurora reports
 )";
 
@@ -98,6 +103,16 @@ Options parseOptions(int argc, char** argv) {
       }
     } else if (arg == "--latency") {
       o.latency = true;
+    } else if (arg == "--mouse-sensitivity") {
+      const char* text = value();
+      char* end = nullptr;
+      const double n = std::strtod(text, &end);
+      if (*text == '\0' || *end != '\0' || !(n > 0.0 && n <= 1000.0)) {
+        fail("not a positive number: %s", text);
+      }
+      o.mouseSensitivity = n;
+    } else if (arg == "--invert-mouse") {
+      o.invertMouse = true;
     } else if (arg == "--lockstep") {
       o.lockstep = true;
     } else if (arg == "--fingerprint") {
