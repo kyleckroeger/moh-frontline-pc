@@ -1,0 +1,19 @@
+--- a/src/game/devicemgr.cpp
++++ b/src/game/devicemgr.cpp
+@@ -268,10 +268,12 @@
+         scale = 0.8 * ratio + 1.0;
+         sx *= scale;
+         sy *= scale;
+-        m_cleared[0] = 128.0f + x;
+-        m_cleared[1] = 128.0f + y;
+-        m_cleared[2] = 128.0f + sx;
+-        m_cleared[3] = 128.0f + sy;
++        // PC: through int, keeping the low byte as the GameCube's fctiwz does. A float out of a byte's range stored
++        // straight to a byte is undefined in C++, and clang's vector code saturates it instead.
++        m_cleared[0] = (unsigned char)(int)(128.0f + x);
++        m_cleared[1] = (unsigned char)(int)(128.0f + y);
++        m_cleared[2] = (unsigned char)(int)(128.0f + sx);
++        m_cleared[3] = (unsigned char)(int)(128.0f + sy);
+         m_cleared[4] = 1.7 * pad->triggerL;
+         m_cleared[5] = 1.7 * pad->triggerR;
+         if (m_cleared[4] > 32)

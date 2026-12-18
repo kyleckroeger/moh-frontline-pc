@@ -341,6 +341,7 @@ void readFreshInput() {
   }
   PADStatus pads[PAD_CHANMAX];
   PADRead(pads);
+  PADClamp(pads);  // as the game does after every read (ipad.cpp)
   std::lock_guard lock{g_inputLock};
   std::memcpy(g_pads, pads, sizeof(pads));
   g_padsNs = now();

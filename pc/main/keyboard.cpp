@@ -4,6 +4,7 @@
 #include <SDL3/SDL_scancode.h>
 #include <dolphin/pad.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <vector>
 
@@ -24,8 +25,9 @@ constexpr Key kButtons[] = {
     {SDL_SCANCODE_3, PAD_BUTTON_LEFT},       {SDL_SCANCODE_4, PAD_BUTTON_RIGHT},
 };
 
-// The game scales sticks by 1.76 into a signed byte, so more than 72 wraps.
-constexpr s8 kStick = 72;
+// Full stick. Aurora's PADClamp, which the game calls after every PADRead (ipad.cpp), takes a PC range of ±127 down
+// to the GameCube's clamped range (main stick ±72, C stick ±59), so 127 is a pad pushed all the way.
+constexpr s8 kStick = 127;
 
 struct Press {
   int frame;
@@ -88,8 +90,8 @@ void updateKeyboardPad(int frame) {
     for (const Press& press : g_presses) {
       if (frame >= press.frame && frame < press.frame + kPressFrames) {
         pad.button |= press.button;
-        pad.substickX = static_cast<s8>(pad.substickX + press.lookX);
-        pad.substickY = static_cast<s8>(pad.substickY + press.lookY);
+        pad.substickX = static_cast<s8>(std::clamp(pad.substickX + press.lookX, -128, 127));  // presses can overlap
+        pad.substickY = static_cast<s8>(std::clamp(pad.substickY + press.lookY, -128, 127));
       }
     }
     pad.triggerLeft = (pad.button & PAD_TRIGGER_L) ? 255 : 0;
