@@ -1,6 +1,26 @@
 --- a/src/game/scene.cpp
 +++ b/src/game/scene.cpp
-@@ -919,6 +919,9 @@
+@@ -51,6 +51,7 @@
+ static const float MAX_TIME_STEP = 1.0f;
+ 
+ #include "game/CFog.h"
++#include <pc/view.h>  // PC
+ 
+ /* inferred view: the event block sent with event 43 */
+ struct ExclusionEventView {
+@@ -860,6 +861,11 @@
+     struct VRef { const CMatrix* p; } vr;
+     vr.p = &(camera = static_cast<CCamera*>(m_camera))->m_projection;
+     CDrawContext context(camera->m_worldToCamera, *vr.p, viewport.GetTMClipToView(), *screen.GetTMViewToScreen(), viewport.m_mode);
++    {  // PC: the view this frame is drawn from, for turning it between updates (pc/view.h)
++        float view[3][4];
++        camera->m_worldToCamera.GetGAMECUBEMatrix34(view);
++        pcReportView(view);
++    }
+     SetupView(context, screen, viewport, fog);
+     SetupFog(fog);
+     m_lights.clear();
+@@ -919,6 +925,9 @@
  
  void CScene::AddNodeExtents(ISceneNode& node) {
      ISceneNode::SExtent extent;

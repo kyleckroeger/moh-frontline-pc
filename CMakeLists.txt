@@ -36,6 +36,18 @@ if (PC_BUILD_GAME)
   set(CMAKE_SHARED_LIBRARY_PREFIX "")
   set(CMAKE_IMPORT_LIBRARY_PREFIX "")
   set(CMAKE_IMPORT_LIBRARY_SUFFIX ".lib")
+  # The port's changes to Aurora are one patch, applied to the submodule's working tree here. To change them, edit
+  # extern/aurora and save its diff: git -C extern/aurora diff > pc/aurora/aurora.patch
+  set(_aurora_patch "${PROJECT_SOURCE_DIR}/pc/aurora/aurora.patch")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_aurora_patch}")
+  execute_process(COMMAND git -C "${AURORA_DIR}" apply --reverse --check "${_aurora_patch}"
+    RESULT_VARIABLE _aurora_patched OUTPUT_QUIET ERROR_QUIET)
+  if (NOT _aurora_patched EQUAL 0)
+    execute_process(COMMAND git -C "${AURORA_DIR}" apply "${_aurora_patch}" RESULT_VARIABLE _applied ERROR_VARIABLE _why)
+    if (NOT _applied EQUAL 0)
+      message(FATAL_ERROR "pc/aurora/aurora.patch doesn't apply to extern/aurora: ${_why}")
+    endif ()
+  endif ()
   add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
   foreach (_target IN ITEMS core os card gx vi dvd pad si mtx)
     target_include_directories(aurora_${_target} SYSTEM BEFORE PRIVATE cmake/windows-headers)

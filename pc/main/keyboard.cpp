@@ -30,17 +30,22 @@ constexpr s8 kStick = 72;
 struct Press {
   int frame;
   u16 button;
+  s8 lookX;
+  s8 lookY;
 };
 
 struct Name {
   const char* name;
   u16 button;
+  s8 lookX = 0;  // the C stick, which turns the view
+  s8 lookY = 0;
 };
 
 constexpr Name kNames[] = {
     {"start", PAD_BUTTON_START}, {"a", PAD_BUTTON_A},       {"b", PAD_BUTTON_B},       {"x", PAD_BUTTON_X},
     {"y", PAD_BUTTON_Y},         {"z", PAD_TRIGGER_Z},      {"l", PAD_TRIGGER_L},      {"r", PAD_TRIGGER_R},
     {"up", PAD_BUTTON_UP},       {"down", PAD_BUTTON_DOWN}, {"left", PAD_BUTTON_LEFT}, {"right", PAD_BUTTON_RIGHT},
+    {"lookleft", 0, -kStick, 0}, {"lookright", 0, kStick, 0}, {"lookup", 0, 0, kStick}, {"lookdown", 0, 0, -kStick},
 };
 
 constexpr int kPressFrames = 6;
@@ -63,16 +68,16 @@ bool setScriptedPresses(const std::string& list) {
     if (rest == item.c_str() || *rest != ':' || frame < 0) {
       return false;
     }
-    u16 button = 0;
+    const Name* found = nullptr;
     for (const Name& name : kNames) {
       if (name.name == std::string(rest + 1)) {
-        button = name.button;
+        found = &name;
       }
     }
-    if (button == 0) {
+    if (found == nullptr) {
       return false;
     }
-    g_presses.push_back({static_cast<int>(frame), button});
+    g_presses.push_back({static_cast<int>(frame), found->button, found->lookX, found->lookY});
   }
   return true;
 }
@@ -83,6 +88,8 @@ void updateKeyboardPad(int frame) {
     for (const Press& press : g_presses) {
       if (frame >= press.frame && frame < press.frame + kPressFrames) {
         pad.button |= press.button;
+        pad.substickX = static_cast<s8>(pad.substickX + press.lookX);
+        pad.substickY = static_cast<s8>(pad.substickY + press.lookY);
       }
     }
     pad.triggerLeft = (pad.button & PAD_TRIGGER_L) ? 255 : 0;

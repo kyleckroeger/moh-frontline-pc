@@ -18,6 +18,8 @@ struct Options {
   bool fullscreen = false;
   bool vsync = true;
   bool verbose = false;
+  int fps = -1;  // -1: the display's refresh rate; 0: no limit
+  bool latency = false;
 };
 
 // Fills options from the command line, then MOH_FRONTLINE_DISC. Prints a

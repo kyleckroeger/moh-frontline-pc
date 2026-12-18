@@ -4,7 +4,7 @@ A native Windows port of *Medal of Honor: Frontline* (GameCube, 2002), built fro
 
 The goal is the best way to play the game: very high frame rates, fast loading, and the mouse, keyboard, and settings you would expect from a PC game.
 
-> **Status: early development, not yet playable.** The game builds as a native Windows program, boots from your own disc image, and runs its menus and the opening of the first mission. Sound is new and has not been tried on Windows yet, and most of the game is untested.
+> **Status: early development, not yet playable.** The game builds as a native Windows program, boots from your own disc image, and runs its menus and the opening of the first mission. Sound plays on Windows but hasn't been checked by ear, and most of the game is untested.
 
 ## You need your own copy of the game
 
@@ -42,6 +42,15 @@ These are goals, not measurements. Nothing has been benchmarked yet.
 
 The approach is expected to change as testing produces real data.
 
+### Frame rate
+
+The game's logic stays exactly as on the GameCube: 59.94 updates a second, each one a whole step. Running it faster or in fractional steps would change how the game plays: timers, animation blending, AI and weapon timing all assume whole steps.
+
+Above 60 frames a second, the frames between updates are the last frame drawn again, with the view turned by the stick input that has arrived since. The next update turns by exactly that amount, so turning reaches the screen within a millisecond or two of the stick moving, and the game itself is unaffected. Everything else in those frames is as the last update left it, so objects still move 60 times a second. Blending their movement between updates is planned.
+
+- `--fps N` presents at most N frames a second. The default is the display's refresh rate, and `--fps max` removes the limit. `--fps 60` shows only the game's own frames.
+- `--latency` prints how old the turning input is when frames are presented.
+
 ## Repository layout
 
 | Path | Contents |
@@ -51,6 +60,7 @@ The approach is expected to change as testing produces real data.
 | `pc/main` | The executable: window, disc, sound output, keyboard, crash reports, and options for scripted test runs |
 | `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, memory cards, and the audio mixer (AX) |
 | `pc/patches` | Changes to game source that only the PC needs, one patch per file |
+| `pc/aurora/aurora.patch` | The port's changes to Aurora, such as redrawing a frame from a turned view. CMake applies it to `extern/aurora`; after editing there, save it with `git -C extern/aurora diff > pc/aurora/aurora.patch` |
 | `cmake` | The Windows toolchain file, and headers that let Aurora build with MinGW |
 | `tools/game_src.py` | Generates the copy of the game source that the port compiles: `long` spelled `int` to match Aurora's SDK types, and the port's patches applied |
 | `tools/gen_sources.py` | Builds the list of game source files to compile from the decomp's port manifest |

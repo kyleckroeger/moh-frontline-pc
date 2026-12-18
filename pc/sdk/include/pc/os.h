@@ -46,6 +46,11 @@ void pcOSWaitForInterrupt(void);
  * run or nothing could arrive. */
 void pcOSIdle(void);
 
+/* Host work, such as reading Windows input, that the calling host thread does
+ * about once a millisecond while its game thread waits in pcOSWaitForInterrupt
+ * or pcOSIdle. It runs without the OS lock and must not touch game state. */
+void pcOSSetHostIdle(void (*idle)(void));
+
 #ifdef __cplusplus
 }
 #endif

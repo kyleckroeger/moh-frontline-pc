@@ -1,6 +1,14 @@
 --- a/src/game/player_weapon_object.cpp
 +++ b/src/game/player_weapon_object.cpp
-@@ -79,7 +79,8 @@
+@@ -51,6 +51,7 @@
+ #include "game/ISceneNode.h"
+ #include "game/CDrawContext.h"
+ #include "game/CSprite.h"
++#include <dolphin/gx/GXAurora.h>  // PC
+ #include "game/CScreen.h"
+ #include "game/CCamera.h"
+ #include "game/CRenderBin.h"
+@@ -79,7 +80,8 @@
  
  extern bool g_bInMultiplayerMode;
  extern int g_NumPlayers;
@@ -10,3 +18,16 @@
  extern CScreenFieldMode g_screen;
  extern CViewport g_viewport;
  extern CScene g_scene;
+@@ -355,8 +357,11 @@
+                 draw = false;
+         }
+     }
+-    if (!g_scene.GetPlayer(0)->m_ui.m_letterBox && draw)
++    if (!g_scene.GetPlayer(0)->m_ui.m_letterBox && draw) {
++        AuroraSetViewLocked(true);  // PC: the weapon stays put when the view turns between updates (pc/view.h)
+         m_skinned.Draw(context);
++        AuroraSetViewLocked(false);
++    }
+     context.m_cameraToClip = viewToScreen;
+     context.m_worldToClip = saved;
+     context.m_scale = scale;

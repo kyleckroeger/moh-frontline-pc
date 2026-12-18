@@ -23,13 +23,16 @@ other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can na
   --user DIR         keep saves and settings in DIR
   --fullscreen       start in full screen
   --no-vsync         don't wait for the display
+  --fps N            present at most N frames a second (default: the display's refresh rate). Above 60,
+                     frames between game updates turn the view with fresh stick input. max: no limit
+  --latency          print how old the turning input is when frames are presented, every 5 seconds
   --headless         draw without a window, and play no sound
   --dump-frames DIR  write frames to DIR as .ppm files
   --dump-every N     write every Nth frame (default 60)
   --dump-audio FILE  write the sound to FILE as a .wav
   --exit-after N     stop after N frames
   --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,...
-                     (start a b x y z l r up down left right)
+                     (start a b x y z l r up down left right lookleft lookright lookup lookdown)
   --verbose          log everything Aurora reports
 )";
 
@@ -81,6 +84,15 @@ Options parseOptions(int argc, char** argv) {
       o.fullscreen = true;
     } else if (arg == "--no-vsync") {
       o.vsync = false;
+    } else if (arg == "--fps") {
+      if (i + 1 < argc && std::string(argv[i + 1]) == "max") {
+        ++i;
+        o.fps = 0;
+      } else {
+        o.fps = number();
+      }
+    } else if (arg == "--latency") {
+      o.latency = true;
     } else if (arg == "--verbose") {
       o.verbose = true;
     } else if (arg == "--help" || arg == "-h") {

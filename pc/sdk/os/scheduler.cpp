@@ -34,6 +34,7 @@
 #include <pc/os.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -388,6 +389,41 @@ extern "C" void pcOSSafePoint(void) {
   safePoint(lk);
 }
 
+namespace {
+// pcOSSetHostIdle: host work for one host thread while its game thread waits.
+std::atomic<void (*)()> g_hostIdle = nullptr;
+std::atomic<std::thread::id> g_hostIdleThread;
+
+// Waits on `self` until `done`, or `until` passes. On the host idle thread, runs the host idle work about every
+// millisecond meanwhile, without the lock: it never touches game state.
+template <typename Done>
+void waitIdle(Lock& lk, Thread* self, Done done, std::chrono::steady_clock::time_point until) {
+  const auto idle = g_hostIdle.load();
+  const bool hostIdle = idle != nullptr && std::this_thread::get_id() == g_hostIdleThread.load();
+  while (!done() && std::chrono::steady_clock::now() < until) {
+    if (!hostIdle) {
+      if (until == std::chrono::steady_clock::time_point::max()) {
+        self->cv.wait(lk, done);  // a deadline this far off overflows inside wait_until
+      } else {
+        self->cv.wait_until(lk, until, done);
+      }
+      continue;
+    }
+    const auto next = std::min(until, std::chrono::steady_clock::now() + std::chrono::milliseconds(1));
+    if (!self->cv.wait_until(lk, next, done)) {
+      lk.unlock();
+      idle();
+      lk.lock();
+    }
+  }
+}
+}  // namespace
+
+extern "C" void pcOSSetHostIdle(void (*idle)(void)) {
+  g_hostIdleThread = std::this_thread::get_id();
+  g_hostIdle = idle;
+}
+
 extern "C" void pcOSWaitForInterrupt(void) {
   Lock lk = enter("pcOSWaitForInterrupt");
   System& s = sys();
@@ -399,9 +435,7 @@ extern "C" void pcOSWaitForInterrupt(void) {
   }
   Thread* self = s.current;
   s.spinner = self;
-  while (s.pending.empty()) {
-    self->cv.wait(lk);
-  }
+  waitIdle(lk, self, [&] { return !s.pending.empty(); }, std::chrono::steady_clock::time_point::max());
   s.spinner = nullptr;
   safePoint(lk);
 }
@@ -414,7 +448,7 @@ extern "C" void pcOSIdle(void) {
   }
   Thread* self = s.current;
   s.spinner = self;
-  self->cv.wait_for(lk, std::chrono::milliseconds(5), [&] { return !s.pending.empty(); });
+  waitIdle(lk, self, [&] { return !s.pending.empty(); }, std::chrono::steady_clock::now() + std::chrono::milliseconds(5));
   s.spinner = nullptr;
   safePoint(lk);
 }

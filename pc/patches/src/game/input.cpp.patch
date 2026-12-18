@@ -1,6 +1,14 @@
 --- a/src/game/input.cpp
 +++ b/src/game/input.cpp
-@@ -22,9 +22,15 @@
+@@ -14,6 +14,7 @@
+ #include "game/CInputManager.h"
+ #include "game/CShellMenu.h"
+ #include "game/KEYMAP.h"
++#include <pc/view.h>  // PC
+ 
+ /* inferred: the pad state's button word and analog bytes */
+ struct InputPadView {
+@@ -22,9 +23,15 @@
  };
  
  struct InputKeyView {
@@ -16,3 +24,29 @@
      int previousValue;
      int value;
  };
+@@ -260,3 +267,25 @@
+         }
+     }
+ }
++
++// PC: the settings that turn a pad byte into a key's value, for turning the
++// view between updates (pc/view.h).
++extern "C" BOOL pcInputLookKey(u32 player, u32 key, PCLookKey* out) {
++    KEYMAP* keymap = g_bInMultiplayerMode ? g_inputMgr.m_playerKeymaps[player] : g_inputMgr.m_keymap;
++    InputKeyTableView* table = GetKeyTable(&g_inputMgr.m_deviceMgr, player);
++    if (!keymap || !table || key >= 189)
++        return FALSE;
++    for (int i = 0; i < 64 && keymap->entries[i].button != 0xffff; i++) {
++        if (keymap->entries[i].button != key)
++            continue;
++        const InputKeyView& view = table->keys[key];
++        unsigned short input = keymap->entries[i].action;
++        if (input == 0xffff || !(view.flags & 1) || input > 9)
++            return FALSE;
++        out->input = (u8)input;
++        out->deadZone = view.deadZone;
++        out->flags = view.flags;
++        return TRUE;
++    }
++    return FALSE;
++}

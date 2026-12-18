@@ -8,10 +8,13 @@
 #include "keyboard.hpp"
 #include "options.hpp"
 #include "restart.hpp"
+#include "smooth_view.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/dvd.h>
 #include <aurora/event.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_video.h>
 #include <dolphin/dvd.h>
 #include <dolphin/os.h>
 #include <pc/gx.h>
@@ -19,6 +22,7 @@
 #include <pc/vi.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -78,6 +82,7 @@ void onFrame(void*, BOOL black) {
     return;
   }
   ++g_frames;
+  pc::attachFrameView();
   aurora_end_frame();
   pumpEvents();
   if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter && !pc::frameDumpPending()) {
@@ -88,6 +93,23 @@ void onFrame(void*, BOOL black) {
 }
 
 void onDisplayCopy() { pc::dumpFrame(g_frames); }
+
+// While the game waits for its next update: fresh input, for the game's next
+// controller read and for frames drawn between updates.
+void hostIdle() {
+  SDL_PumpEvents();
+  pc::updateKeyboardPad(g_frames);
+  pc::readFreshInput();
+}
+
+// How many frames a second to present: --fps, or the display's refresh rate.
+int presentRate(SDL_Window* window) {
+  if (g_options.fps >= 0) {
+    return g_options.fps;
+  }
+  const SDL_DisplayMode* mode = window != nullptr ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)) : nullptr;
+  return mode != nullptr && mode->refresh_rate > 0.0f ? static_cast<int>(std::lround(mode->refresh_rate)) : 60;
+}
 
 void openDisc(const std::string& path) {
   if (!aurora_dvd_open(path.c_str())) {
@@ -141,6 +163,10 @@ int main(int argc, char** argv) {
   pc::initAudio(!g_options.headless, g_options.dumpAudio);
   pc::initOS();
   openDisc(g_options.disc);
+  if (!g_options.headless) {
+    pc::initSmoothView(presentRate(info.window), g_options.latency);
+  }
+  pcOSSetHostIdle(hostIdle);
 
   pcVISetFrameHook(onFrame);
   pcGXSetCopyHook(onDisplayCopy);
