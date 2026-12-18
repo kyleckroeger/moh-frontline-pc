@@ -89,6 +89,20 @@ int64_t g_frames = 0;
 int64_t g_lookFrames = 0;  // frames in which the player's own view could turn
 int64_t g_lastSeenFrameNs = 0;
 
+// The snap check: the view the frames drawn between updates were heading for (the last one's input, a whole update's
+// turn) against the view the game's next frame has. A difference shows as a jump when that frame arrives.
+struct Prediction {
+  bool valid = false;
+  int64_t frameNs = 0;
+  f32 view[3][4];
+  float yaw = 0.0f;
+  float pitch = 0.0f;
+};
+Prediction g_prediction;
+int64_t g_snaps = 0;
+double g_snapSumDeg = 0.0;
+double g_snapMaxDeg = 0.0;
+
 // CGCDevice::Update: the device's analog byte for one of the sticks' axes.
 u8 analogByte(const PADStatus& pad, unsigned input) {
   float x = 1.76 * pad.stickX;
@@ -234,9 +248,10 @@ void printLatency(int64_t t) {
   if (g_replays > 0) {
     std::fprintf(stderr,
                  "frames: %.0f/s from the game (%.0f%% with the player's view), %.0f/s redrawn; turning input %.2f ms "
-                 "old on average, %.2f ms at most\n",
+                 "old on average, %.2f ms at most; view snap at the game's frames %.3f deg on average, %.3f at most\n",
                  g_frames / seconds, 100.0 * g_lookFrames / std::max<int64_t>(g_frames, 1), g_replays / seconds,
-                 g_inputAgeMs / g_replays, g_inputAgeMaxMs);
+                 g_inputAgeMs / g_replays, g_inputAgeMaxMs, g_snaps > 0 ? g_snapSumDeg / g_snaps : 0.0,
+                 g_snapMaxDeg);
   } else {
     std::fprintf(stderr, "frames: %.0f/s from the game (%.0f%% with the player's view), none redrawn\n",
                  g_frames / seconds, 100.0 * g_lookFrames / std::max<int64_t>(g_frames, 1));
@@ -247,6 +262,9 @@ void printLatency(int64_t t) {
   g_lookFrames = 0;
   g_inputAgeMs = 0.0;
   g_inputAgeMaxMs = 0.0;
+  g_snaps = 0;
+  g_snapSumDeg = 0.0;
+  g_snapMaxDeg = 0.0;
 }
 
 // Whether the frame was drawn from the player's own view: the camera looks where the player's pitch says. A
@@ -257,6 +275,31 @@ bool followsLook(const FrameView& frame) {
   return std::fabs(elevation + frame.look.pitch) < 0.05;
 }
 
+// The largest angle, in degrees, between the axes of the view the last frame's redraws were heading for and the view
+// the game's new frame has.
+double snapDegrees(const Prediction& p, const f32 next[3][4]) {
+  float fix[4][4];
+  turnFix(fix, p.view, p.yaw, p.pitch);
+  double worst = 0.0;
+  for (int row = 0; row < 3; ++row) {
+    double predicted[3];
+    double length = 0.0;
+    for (int col = 0; col < 3; ++col) {
+      predicted[col] = fix[row][0] * p.view[0][col] + fix[row][1] * p.view[1][col] + fix[row][2] * p.view[2][col];
+      length += predicted[col] * predicted[col];
+    }
+    double dot = 0.0;
+    double nextLength = 0.0;
+    for (int col = 0; col < 3; ++col) {
+      dot += predicted[col] * next[row][col];
+      nextLength += next[row][col] * next[row][col];
+    }
+    const double cosine = std::clamp(dot / std::sqrt(length * nextLength), -1.0, 1.0);
+    worst = std::max(worst, std::acos(cosine) * 180.0 / 3.14159265358979323846);
+  }
+  return worst;
+}
+
 // Render worker: whether to draw the last frame again now, and turned how.
 bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   FrameView frame;
@@ -265,7 +308,15 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   if (frame.frameNs != g_lastSeenFrameNs) {
     g_lastSeenFrameNs = frame.frameNs;
     ++g_frames;
-    g_lookFrames += frame.look.active && frame.hasView && followsLook(frame);
+    const bool looks = frame.look.active && frame.hasView && followsLook(frame);
+    g_lookFrames += looks;
+    if (looks && g_prediction.valid) {
+      const double snap = snapDegrees(g_prediction, frame.view);
+      ++g_snaps;
+      g_snapSumDeg += snap;
+      g_snapMaxDeg = std::max(g_snapMaxDeg, snap);
+    }
+    g_prediction.valid = false;
   }
   printLatency(t);
   *waitMicros = 1000;
@@ -306,6 +357,14 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   g_lastYaw = yaw;
   g_lastPitch = pitch;
   turnFix(fix, frame.view, yaw, pitch);
+  g_prediction.valid = true;
+  g_prediction.frameNs = frame.frameNs;
+  std::memcpy(g_prediction.view, frame.view, sizeof(g_prediction.view));
+  g_prediction.yaw = static_cast<float>(frame.look.yawScale * keyValue(pad, frame.look.yawKey));
+  g_prediction.pitch =
+      std::clamp(static_cast<float>(frame.look.pitch + frame.look.pitchScale * keyValue(pad, frame.look.pitchKey)),
+                 -kPitchLimit, kPitchLimit) -
+      frame.look.pitch;
   g_lastPresentNs = t;
 
   const double ageMs = (t - padNs) / 1e6;
