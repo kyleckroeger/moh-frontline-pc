@@ -1,14 +1,16 @@
 --- a/src/ea/smemman.c
 +++ b/src/ea/smemman.c
-@@ -5,6 +5,7 @@
+@@ -5,7 +5,9 @@
     the first gap between records large enough for the 16-byte-rounded size (moving the lower records
     down to make room for its record) and SNDMEMI_free removes a block's record. The inline record
     test is inferred. */
 +#include "game/GameAddr.h"
  #include "game/SNDSystem.h"
++#include <string.h>
  
  extern "C" int SNDMEM_gethighwater();
-@@ -13,15 +14,15 @@
+ 
+@@ -13,15 +15,15 @@
      sndgs.pool = (SNDMEMPOOLVIEW*)memory;
      ((SNDMEMPOOLVIEW*)memory)->size = size;
      sndgs.pool->records = (SNDMEMRECORDVIEW*)((char*)memory + size - 8);
@@ -29,3 +31,17 @@
  }
  
  void* SNDMEMI_allocz(int size) {
+@@ -84,6 +86,13 @@
+         sndgs.pool->free -= 8;
+         remaining = sndgs.pool->free - (start + ((size + 15) & ~15));
+         result = sndgs.pool->base + start;
++#ifdef GAME_ADDR_TYPE
++        /* PC: cleared. A block keeps what the last one there left, and 64-bit layouts put 4-byte values where
++           pointers were (a decoder's partly filled sample buffer over a freed module's links, the rounding past what
++           a module instance clears), so it would keep halves of old pointers, different each run. On the GameCube
++           what was left there was the same every run. */
++        memset(result, 0, (size + 15) & ~15);
++#endif
+         if (remaining < sndgs.pool->lowest)
+             sndgs.pool->lowest = remaining;
+         return result;

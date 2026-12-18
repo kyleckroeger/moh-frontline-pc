@@ -9,7 +9,22 @@
  
  extern "C" unsigned int OSGetTick();
  
-@@ -229,7 +229,31 @@
+@@ -220,6 +220,14 @@
+ }
+ 
+ CCDBObject::CCDBObject(CDB* db) : m_db(db) {
++#ifdef GAME_ADDR_TYPE
++    // PC: the extents start at 0. Init sets them, but CWorldObject's compartment list copies its head node from a
++    // CCompartment() temporary that is never Init (dwi::list), so the head's extents are that temporary's stack
++    // leftovers: the same every run on the GameCube, part of a host address here (-ftrivial-auto-var-init doesn't
++    // cover temporaries).
++    m_min.Set(0.0f, 0.0f, 0.0f);
++    m_max.Set(0.0f, 0.0f, 0.0f);
++#endif
+ }
+ 
+ CCDBObject::CCDBObject(const CCDBObject& other) : m_db(other.m_db), m_min(other.m_min), m_max(other.m_max) {
+@@ -229,7 +237,31 @@
      g_bDisablePassThru = disable;
  }
  
