@@ -531,15 +531,19 @@ index a3171e9..63f3dd9 100644
  void enqueue_encode_pass(uint64_t frameId, uint32_t passIndex, WorkCallback work);
  void enqueue_end_frame(uint64_t frameId, WorkCallback work);
 diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
-index e846a89..218cc4a 100644
+index e846a89..169f7ba 100644
 --- a/lib/gx/command_processor.cpp
 +++ b/lib/gx/command_processor.cpp
-@@ -714,6 +714,8 @@ void handle_aurora(ByteReader& reader) noexcept {
+@@ -714,6 +714,12 @@ void handle_aurora(ByteReader& reader) noexcept {
        g_gxState.clamp = clamp;
        g_gxState.dirty |= DirtyPipeline;
      }
 +  } else if (subCmd == GX_AURORA_SET_VIEW_LOCKED) {
-+    g_gxState.viewLocked = reader.read<u8>() != 0;
++    // Recorded with each uniform block (build_uniform), so a change starts a new one.
++    if (const bool locked = reader.read<u8>() != 0; locked != g_gxState.viewLocked) {
++      g_gxState.viewLocked = locked;
++      g_gxState.dirty |= DirtyUniform;
++    }
    } else if (subCmd == GX_AURORA_SET_DRAWS_BLOCKING) {
      const bool blocking = reader.read<u8>() != 0;
      if (g_gxState.drawsBlocking != blocking) {

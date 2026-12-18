@@ -1,14 +1,16 @@
 --- a/src/game/dmesh.cpp
 +++ b/src/game/dmesh.cpp
-@@ -14,6 +14,7 @@
+@@ -13,7 +13,9 @@
+ // order of the tables, type names and weak destructors.
  #include <string.h>
  #include <dolphin/gx.h>
++#include <dolphin/gx/GXAurora.h>  // PC
  #include <dolphin/os.h>
 +extern "C" void GXClear(GXBool color, GXBool alpha, GXBool depth, GXColor clearColor, u32 clearZ);  // PC: Aurora's
  #include <dolphin/mtx.h>
  #include "game/CMatrix.h"
  #include "game/CharSkel.h"
-@@ -30,6 +31,7 @@
+@@ -30,6 +32,7 @@
  #include "game/CDMesh.h"
  #include "game/DMRender.h"
  #include "game/PlacementNew.h"
@@ -16,7 +18,7 @@
  
  extern "C" void PPCSync(void);
  extern "C" int stricmp(const char*, const char*);
-@@ -37,20 +39,6 @@
+@@ -37,20 +40,6 @@
  void DebugMsg(const char*, ...);
  extern bool g_bInMultiplayerMode;
  
@@ -37,7 +39,18 @@
  /* Inferred: what CPartBin::Render puts in the packet for each drawn part. */
  struct DMeshPacketView {
      DMRenderObject_T object;
-@@ -133,45 +121,37 @@
+@@ -83,6 +72,10 @@
+ public:
+     CFinishPartBin() {}
+     virtual ~CFinishPartBin() {}
++    // PC: the weapon's finish bin ends the weapon's view lock (CDMRenderBin::Link). It never holds a tag, so it is
++    // linked every frame.
++    virtual bool IsUsed();
++    virtual void Link(CDmaTag*, CDmaPacket&);
+ };
+ 
+ #include "game/CPartBin.h"
+@@ -133,45 +126,37 @@
      CPartBin* previous = 0;
      m_flags |= weapon ? 0x10 : 0;
      if (!(m_flags & 1)) {
@@ -109,7 +122,7 @@
              if (!(m_flags & 8)) {
                  if (previous)
                      previous->m_next = part;
-@@ -224,6 +204,8 @@
+@@ -224,6 +209,8 @@
              unsigned char* ref = &m_refs[i * 4];
              ref[1] = GAME_FROM_ADDR32(CharJointView, skeleton->joints[ref[0]].offset)->data[2];
          }
@@ -118,7 +131,33 @@
          if (m_version == 1) {
              memcpy(positions, m_jointPositions, m_jointCount * 6);
              short* position = positions;
-@@ -351,7 +333,7 @@
+@@ -336,11 +323,25 @@
+     bin = saved;
+ }
+ 
++bool CFinishPartBin::IsUsed() {  // PC
++    return this == &_finish_bin_weapon || CRenderBin::IsUsed();
++}
++
++void CFinishPartBin::Link(CDmaTag*, CDmaPacket&) {  // PC
++    if (this == &_finish_bin_weapon)
++        AuroraSetViewLocked(false);
++}
++
+ int CPart::Render(CDmaPacket&, void*) {
+     return 0;
+ }
+ 
+ void CDMRenderBin::Link(CDmaTag*, CDmaPacket&) {
++    // PC: the weapon in hand stays put when frames between updates turn or move the view (pc/view.h). Its parts are
++    // this bin's children and draw next; the weapon's finish bin, the last child, ends the lock. Draw only fills the
++    // bins, so locking around the weapon's Draw (as the port first did) locked nothing.
++    if (m_priority == 8)
++        AuroraSetViewLocked(true);
+     m_used = false;
+     if (m_priority == 8)
+         _finish_draw_weapon = true;
+@@ -351,7 +352,7 @@
          GXSetColorUpdate(GX_FALSE);
          GXColor clear = {0, 0, 0, 0};
          GXSetCopyClear(clear, 0xFFFFFF);
@@ -127,7 +166,7 @@
          GXSetColorUpdate(GX_TRUE);
      }
  }
-@@ -362,7 +344,7 @@
+@@ -362,7 +363,7 @@
  
  void CPartBin::Link(CDmaTag* tag, CDmaPacket& packet) {
      GXColor fogColor;
@@ -136,7 +175,7 @@
      DMeshPacketView* record;
      int mask = 0;
      GXClearVtxDesc();
-@@ -396,11 +378,13 @@
+@@ -396,11 +397,13 @@
          GXLightObj lights[3];
          Mtx normal;
          GXGetProjectionv(projection);
@@ -153,7 +192,7 @@
          GXSetProjection(record->projection, GX_PERSPECTIVE);
          bool blended = record->object.partData[0].list != 0;
          DCStoreRangeNoSync(matrices, cluster->count * 48);
-@@ -413,16 +397,17 @@
+@@ -413,16 +416,17 @@
              GXSetVtxDesc(GX_VA_POS, GX_INDEX16);
              GXSetVtxDesc(GX_VA_NRM, GX_INDEX16);
          }
@@ -178,7 +217,7 @@
                  GXColor color;
                  CVector3 position;
                  color.r = (u8)red;
-@@ -430,10 +415,10 @@
+@@ -430,10 +434,10 @@
                  // 72, 56, 88): the named temp chain form, accepted for this function (question
                  // 16, 2026-12-07).
                  CVector3 lightPos;
@@ -193,7 +232,7 @@
                  CVector3 t = lightPos;
                  position = t;
                  GXInitLightColor(&lights[i], color);
-@@ -444,13 +429,13 @@
+@@ -444,13 +448,13 @@
              }
          }
          GXColor ambient;
@@ -212,7 +251,7 @@
          GXSetChanMatColor(GX_COLOR0A0, material);
          if (mask) {
              GXSetChanCtrl(GX_COLOR0A0, GX_TRUE, GX_SRC_REG, GX_SRC_REG, mask, GX_DF_CLAMP, GX_AF_NONE);
-@@ -459,7 +444,7 @@
+@@ -459,7 +463,7 @@
              GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
          }
          if (this->m_texture)
@@ -221,7 +260,7 @@
          PPCSync();
          u32 p;
          for (p = 0; p < this->m_listCount; p++) {
-@@ -497,9 +482,10 @@
+@@ -497,9 +501,10 @@
  }
  
  int CPartBin::Render(CDmaPacket& packet, void* data) {
