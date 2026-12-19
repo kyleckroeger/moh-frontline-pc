@@ -224,4 +224,6 @@ A port of *Rising Sun* is planned after this one. It will share the platform lay
 
 This is an unofficial fan project, not affiliated with or endorsed by Electronic Arts or Nintendo. *Medal of Honor* is a trademark of Electronic Arts.
 
+The port's own code is under the MIT License: see [LICENSE](LICENSE). That covers only the port's code. It doesn't cover the game, whose data comes from your own disc and is never part of this repository, or Electronic Arts' trademarks.
+
 The port is built with third-party software under its own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
