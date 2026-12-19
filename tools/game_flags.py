@@ -20,6 +20,14 @@ Flags, and why each is needed:
                            every new and delete must reach the game's own operators, which have
                            only the plain forms (renamed in game_prelude.h)
   -Wno-register            MWCC-era `register` locals, an error in C++17
+  -mfma, -ffp-contract=off the Gekko's fused multiply-add (fmadds, fmsubs, fnmadds, fnmsubs) rounds once, as
+                           x86's FMA3 does. MWCC fuses a*b+c with -fp_contract on, which most game files
+                           have: gen_sources.py lists those files (DECOMP_FP_CONTRACT_SOURCES) and the build
+                           compiles them with -ffp-contract=on (clang fuses within an expression, which gave
+                           the original's results in parity runs); the rest don't fuse, there or here. Rounding twice instead is far from harmless:
+                           collision and movement amplify the last bit, and the player walking down the
+                           landing craft's ramp in 6_1 left a different path within 20 updates. FMA3 needs
+                           a 2013 or later CPU (Intel Haswell, AMD Piledriver); main() checks for it
 
 Language: all of it is C++. MWCC compiles the game's and EA's .c files with
 -lang c++ (they use struct names without the tag, C++ casts, ...), and gen_sources.py
@@ -53,6 +61,8 @@ COMMON = [
     "-fdeclspec",
     "-Wno-c++11-narrowing",
     "-Wno-register",
+    "-mfma",
+    "-ffp-contract=off",
 ]
 CXX_STD = "-std=gnu++20"
 

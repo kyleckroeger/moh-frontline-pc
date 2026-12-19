@@ -47,6 +47,9 @@ foreach (lib moh_game moh_parity)
   target_include_directories(${lib} PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/include" "${AURORA_DIR}/include"
     "${PC_GAME_DIR}/include" "${DECOMP_DIR}/include")
 endforeach ()
+# Fused multiply-add where MWCC fused it (-fp_contract on); the rest are built with -ffp-contract=off
+# (tools/game_flags.py).
+set_property(SOURCE ${DECOMP_FP_CONTRACT_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=on)
 # The host's main() calls it.
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 

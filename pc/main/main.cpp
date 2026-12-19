@@ -25,6 +25,7 @@
 #include <aurora/dvd.h>
 #include <aurora/event.h>
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_video.h>
 #include <dolphin/dvd.h>
 #include <dolphin/gx.h>
@@ -49,6 +50,21 @@
 int pcGameMain();  // Moh2.cpp's main()
 
 namespace {
+
+// The game code uses FMA3 (fused multiply-add, as the GameCube's CPU has: tools/game_flags.py), which CPUs older than
+// about 2013 lack. Checked before any of it runs, the game's static constructors included, so such a CPU gets a
+// message rather than a crash.
+__attribute__((constructor(101))) void checkCpu() {
+  __builtin_cpu_init();
+  if (__builtin_cpu_supports("fma")) {
+    return;
+  }
+  static const char kMessage[] =
+      "This processor has no FMA3 instructions, which the game needs (Intel Haswell, AMD Piledriver or later).";
+  std::fprintf(stderr, "%s\n", kMessage);
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Medal of Honor Frontline", kMessage, nullptr);
+  std::_Exit(1);
+}
 
 constexpr u32 kAudioMemory = 16u * 1024 * 1024;  // ARAM, as on the GameCube
 

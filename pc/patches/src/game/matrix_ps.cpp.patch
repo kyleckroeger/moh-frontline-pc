@@ -178,10 +178,10 @@
 -    psq_st f11,0(dst),0,0
 -    stfs f12,8(dst)
 -    blr
-+// PC: the paired-single helpers in C++. Each ps_madds rounds once, after the addition; the product of
-+// two floats is exact in double, so MAdd gives the same result (but for a rare double rounding).
++// PC: the paired-single helpers in C++. Each ps_madds rounds once, after the addition, as fmaf does (one FMA3
++// instruction: the game is built with -mfma, tools/game_flags.py).
 +static inline float MAdd(float a, float b, float c) {
-+    return (float)((double)a * b + c);
++    return __builtin_fmaf(a, b, c);
 +}
 +
 +void PSMultMatrix(float* dst, const float* a, const float* b) {

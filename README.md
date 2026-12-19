@@ -166,7 +166,7 @@ The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_
 .\moh_frontline.exe "C:\path\to\disc image.iso"
 ```
 
-The `.exe` isn't signed, so Windows' Smart App Control may block it.
+It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the GameCube's fused multiply-add rounds as FMA3 does, and the game's movement and collision need the same results. The `.exe` isn't signed, so Windows' Smart App Control may block it.
 
 ### Resolution
 
