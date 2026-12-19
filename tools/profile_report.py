@@ -4,7 +4,8 @@
     python3 tools/profile_report.py PROFILE [--exe build/windows/moh-frontline/moh_frontline.exe]
                                     [--top 8] [--depth 8] [--idle]
 
-Frames in the executable are symbolised with llvm-symbolizer (the build has DWARF line info); frames in system
+Frames in the executable are symbolised with llvm-symbolizer, from the DWARF line info in moh_frontline.debug next to
+the .exe (the build moves it there); frames in system
 DLLs show as the nearest export the game found when it wrote the file. A stack's CPU time is the CPU its thread
 used in the sample intervals that ended there, so waiting threads don't look busy. --idle also lists where each
 thread waits.
@@ -113,6 +114,11 @@ def parse(path):
     return header, modules, threads, stacks, exports
 
 
+def debug_file(exe_path):
+    """The file holding the executable's debug info: moh_frontline.debug beside moh_frontline.exe."""
+    return os.path.splitext(exe_path)[0] + ".debug"
+
+
 def symbolize(exe_name, exe_path, offsets):
     """offset -> 'function file:line' for frames in the executable."""
     names = {}
@@ -121,6 +127,8 @@ def symbolize(exe_name, exe_path, offsets):
         if offsets:
             print("(no llvm-symbolizer or %s: executable frames stay as offsets)" % exe_path, file=sys.stderr)
         return names
+    if not os.path.exists(debug_file(exe_path)):
+        print("(no %s: frames get function names but no source lines)" % debug_file(exe_path), file=sys.stderr)
     ordered = sorted(offsets)
     # Return addresses point after the call; look up the call instruction itself.
     lines = "\n".join(hex(o - 1 if o > 0 else o) for o in ordered) + "\n"

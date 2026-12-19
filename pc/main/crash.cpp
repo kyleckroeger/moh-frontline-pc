@@ -1,6 +1,8 @@
 // Prints a backtrace when the game crashes, for bug reports. The addresses are
 // offsets into the executable:
 //   llvm-symbolizer --relative-address --obj=moh_frontline.exe ADDRESS...
+// The debug info is in moh_frontline.debug, which llvm-symbolizer finds next to
+// the .exe; without it the backtrace still prints, but only names the build has.
 //
 // Installed by a constructor, so a crash in the game's static constructors,
 // which run before main(), is reported too.

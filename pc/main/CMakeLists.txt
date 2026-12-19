@@ -57,5 +57,15 @@ set_target_properties(moh_frontline PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_dist
 include("${AURORA_DIR}/cmake/AuroraCopyRuntimeDLLs.cmake")
 aurora_copy_runtime_dlls(moh_frontline)
 
+# The debug info goes in moh_frontline.debug next to the .exe, which names it (.gnu_debuglink), so llvm-symbolizer
+# still finds function names and source lines for crash backtraces and profiles. The .exe keeps its symbol table.
+set(_objcopy "${LLVM_MINGW}/bin/llvm-objcopy")
+add_custom_command(TARGET moh_frontline POST_BUILD
+  COMMAND "${_objcopy}" --only-keep-debug "$<TARGET_FILE:moh_frontline>" "${_dist}/moh_frontline.debug"
+  COMMAND "${_objcopy}" --strip-debug --add-gnu-debuglink=moh_frontline.debug "$<TARGET_FILE:moh_frontline>"
+  WORKING_DIRECTORY "${_dist}"
+  COMMENT "Moving moh_frontline.exe's debug info to moh_frontline.debug"
+  VERBATIM)
+
 # cmake --install build/windows --prefix FOLDER
 install(DIRECTORY "${_dist}/" DESTINATION .)

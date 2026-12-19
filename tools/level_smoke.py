@@ -13,7 +13,7 @@ them.
 
 Per level it records whether the level started (the first game update in it), the frame and time that took,
 how many frames ran, a crash (with the backtrace, symbolised when llvm-symbolizer is found: $LLVM_MINGW or
-build/tools/llvm-mingw), a lockstep stall (the game stopped waiting: it hangs), warning and error lines, CPU
+build/tools/llvm-mingw; source lines need moh_frontline.debug next to the .exe), a lockstep stall (the game stopped waiting: it hangs), warning and error lines, CPU
 time per frame in play (median and 99th percentile, all threads), frames per second, peak memory, and, per
 dumped frame, how much of it is black or magenta.
 
@@ -31,6 +31,7 @@ import shutil
 import statistics
 import struct
 import subprocess
+import sys
 import threading
 import time
 import zlib
@@ -82,9 +83,13 @@ def find_tool(name):
 
 
 def symbolise(exe, offsets):
+    """Names for backtrace offsets, from the debug info in moh_frontline.debug next to the .exe."""
     tool = find_tool("llvm-symbolizer")
     if tool is None or not offsets:
         return []
+    if not os.path.exists(os.path.splitext(exe)[0] + ".debug"):
+        print("(no %s.debug next to the .exe: backtraces get function names but no source lines)"
+              % os.path.splitext(os.path.basename(exe))[0], file=sys.stderr)
     out = subprocess.run([tool, "--relative-address", "--obj=" + exe, "--functions=short", "--no-inlines"]
                          + offsets, capture_output=True, text=True).stdout
     names, lines = [], out.split("\n")
