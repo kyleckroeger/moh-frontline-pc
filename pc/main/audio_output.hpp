@@ -5,7 +5,13 @@
 
 namespace pc {
 
+struct AudioSettings {
+  int masterVolume = 100;  // 0 to 100, after the game's mix: settings.ini master_volume
+  int bufferMs = 20;       // kept queued on the device at least: --audio-buffer
+  bool stats = false;      // --audio-stats
+};
+
 // Before the game starts. play: use a sound device. dumpPath: also write a .wav, unless empty.
-void initAudio(bool play, const std::string& dumpPath);
+void initAudio(bool play, const std::string& dumpPath, const AudioSettings& settings);
 
 }  // namespace pc

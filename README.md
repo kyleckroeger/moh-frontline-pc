@@ -86,7 +86,7 @@ Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the f
 - Done: a dedicated grenade button and direct weapon-slot keys
 - Not yet: FOV control, widescreen and ultrawide support, and a correctly anchored HUD
 - After version 1: full controller support, including rebinding and dead zones. Version 1 is for keyboard and mouse; a controller already works with the game's own button layouts, but nothing about it is tested or adjustable
-- Partly: standard video and audio settings. Resolution, VSync and the frame limit exist as command-line options or `settings.ini` lines, and Alt+Enter switches to borderless full screen; anti-aliasing, volume levels and a settings menu don't yet
+- Partly: standard video and audio settings. Resolution, VSync and the frame limit exist as command-line options or `settings.ini` lines, Alt+Enter switches to borderless full screen, and `settings.ini` has a master volume (the game's own Options screen has the effects and music levels); anti-aliasing and a settings menu don't yet
 
 A very long-term dream, if it turns out to be possible at all, is online co-op so up to four friends can play the campaign together. It is not planned work.
 
@@ -244,6 +244,12 @@ GitHub Actions builds every push and pull request the same way (`.github/workflo
 ### Resolution
 
 The game draws a 640x448 picture. The port draws it sharper, by default as high as the window (or the screen, with `--fullscreen`), and always in the game's own shape, with black bars on wider windows and screens rather than stretched. `--resolution R` picks the height it is drawn at: `original` (448), `720`, `1080`, `1440`, `2160` or any other height, or `window`; the presentation scales it to fit the window. To keep a choice, put `resolution = 1080` (for example) in `settings.ini` in the user folder; `--resolution` overrides it.
+
+### Sound
+
+The game's own Options screen sets the effects and music levels and stereo, mono or surround, as on the GameCube. On top of that, `master_volume = 0` to `100` in `settings.ini` turns all of the sound down after the game has mixed it (100, the default, leaves it as the game made it; the scale is squared, so 50 is -12 dB, about half as loud). The mixer follows the GameCube's arithmetic, read from the DSP program the game ships: voices are summed in 32 bits and limited to 16 bits only at the output, so where the original's sound hits full scale, so does the port's.
+
+The port keeps 20 ms of sound queued for the sound device, so a new sound waits about 20 to 35 ms before the device has it, plus the device's own buffer (10 ms with Windows' shared mode). If the PC can't keep up and the sound breaks up (an underrun), the queue grows by 5 ms, up to 100 ms, and shrinks again after 10 s without one. `--audio-buffer MS` sets the least it keeps, and `--audio-stats` prints the timing and the underruns every 10 s.
 
 ### Pausing when you switch away
 

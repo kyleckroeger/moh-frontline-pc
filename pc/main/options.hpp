@@ -15,6 +15,9 @@ struct Options {
   std::string userPath;      // saves and settings; empty: under %APPDATA%
   std::string dumpDir;       // write frames here as .ppm
   std::string dumpAudio;     // write the sound here as a .wav
+  int audioBufferMs = -1;    // sound kept queued on the device; -1: the default (audio_output.hpp)
+  bool audioStats = false;   // print the sound's timing every 10 s
+  bool playSound = false;    // for tests: play sound even with --headless
   std::string restartState;  // the block the last run left (restart.cpp)
   std::string presses;       // scripted input (keyboard.hpp)
   int dumpEvery = 60;

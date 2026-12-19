@@ -220,6 +220,21 @@ bool settingsPauseOnFocusLoss() {
   return true;
 }
 
+// master_volume = 0 to 100 from settings.ini; 100 if it's missing or not that.
+int settingsMasterVolume() {
+  const std::string value = pc::settings().get("master_volume");
+  if (value.empty()) {
+    return 100;
+  }
+  char* end = nullptr;
+  const long volume = std::strtol(value.c_str(), &end, 10);
+  if (*end != '\0' || volume < 0 || volume > 100) {
+    std::fprintf(stderr, "settings.ini: master_volume is not 0 to 100: %s\n", value.c_str());
+    return 100;
+  }
+  return static_cast<int>(volume);
+}
+
 // The 3D picture: drawn at the chosen height, in the game's own shape (black bars around it
 // rather than stretched), and scaled to the window by the presentation.
 void setResolution(int height) {
@@ -320,7 +335,13 @@ int main(int argc, char** argv) {
   if (g_options.lockstep) {
     pcOSSetLockstep();
   }
-  pc::initAudio(!g_options.headless && !g_options.lockstep, g_options.dumpAudio);
+  pc::AudioSettings audio;
+  audio.masterVolume = settingsMasterVolume();
+  if (g_options.audioBufferMs > 0) {
+    audio.bufferMs = g_options.audioBufferMs;
+  }
+  audio.stats = g_options.audioStats;
+  pc::initAudio((!g_options.headless || g_options.playSound) && !g_options.lockstep, g_options.dumpAudio, audio);
   pc::initOS();
   openDisc(g_options.disc);
   if (!g_options.headless) {

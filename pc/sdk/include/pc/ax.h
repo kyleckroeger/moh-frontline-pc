@@ -25,6 +25,25 @@ void pcAXMixDone(void);
 /* Set before AXInit. NULL: no sound. */
 void pcAXSetOutput(const pcAXOutput* output);
 
+/* How many samples AX keeps queued on the device, at least 160 (one frame).
+ * From any host thread, at any time. */
+void pcAXSetQueueTarget(int samples);
+
+/* For --audio-stats: AX frames mixed, voices started (AXSetVoiceState 1), the
+ * time from each start to the frame that first mixed it, and how long the frames
+ * waited for game code to take their interrupt, since the last call.
+ * Call it from the output's write. */
+typedef struct pcAXStats {
+  u32 frames;
+  u32 starts;
+  double startToMixMs;     /* summed over the starts */
+  double maxStartToMixMs;
+  double postToRunMs;      /* from posting each frame to its interrupt running, summed */
+  double maxPostToRunMs;
+  u32 waitsOver10Ms;       /* frames that waited longer than 10 ms */
+} pcAXStats;
+void pcAXTakeStats(pcAXStats* stats);
+
 #ifdef __cplusplus
 }
 #endif

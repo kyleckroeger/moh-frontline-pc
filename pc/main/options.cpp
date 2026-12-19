@@ -87,7 +87,12 @@ first run (README: Controls).
                      find where two runs differ
   --dump-frames DIR  write frames to DIR as .ppm files
   --dump-every N     write every Nth frame (default 60)
-  --dump-audio FILE  write the sound to FILE as a .wav
+  --dump-audio FILE  write the sound to FILE as a .wav (the game's mix, before master_volume)
+  --audio-buffer MS  keep at least MS milliseconds of sound queued for the sound device (default 20): less
+                     is a shorter wait from a shot to its sound. Each underrun (a gap, heard as a crackle)
+                     adds 5 ms, up to 100, and each 10 s without one takes 5 ms off again
+  --audio-stats      print the sound's timing every 10 s: what is queued, the device's buffer, underruns
+  --play-sound       for tests: play sound on the sound device even with --headless
   --exit-after N     stop after N frames
   --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,..., or hold them
                      from one frame through another: FROM-TO:BUTTON (a press lasts 6 frames)
@@ -173,6 +178,17 @@ Options parseOptions(int argc, char** argv) {
       o.dumpEvery = number();
     } else if (arg == "--dump-audio") {
       o.dumpAudio = value();
+    } else if (arg == "--audio-buffer") {
+      const char* text = argv[i + 1];
+      const int n = number();
+      if (n < 5 || n > 500) {
+        fail("--audio-buffer: not 5 to 500 ms: %s", text);
+      }
+      o.audioBufferMs = n;
+    } else if (arg == "--audio-stats") {
+      o.audioStats = true;
+    } else if (arg == "--play-sound") {
+      o.playSound = true;
     } else if (arg == "--exit-after") {
       o.exitAfter = number();
     } else if (arg == "--press") {

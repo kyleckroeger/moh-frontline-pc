@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -39,9 +40,10 @@ namespace {
 using pc::ax::kFrameSamples;
 
 constexpr auto kFrame = std::chrono::milliseconds(5);
-// Game code takes interrupts only at its OS calls, so a frame can come late by
-// most of a game frame. This much is kept queued to cover that: 40 ms.
-constexpr int kQueuedSamples = 8 * kFrameSamples;
+// Game code takes interrupts only at its OS calls, so a frame can come late.
+// This much is kept queued on the device to cover that (pcAXSetQueueTarget; the
+// output may change it at any time).
+std::atomic<int> queuedSamples{8 * kFrameSamples};
 
 // Game-side state: only touched by game code and the frame handler, which
 // never run at once.
@@ -65,10 +67,15 @@ u32 auxCpu;
 
 const pcAXOutput* output;
 
+// For pcAXTakeStats: when each voice was started, until a frame mixes it.
+using Clock = std::chrono::steady_clock;
+std::array<Clock::time_point, AX_MAX_VOICES> startedAt;
+pcAXStats stats;
+std::atomic<Clock::rep> postedAt;  // the frame clock's thread sets it
+
 // One frame is under way at a time. The driver's thread mixes after each one, and
 // the next mustn't come before it is done; if the driver reports that
 // (pcAXMixDone), late frames follow at once, even within one safe point.
-using Clock = std::chrono::steady_clock;
 enum class Frame { Idle, Posted, Mixing };
 std::mutex clockLock;  // guards the three below
 std::condition_variable frameOver;
@@ -175,11 +182,26 @@ void frameHandler(void*) {
     const auto* aram = static_cast<const u8*>(ARGetStorageAddress());
     const u32 aramSize = aram != nullptr ? ARGetSize() : 0;
     mixer.beginFrame(outputMode);
+    const auto now = Clock::now();
+    if (const Clock::rep posted = postedAt.exchange(0); posted != 0) {
+      const double ms = std::chrono::duration<double, std::milli>(now - Clock::time_point(Clock::duration(posted))).count();
+      stats.postToRunMs += ms;
+      stats.maxPostToRunMs = std::max(stats.maxPostToRunMs, ms);
+      stats.waitsOver10Ms += ms > 10.0 ? 1 : 0;
+    }
     for (AXVPB& v : voices) {
       if (v.pb.state == 1) {
+        if (startedAt[v.index] != Clock::time_point{}) {
+          const double ms = std::chrono::duration<double, std::milli>(now - startedAt[v.index]).count();
+          startedAt[v.index] = {};
+          ++stats.starts;
+          stats.startToMixMs += ms;
+          stats.maxStartToMixMs = std::max(stats.maxStartToMixMs, ms);
+        }
         mixer.addVoice(v, aram, aramSize);
       }
     }
+    ++stats.frames;
     // Without a callback the SDK drops both effect sends; this SDK tests the aux
     // A callback for aux B too. Aux B, which has no callback, comes back as sent.
     const bool effects = auxCallback != nullptr;
@@ -217,10 +239,11 @@ Clock::duration untilDue(Clock::time_point now) {
   if (queued < 0) {
     return std::max(due - now, Clock::duration::zero());
   }
-  if (queued < kQueuedSamples || now - due > 10 * kFrame) {
+  const int target = queuedSamples;
+  if (queued < target || now - due > 10 * kFrame) {
     return Clock::duration::zero();
   }
-  return std::chrono::duration_cast<Clock::duration>(kFrame) * (queued - kQueuedSamples + 1) / kFrameSamples;
+  return std::chrono::duration_cast<Clock::duration>(kFrame) * (queued - target + 1) / kFrameSamples;
 }
 
 // Posts a frame. Late ones are made up, since streams are timed by them, unless
@@ -229,6 +252,7 @@ void postFrame(std::unique_lock<std::mutex>& lock, Clock::time_point now) {
   const bool device = output != nullptr && output->queued() >= 0;
   due = device || now - due > 20 * kFrame ? now + kFrame : due + kFrame;
   frame = Frame::Posted;
+  postedAt = now.time_since_epoch().count();
   lock.unlock();  // the handler may run right here, if no game thread has the CPU
   pcOSPostInterrupt(frameHandler, nullptr);
   lock.lock();
@@ -285,6 +309,13 @@ void forgetDriver() {
 extern "C" {
 
 void pcAXSetOutput(const pcAXOutput* newOutput) { output = newOutput; }
+
+void pcAXSetQueueTarget(int samples) { queuedSamples = std::max(samples, static_cast<int>(kFrameSamples)); }
+
+void pcAXTakeStats(pcAXStats* out) {
+  *out = stats;
+  stats = {};
+}
 
 // Sets up the AI's sample rate and its DMA stack on the console.
 void AIInit(u8*) {}
@@ -419,6 +450,9 @@ void AXSetVoiceState(AXVPB* p, u16 state) {
   NoInterrupts off;
   if (state == 0) {
     mixer.cutOff(*p);
+    startedAt[p->index] = {};
+  } else if (p->pb.state != 1) {
+    startedAt[p->index] = Clock::now();
   }
   p->pb.state = state;
 }
