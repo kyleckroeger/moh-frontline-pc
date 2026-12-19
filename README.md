@@ -8,7 +8,75 @@ The goal is the best way to play the game: very high frame rates, fast loading, 
 
 ## You need your own copy of the game
 
-This repository contains no game data and never will. The port will read assets at runtime from your own copy of the US GameCube release (`GMFE69`).
+This repository contains no game data and never will. The port reads the game's files at runtime from a disc image of your own copy of the US GameCube release (`GMFE69`, revision 0).
+
+## Playing
+
+There is no release to download yet: for now the game has to be built (see Building). These are the steps as they will be for a release.
+
+### What you need
+
+- Windows 10 or 11, 64-bit.
+- A processor with FMA3 instructions: Intel Haswell (2013), AMD Piledriver (2012) or later. The game checks this when it starts and says so if yours lacks them.
+- A graphics card with Direct3D 12 or Vulkan. Only an NVIDIA RTX 2080 has been tried.
+- A disc image of your own *Medal of Honor: Frontline* disc, USA, revision 0: `.iso`, `.gcm`, `.rvz`, `.wia`, `.ciso`, `.gcz`, `.wbfs` or `.tgc`, as Dolphin or a disc dumper writes it. Other regions and revisions aren't supported.
+
+### Starting the game
+
+Run `moh_frontline.exe`. The first time, it asks for your disc image in a file dialog and remembers it in `settings.ini`. It then checks the image: the game ID and revision, and a hash of the game's files against a good dump's (a few seconds, once per image; the result is kept with the image's size and date). A wrong game, region or revision is named in a message, with what the port expects. A damaged or modified image gets a message with the expected and actual hashes, and you can choose another or play anyway. `moh_frontline.exe --verify-disc IMAGE` runs the same check and prints the result.
+
+You can also give the image on the command line, which overrides the remembered one:
+
+```powershell
+.\moh_frontline.exe "C:\path\to\disc image.iso"
+```
+
+The `.exe` isn't signed yet, so Windows' Smart App Control may block it.
+
+### Keyboard and mouse
+
+See [Controls](#controls) below for the default keys, and for changing them in `bindings.ini`. Alt+Enter switches between a window and full screen.
+
+### Settings
+
+There is no settings menu yet. `settings.ini` in the user folder holds these, one `key = value` per line:
+
+| Key | Values | |
+|---|---|---|
+| `disc` | a path | the disc image, set when you choose one |
+| `resolution` | `original`, `720`, `1080`, `1440`, `2160`, a height, or `window` | how sharp the picture is drawn (see Resolution below) |
+| `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
+| `fullscreen` | `on`, `off` | kept from the last run: Alt+Enter changes it |
+| `window_x`, `window_y`, `window_width`, `window_height` | pixels | the window's place and size, kept from the last run. A window that was on a monitor that isn't there any more opens on the main one |
+
+The port writes `disc_check` and `disc_accepted` itself: they remember the disc check. Mouse sensitivity, inverted mouse, the frame limit and VSync are command-line options for now (`--help` lists them).
+
+Full screen is borderless, on the monitor the window is on. The window is DPI-aware per monitor, so Windows doesn't scale it up and blur it on high-DPI screens.
+
+### Where files are kept
+
+Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the folder given with `--user DIR`):
+
+| File | |
+|---|---|
+| `USA\Card A` | the memory card: your saved games |
+| `settings.ini` | settings (above) |
+| `bindings.ini` | keys and mouse buttons |
+| `logs\moh_frontline.log` | the log of the last run; `moh_frontline.1.log` to `.4.log` are the runs before it |
+| `logs\crash-DATE-TIME.dmp` | a crash dump, written when the game crashes; the newest five are kept |
+
+### Known issues
+
+- No person has played the game through on the port yet, and nothing has been compared with the original. Expect problems.
+- The picture is 4:3, with black bars on wider screens. Widescreen is planned.
+- Sound plays but hasn't been checked by ear.
+- A console window opens alongside the game, showing what goes into the log.
+- Controllers work through the game's own button layouts, but are untested and can't be adjusted.
+- Only one graphics card has been tried.
+
+### Reporting a problem
+
+[Open an issue](https://github.com/kyleckroeger/moh-frontline-pc/issues/new/choose) and say what you were doing when it happened. Attach `logs\moh_frontline.log` from the user folder; if the game crashed, it says so in a message box that names the crash dump (`crash-DATE-TIME.dmp`, in the same folder): attach that too, zipped, since GitHub doesn't take `.dmp` files. The log names your Windows version, processor and graphics card, and the command line; the dump holds the game's state at the crash (thread stacks and the program's globals), not your files. If the game started again since, the log you want may be `moh_frontline.1.log`.
 
 ## Planned features
 
@@ -18,7 +86,7 @@ This repository contains no game data and never will. The port will read assets 
 - Done: a dedicated grenade button and direct weapon-slot keys
 - Not yet: FOV control, widescreen and ultrawide support, and a correctly anchored HUD
 - After version 1: full controller support, including rebinding and dead zones. Version 1 is for keyboard and mouse; a controller already works with the game's own button layouts, but nothing about it is tested or adjustable
-- Partly: standard video and audio settings. Resolution, full screen, VSync and the frame limit exist as command-line options; window modes, anti-aliasing, volume levels and a settings menu don't yet
+- Partly: standard video and audio settings. Resolution, VSync and the frame limit exist as command-line options or `settings.ini` lines, and Alt+Enter switches to borderless full screen; anti-aliasing, volume levels and a settings menu don't yet
 
 A very long-term dream, if it turns out to be possible at all, is online co-op so up to four friends can play the campaign together. It is not planned work.
 
@@ -125,7 +193,7 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 |---|---|
 | `extern/decomp` | The decompilation, pinned as a submodule |
 | `extern/aurora` | Aurora, pinned as a submodule |
-| `pc/main` | The executable: window, disc, sound output, keyboard and mouse, crash reports, and options for scripted test runs |
+| `pc/main` | The executable: window, disc (finding, choosing and checking it), sound output, keyboard and mouse, `settings.ini`, the log file, crash reports and dumps, and options for scripted test runs |
 | `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, and the audio mixer (AX). For memory cards it only passes the disc's game and maker codes to Aurora, which does the rest |
 | `pc/patches` | Changes to game source that only the PC needs, one patch per file. A static a patch adds is `PC_HOST_STATIC` (see Golden fingerprints) |
 | `pc/licenses` | License texts for third-party code whose sources don't carry one in the form the release needs; the build copies them, and the others, into the release folder |
@@ -161,7 +229,7 @@ ctest --test-dir build/windows
 python3 -m unittest discover -s tests
 ```
 
-The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_PARTY_NOTICES.md` and the `licenses` folder. The `.exe`'s debug info is in `moh_frontline.debug` beside it, for crash backtraces and profiles (see below); the game runs without it. Copy that folder to a Windows drive and run it from PowerShell with the path to your disc image (`--help` lists the options):
+The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_PARTY_NOTICES.md` and the `licenses` folder. The `.exe`'s debug info is in `moh_frontline.debug` beside it, for crash backtraces and profiles (see below); the game runs without it. Copy that folder to a Windows drive and run it from PowerShell with the path to your disc image, or without one to choose it (see Playing; `--help` lists the options):
 
 ```powershell
 .\moh_frontline.exe "C:\path\to\disc image.iso"
@@ -198,6 +266,8 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 - `--frame-log FILE` writes a CSV line per frame: the time, the CPU time the process has used (all threads), its memory, and how many game updates it has played in levels.
 - `python3 tools/level_smoke.py` runs every level that way, four at a time, headless (`--help` for its options).
 - Parity runs, to compare the port with the original in Dolphin, replay the decomp's route scripts as its test probes do there. `--input-script FILE` plays a route (`extern/decomp/research/movies/route_*.txt`) on the controllers, one step per game update, with every frame 3 retraces long and the game's `rand` seeded as on the GameCube (`--frame-vsyncs N` and `--seed S` change them). `--route-level L` makes the menus' new game start level L, as the decomp's level probes do (`1_2` to `6_2`, `7_1` to `7_8` for a two-player match, `1_3_carry`). `--trace FILE` writes the decomp's parity trace: the player, AI, objectives, random generators and level events. `python3 tools/trace_compare.py A B` lines two traces up at level starts and reports the first difference; floats are exact unless `--tol` says otherwise.
+- Test runs (`--press`, `--input-script`, `--lockstep`, `--headless` or `--window-test`) open no dialogs: a missing or wrong disc image is an error message and exit code 2, and a crash writes its dump and log lines without a message box. They check the disc's ID and revision but not the hash of its files, since their fresh user folders would hash it every run.
+- `--crash-test N` crashes at frame N (`N,abort` through `abort()`), to check the backtrace, the crash dump and the message. `--window-test N` switches to full screen and back as Alt+Enter does, minimises and restores the window without taking focus, moves it, checks frames keep coming, and exits; the next start should open the window where it left it.
 - `FRAME:key=NAME` holds a key or mouse button through its binding (`bindings.ini`'s names: `key=R`, `key=Left Ctrl`, `key=Mouse1`, `key=Wheel Up`), for as long as a button press lasts. The script replaces the real keyboard and mouse.
 
 #### Golden fingerprints
