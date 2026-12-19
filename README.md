@@ -4,7 +4,7 @@ A native Windows port of *Medal of Honor: Frontline* (GameCube, 2002), built fro
 
 The goal is the best way to play the game: very high frame rates, fast loading, and the mouse, keyboard, and settings you would expect from a PC game.
 
-> **Status: early development, not yet playable.** The game builds as a native Windows program, boots from your own disc image, and runs its menus and the opening of the first mission. Sound plays on Windows but hasn't been checked by ear, and most of the game is untested.
+> **Status: early development, not yet played.** The game builds as a native Windows program and boots from your own disc image. Scripted test runs start all 19 campaign levels on Windows and play about a minute of each without crashing, but no person has played the game yet. Sound plays but hasn't been checked by ear, and nothing has been compared with the original game.
 
 ## You need your own copy of the game
 
@@ -12,19 +12,19 @@ This repository contains no game data and never will. The port will read assets 
 
 ## Planned features
 
-- Mouse and keyboard controls with raw input and no acceleration
-- A sensitivity slider that behaves the same at any frame rate
-- Fully remappable keybinds, with mouse buttons and wheel support
-- A dedicated grenade button and direct weapon-slot keys
-- FOV control, widescreen and ultrawide support, and a correctly anchored HUD
-- Full controller support, including rebinding and dead zones
-- Standard video and audio settings: resolution, window mode, VSync, frame limit, anti-aliasing, and volume levels
+- Done: mouse and keyboard controls with raw input and no acceleration
+- Done: a mouse sensitivity that behaves the same at any frame rate (an option for now; the slider comes with the settings menu)
+- Done: fully remappable keybinds, with mouse buttons and wheel support (in `bindings.ini`; no in-game menu yet)
+- Done: a dedicated grenade button and direct weapon-slot keys
+- Not yet: FOV control, widescreen and ultrawide support, and a correctly anchored HUD
+- After version 1: full controller support, including rebinding and dead zones. Version 1 is for keyboard and mouse; a controller already works with the game's own button layouts, but nothing about it is tested or adjustable
+- Partly: standard video and audio settings. Resolution, full screen, VSync and the frame limit exist as command-line options; window modes, anti-aliasing, volume levels and a settings menu don't yet
 
 A very long-term dream, if it turns out to be possible at all, is online co-op so up to four friends can play the campaign together. It is not planned work.
 
 ## Performance targets
 
-These are goals, not measurements. Nothing has been benchmarked yet.
+These are goals, not measurements. Nothing has been benchmarked against them yet: so far CPU use and frame pacing have only been measured on one desktop. There is no 15 W laptop to test on, so the laptop target will be checked on a desktop held to a laptop's limits.
 
 | Measure | Target |
 |---|---|
@@ -126,8 +126,9 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `extern/decomp` | The decompilation, pinned as a submodule |
 | `extern/aurora` | Aurora, pinned as a submodule |
 | `pc/main` | The executable: window, disc, sound output, keyboard and mouse, crash reports, and options for scripted test runs |
-| `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, memory cards, and the audio mixer (AX) |
+| `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, and the audio mixer (AX). For memory cards it only passes the disc's game and maker codes to Aurora, which does the rest |
 | `pc/patches` | Changes to game source that only the PC needs, one patch per file |
+| `pc/licenses` | License texts for third-party code whose sources don't carry one in the form the release needs; the build copies them, and the others, into the release folder |
 | `pc/aurora/aurora.patch` | The port's changes to Aurora, such as redrawing a frame from a turned view. CMake applies it to `extern/aurora`; after editing there, save it with `git -C extern/aurora diff > pc/aurora/aurora.patch` |
 | `cmake` | The Windows toolchain file, and headers that let Aurora build with MinGW |
 | `tools/game_src.py` | Generates the copy of the game source that the port compiles: `long` spelled `int` to match Aurora's SDK types, and the port's patches applied |
@@ -140,6 +141,8 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/level_smoke.py` | Plays every campaign level for a few thousand frames in lockstep with a simple input script and reports, per level, whether it started, crashes, hangs, warnings, CPU time per frame and memory, with frame dumps as PNG |
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |
+| `tools/make_icon.py` | Draws the placeholder icon, `pc/main/moh_frontline.ico`: a plain star, no game artwork. Replace the `.ico` to use your own |
+| `THIRD_PARTY_NOTICES.md` | The third-party software in a release, its licenses and what they ask of a release |
 
 `sdk_surface.py` reads the original executable, so it needs your own copy of the game: pass `--elf` with the path to `Moh2RelGC.elf`, which the decomp's `tools/import_disc.py` extracts.
 
@@ -154,7 +157,7 @@ ctest --test-dir build/windows
 python3 -m unittest discover -s tests
 ```
 
-The build fills `build/windows/moh-frontline` with the `.exe` and its DLLs. Copy that folder to a Windows drive and run it from PowerShell with the path to your disc image (`--help` lists the options):
+The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_PARTY_NOTICES.md` and the `licenses` folder. The `.exe`'s debug info is in `moh_frontline.debug` beside it, for crash backtraces and profiles (see below); the game runs without it. Copy that folder to a Windows drive and run it from PowerShell with the path to your disc image (`--help` lists the options):
 
 ```powershell
 .\moh_frontline.exe "C:\path\to\disc image.iso"
@@ -190,7 +193,7 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 
 ### Profiling
 
-`--profile FILE` samples every thread's stack about once a millisecond and writes, at exit, how much CPU time each thread used and where. A stack counts only the CPU time its thread actually used, so threads that wait don't look busy. `--profile-from N` starts at frame N, past loading. Read the file in WSL with `python3 tools/profile_report.py FILE` (`--help` for options); it names the executable's frames with llvm-mingw's `llvm-symbolizer`, so give it the `.exe` the file came from with `--exe` if that isn't `build/windows/moh-frontline/moh_frontline.exe`.
+`--profile FILE` samples every thread's stack about once a millisecond and writes, at exit, how much CPU time each thread used and where. A stack counts only the CPU time its thread actually used, so threads that wait don't look busy. `--profile-from N` starts at frame N, past loading. Read the file in WSL with `python3 tools/profile_report.py FILE` (`--help` for options); it names the executable's frames with llvm-mingw's `llvm-symbolizer`, so give it the `.exe` the file came from with `--exe` if that isn't `build/windows/moh-frontline/moh_frontline.exe`, with the `moh_frontline.debug` built with it in the same folder. Crash backtraces print offsets into the `.exe` the same way: `llvm-symbolizer --relative-address --obj=moh_frontline.exe OFFSET...` names them, given that `.debug` file.
 
 ## Medal of Honor: Rising Sun
 
@@ -199,3 +202,5 @@ A port of *Rising Sun* is planned after this one. It will share the platform lay
 ## Disclaimer
 
 This is an unofficial fan project, not affiliated with or endorsed by Electronic Arts or Nintendo. *Medal of Honor* is a trademark of Electronic Arts.
+
+The port is built with third-party software under its own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
