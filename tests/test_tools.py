@@ -16,6 +16,7 @@ import golden  # noqa: E402
 import layout_check  # noqa: E402
 import level_smoke  # noqa: E402
 import make_icon  # noqa: E402
+import parity_check  # noqa: E402
 import proto_check  # noqa: E402
 import sdk_surface  # noqa: E402
 import trace_compare  # noqa: E402
@@ -400,10 +401,65 @@ PT 61 E health from=100 to=99
         self.assertEqual(status, 0)
         self.assertIn("shift +5", out)
 
+    def test_a_shift_off_the_state_period_compares_events_in_order(self):
+        # The menus appear 6 updates later (movies pace by CPU time), the level starts at the same update.
+        a = "PT 0 B\nPT 1827 E gamestate from=0x0 to=0x2\nPT 1830 S gs=0x2\nPT 2681 E shell from=1 to=0\n" \
+            "PT 2681 E level mission=1 stage=2\nPT 2700 S gs=0x0\n"
+        b = "PT 0 B\nPT 1833 E gamestate from=0x0 to=0x2\nPT 1860 S gs=0x2\nPT 2681 E shell from=1 to=0\n" \
+            "PT 2681 E level mission=1 stage=2\nPT 2700 S gs=0x0\n"
+        status, out = self.run_compare(a, b)
+        self.assertEqual(status, 0, out)
+        self.assertIn("events only", out)
+
+    def test_a_trace_that_stops_early_is_no_difference(self):
+        self.assertEqual(self.run_compare(self.TRACE, self.TRACE.rsplit("PT 61", 1)[0])[0], 0)
+
     def test_integers_are_exact(self):
         status, out = self.run_compare(self.TRACE, self.TRACE.replace("to=99", "to=98"))
         self.assertEqual(status, 1)
         self.assertIn("update 61", out)
+
+
+class ParityCheck(unittest.TestCase):
+    TRACE = ["PT 0 B", "PT 0 E level mission=6 stage=1", "PT 1 D n=0 vi=4", "PT 30 S pad=0x0000 gs=0x0",
+             "PT 40 E level mission=1 stage=2", "PT 41 D n=1 vi=0", "PT 60 S pad=0x0000 gs=0x4",
+             "PT 60 P x=~3f800000 hp=100", "PT 90 S pad=0x0000 gs=0x4"]
+
+    def test_every_route_has_a_script_in_the_decomp(self):
+        for name, (script, level) in parity_check.ROUTES.items():
+            path = ROOT / "extern/decomp" / script
+            if not path.exists():
+                self.skipTest("no decomp checked out")
+            self.assertGreater(parity_check.script_end(str(path)), 1900, name)
+        self.assertEqual(len(parity_check.ROUTES), 29)
+
+    def test_script_end_counts_the_release_after_a_press(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "r.txt"
+            path.write_text("trace 30\nat 100\npress A\nwait 10\nstick 0 72 20 # walk\n")
+            self.assertEqual(parity_check.script_end(str(path)), 100 + 12 + 10 + 20)
+
+    def test_dolphin_prefixes_go_and_trim_keeps_whole_updates(self):
+        log = ["12:00:01:000 Core/EXI_DeviceIPL.cpp:306 N[OSREPORT]: " + l for l in self.TRACE] + ["other line"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.log"
+            path.write_text("\n".join(log) + "\n")
+            lines = parity_check.pt_lines(str(path))
+        self.assertEqual(lines, self.TRACE)
+        self.assertEqual(parity_check.trim(lines, 60)[-1], "PT 60 P x=~3f800000 hp=100")
+
+    def test_digest_keeps_the_schedule_and_segment_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "route_1_2.txt"
+            parity_check.write_digest(str(path), "route_1_2", self.TRACE, 90)
+            d = parity_check.read_digest(str(path))
+        self.assertEqual(d["schedule"].split("\n")[:3], ["PT 0 B", "PT 1 D n=0 vi=4", "PT 41 D n=1 vi=0"])
+        self.assertEqual([s[:3] for s in d["segs"]], [(m, u, c) for m, u, c, _ in parity_check.segment_hashes(self.TRACE)])
+        moved = [l.replace("x=~3f800000", "x=~3f800001") for l in self.TRACE]
+        self.assertNotEqual(parity_check.segment_hashes(moved)[-1], parity_check.segment_hashes(self.TRACE)[-1])
+        # A read's retraces differ by design: they don't count.
+        late = [l.replace("vi=0", "vi=2") for l in self.TRACE]
+        self.assertEqual(parity_check.segment_hashes(late), parity_check.segment_hashes(self.TRACE))
 
 
 class ParityTraceCopy(unittest.TestCase):
