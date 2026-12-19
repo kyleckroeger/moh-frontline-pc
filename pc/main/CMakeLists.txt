@@ -46,7 +46,8 @@ add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp fr
   draw_tags.cpp
   fingerprint.cpp crash.cpp profiler.cpp
   game_memory.cpp game_data.cpp moh_frontline.rc)
-set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest")
+set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest;${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.ico;${CMAKE_CURRENT_SOURCE_DIR}/version.h")
 target_link_libraries(moh_frontline PRIVATE moh_game pc_sdk
   aurora::core aurora::os aurora::gx aurora::vi aurora::dvd aurora::card aurora::pad aurora::si aurora::mtx psapi)
 
@@ -55,5 +56,6 @@ set(_dist "${PROJECT_BINARY_DIR}/moh-frontline")
 set_target_properties(moh_frontline PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_dist}")
 include("${AURORA_DIR}/cmake/AuroraCopyRuntimeDLLs.cmake")
 aurora_copy_runtime_dlls(moh_frontline)
+
 # cmake --install build/windows --prefix FOLDER
 install(DIRECTORY "${_dist}/" DESTINATION .)

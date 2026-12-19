@@ -1,1 +1,35 @@
+#include <winver.h>
+#include "version.h"
+
 1 24 "moh_frontline.manifest"
+
+// A placeholder icon drawn by tools/make_icon.py; replace the file to use another.
+1 ICON "moh_frontline.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION PC_VERSION_MAJOR, PC_VERSION_MINOR, PC_VERSION_PATCH, 0
+PRODUCTVERSION PC_VERSION_MAJOR, PC_VERSION_MINOR, PC_VERSION_PATCH, 0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS VS_FF_PRERELEASE
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", PC_PRODUCT_NAME
+      VALUE "FileVersion", PC_VERSION_STRING
+      VALUE "InternalName", PC_INTERNAL_NAME
+      VALUE "OriginalFilename", "moh_frontline.exe"
+      VALUE "ProductName", PC_PRODUCT_NAME
+      VALUE "ProductVersion", PC_VERSION_STRING
+      VALUE "Comments", "Unofficial fan project, not affiliated with or endorsed by Electronic Arts or Nintendo."
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

@@ -13,6 +13,7 @@ import game_src  # noqa: E402
 import gen_sources  # noqa: E402
 import layout_check  # noqa: E402
 import level_smoke  # noqa: E402
+import make_icon  # noqa: E402
 import proto_check  # noqa: E402
 import sdk_surface  # noqa: E402
 
@@ -203,6 +204,12 @@ class LevelSmoke(unittest.TestCase):
             self.assertTrue(Path(d, "f.png").read_bytes().startswith(b"\x89PNG"))
             self.assertGreater(stats["magenta"], 0)
             self.assertGreater(stats["black"], 0)
+
+
+class Release(unittest.TestCase):
+    def test_icon_is_the_scripts(self):
+        self.assertEqual((ROOT / "pc/main/moh_frontline.ico").read_bytes(), make_icon.build(),
+                         "pc/main/moh_frontline.ico isn't tools/make_icon.py's: run it, or drop this test for your own icon")
 
 
 if __name__ == "__main__":
