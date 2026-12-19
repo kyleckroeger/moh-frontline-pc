@@ -4,8 +4,12 @@
 
 #include <pc/script_ptr.h>
 
+#include <atomic>
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
+
+#include <windows.h>
 
 namespace pc {
 
@@ -33,6 +37,35 @@ void* scriptHandleTarget(unsigned int slot) {
   if (index < g_targets.size())
     return g_targets[index];
   return reinterpret_cast<void*>(static_cast<intptr_t>(static_cast<int>(slot)));
+}
+
+void checkScriptAddressRange(const char* what, const void* begin, const void* end) {
+  const uintptr_t low = reinterpret_cast<uintptr_t>(begin);
+  const uintptr_t high = reinterpret_cast<uintptr_t>(end);
+  const bool inGameMemory = low >= OSBaseAddress && high <= OSBaseAddress + pcGameMemorySize;
+  if (low <= 0xffffffffu && !inGameMemory)
+    os::fatal("%s is at %p-%p, below 4 GB: script slots would take pointers into it for ints "
+              "(pc/script_ptr.h)",
+              what, begin, end);
+}
+
+void checkScriptAddresses() {
+  thread_local bool checked = false;
+  if (checked)
+    return;
+  checked = true;
+  // The stack's whole reservation: from its allocation base up to the TEB's stack base.
+  MEMORY_BASIC_INFORMATION stack{};
+  VirtualQuery(&stack, &stack, sizeof stack);
+  checkScriptAddressRange("a game thread's stack", stack.AllocationBase,
+                          reinterpret_cast<const NT_TIB*>(NtCurrentTeb())->StackBase);
+  static std::atomic_bool imageChecked = false;
+  if (!imageChecked.exchange(true)) {
+    const auto* image = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + dos->e_lfanew);
+    checkScriptAddressRange("the program's image", image, image + nt->OptionalHeader.SizeOfImage);
+  }
 }
 
 }  // namespace pc

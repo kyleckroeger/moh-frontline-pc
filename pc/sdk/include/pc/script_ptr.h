@@ -11,8 +11,11 @@
  *
  * The engine passes ints and pointers through the same void* event argument, so the
  * conversion also has to survive the wrong guess: any 32-bit value decoded to a pointer
- * encodes to the same value again. A host pointer below 4 GB would be taken for an int;
- * Windows loads the program above that (script_ptr.round_trips checks a global). */
+ * encodes to the same value again. A host pointer below 4 GB would be taken for an int, so
+ * the host memory game code points into must lie above it: the program's image and the stack
+ * of every host thread that runs game code are checked (checkScriptAddresses), and the run
+ * stops with a message if one doesn't. Windows places them high (ASLR); game memory itself
+ * can be anywhere, as offsets are used for it. */
 
 #include <pc/game_types.h>
 
@@ -22,6 +25,14 @@ namespace pc {
 
 int scriptHandle(const void* pointer);       // pc/sdk/os/script_ptr.cpp
 void* scriptHandleTarget(unsigned int slot);
+
+/* Stops the run if [begin, end) reaches below 4 GB outside game memory: script slots would
+ * take such addresses for ints. what names the memory in the message. */
+void checkScriptAddressRange(const char* what, const void* begin, const void* end);
+
+/* The same for the calling host thread's stack and the program's image, once each. Game
+ * threads call it as they start, and interrupt handlers before they run. */
+void checkScriptAddresses();
 
 /* A pointer as a script slot. */
 inline int scriptSlot(const void* pointer) {

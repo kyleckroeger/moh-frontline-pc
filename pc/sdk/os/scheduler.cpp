@@ -32,6 +32,7 @@
 #include "os_internal.hpp"
 
 #include <pc/os.h>
+#include <pc/script_ptr.h>
 
 #include <algorithm>
 #include <atomic>
@@ -63,6 +64,7 @@ void initialize(System& s) {
   s.threads.emplace(t->handle, std::move(t));
   s.initialized = true;
   useFineTimers();
+  checkScriptAddresses();
 }
 
 void setRun(System& s, Thread* t) {
@@ -129,6 +131,7 @@ void runHandler(System& s, Lock& lk, const Pending& p) {
   ++s.inHandler;
   ++tlsHandler;
   lk.unlock();
+  checkScriptAddresses();  // handlers run game code on whichever host thread delivers them
   p.fn(p.arg);
   lk.lock();
   --tlsHandler;
@@ -194,6 +197,7 @@ void trampoline(Thread* t) {
   char name[32];
   std::snprintf(name, sizeof name, "game thread %d", static_cast<int>(t->base));
   pcNameHostThread(name);
+  checkScriptAddresses();
   waitTurn(s, lk);
   safePoint(lk);
   void* (*func)(void*) = t->func;

@@ -69,7 +69,8 @@ if (PC_BUILD_TESTS)
     "os.wait_for_interrupt_disabled_aborts|interrupts disabled"
     "sys.font_aborts|boot ROM font"
     "sys.reset_runs_the_hook|reset hook ran"
-    "ptr32.outside_game_memory_aborts|outside game memory")
+    "ptr32.outside_game_memory_aborts|outside game memory"
+    "script_ptr.low_host_memory_aborts|some memory is at")
   set(abort_names "")
   foreach (entry IN LISTS PC_SDK_ABORT_TESTS)
     string(REPLACE "|" ";" parts "${entry}")

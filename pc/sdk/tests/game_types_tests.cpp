@@ -123,3 +123,10 @@ TEST(script_ptr, round_trips) {
   CHECK(pc::scriptSlot(reinterpret_cast<void*>(static_cast<intptr_t>(5))) == 5);
   CHECK(pc::scriptPointer(-1) == reinterpret_cast<void*>(static_cast<intptr_t>(-1)));
 }
+
+// Host memory below 4 GB would be read back as ints: it stops the run.
+TEST(script_ptr, low_host_memory_aborts) {
+  useTestMemory();
+  pc::checkScriptAddresses();  // this thread's stack and the test program: high, as Windows places them
+  pc::checkScriptAddressRange("some memory", reinterpret_cast<void*>(0x10000), reinterpret_cast<void*>(0x20000));
+}
