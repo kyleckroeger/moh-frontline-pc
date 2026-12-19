@@ -164,6 +164,19 @@ index 0806828..a26c1d6 100644
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
  
+diff --git a/lib/dolphin/card.cpp b/lib/dolphin/card.cpp
+index 24b537e..c87a7f9 100644
+--- a/lib/dolphin/card.cpp
++++ b/lib/dolphin/card.cpp
+@@ -519,6 +519,8 @@ s32 CARDFastOpen(const s32 chan, const s32 fileNo, CARDFileInfo* fileInfo) {
+   const auto res = card->openFile(fileNo, handle);
+   if (res == aurora::card::ECardResult::READY)
+     CopyKabuFileHandleToDolphin(chan, handle, fileInfo);
++  else if (res == aurora::card::ECardResult::NOFILE)
++    Log.debug("No file at idx: {}", fileNo);  // PC: an empty slot; games probe every one
+   else
+     Log.error("Failed to open file at idx: {}", fileNo);
+ 
 diff --git a/lib/dolphin/gx/GXAurora.cpp b/lib/dolphin/gx/GXAurora.cpp
 index 6cfb354..225191e 100644
 --- a/lib/dolphin/gx/GXAurora.cpp
