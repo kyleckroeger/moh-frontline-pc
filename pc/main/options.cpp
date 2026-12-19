@@ -26,6 +26,10 @@ first run (README: Controls).
 
   --user DIR         keep saves, settings and bindings.ini in DIR
   --fullscreen       start in full screen
+  --resolution R     how sharp the picture is drawn: original (the game's 640x448), 720, 1080, 1440, 2160
+                     or another height in pixels, or window (default: as high as the window or screen).
+                     The picture keeps the game's shape, with black bars on wider screens. Also set by
+                     resolution = R in settings.ini in the user folder
   --no-vsync         don't wait for the display: show frames as soon as they're drawn, letting them tear
   --fps N            present at most N frames a second (default: the display's refresh rate). Above 60,
                      frames between game updates turn the view with fresh stick input. max: no limit
@@ -78,6 +82,21 @@ first run (README: Controls).
 
 }  // namespace
 
+int parseResolution(const std::string& text) {
+  if (text == "window") {
+    return 0;
+  }
+  if (text == "original") {
+    return kOriginalHeight;
+  }
+  char* end = nullptr;
+  const long n = std::strtol(text.c_str(), &end, 10);
+  if (text.empty() || *end != '\0' || n < kOriginalHeight || n > 4320) {
+    return -1;
+  }
+  return static_cast<int>(n);
+}
+
 Options parseOptions(int argc, char** argv) {
   Options o;
   for (int i = 1; i < argc; ++i) {
@@ -115,6 +134,11 @@ Options parseOptions(int argc, char** argv) {
       o.headless = true;
     } else if (arg == "--fullscreen") {
       o.fullscreen = true;
+    } else if (arg == "--resolution") {
+      o.renderHeight = parseResolution(value());
+      if (o.renderHeight < 0) {
+        fail("--resolution: not original, window or a height from 448 to 4320: %s", argv[i]);
+      }
     } else if (arg == "--no-vsync") {
       o.vsync = false;
     } else if (arg == "--fps") {

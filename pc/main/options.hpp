@@ -17,6 +17,7 @@ struct Options {
   int exitAfter = 0;  // frames; 0 runs until the window closes
   bool headless = false;
   bool fullscreen = false;
+  int renderHeight = -1;  // the 3D picture's height in pixels; 0: the window's; -1: settings.ini, else 0
   bool vsync = true;
   bool verbose = false;
   int fps = -1;  // -1: the display's refresh rate; 0: no limit
@@ -35,6 +36,11 @@ struct Options {
   std::string profile;      // sample the threads' stacks and write them here (profiler.hpp)
   int profileFrom = 0;      // start sampling at this frame
 };
+
+constexpr int kOriginalHeight = 448;  // the game's EFB: 640x448 (NTSC 480 lines less 16 each side)
+
+// "original", "window" or a height: the height (0 for window), or -1 if it's none of them.
+int parseResolution(const std::string& text);
 
 // Fills options from the command line, then MOH_FRONTLINE_DISC. Prints a
 // message and exits if it can't.

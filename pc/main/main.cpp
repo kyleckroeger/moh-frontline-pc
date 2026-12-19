@@ -22,16 +22,22 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
 #include <dolphin/dvd.h>
+#include <dolphin/gx.h>
+#include <dolphin/gx/GXAurora.h>
+#include <dolphin/vi.h>
 #include <dolphin/os.h>
 #include <pc/gx.h>
 #include <pc/os.h>
 #include <pc/vi.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 
@@ -140,6 +146,38 @@ void openDisc(const std::string& path) {
   }
 }
 
+// resolution = R from settings.ini in the user folder (--resolution's values), or -1.
+int settingsResolution(const char* userPath) {
+  std::ifstream file(std::filesystem::path{userPath != nullptr ? userPath : ""} / "settings.ini");
+  std::string line;
+  int height = -1;
+  while (std::getline(file, line)) {
+    const size_t equals = line.find('=');
+    if (line.empty() || line[0] == '#' || line[0] == ';' || equals == std::string::npos) {
+      continue;
+    }
+    const auto trim = [](std::string s) {
+      const size_t first = s.find_first_not_of(" \t\r");
+      const size_t last = s.find_last_not_of(" \t\r");
+      return first == std::string::npos ? std::string() : s.substr(first, last - first + 1);
+    };
+    if (trim(line.substr(0, equals)) == "resolution") {
+      height = pc::parseResolution(trim(line.substr(equals + 1)));
+      if (height < 0) {
+        std::fprintf(stderr, "settings.ini: resolution is not original, window or a height: %s\n", line.c_str());
+      }
+    }
+  }
+  return height;
+}
+
+// The 3D picture: drawn at the chosen height, in the game's own shape (black bars around it
+// rather than stretched), and scaled to the window by the presentation.
+void setResolution(int height) {
+  AuroraSetViewportPolicy(AURORA_VIEWPORT_FIT);
+  VISetFrameBufferScale(height > 0 ? static_cast<float>(height) / pc::kOriginalHeight : 0.f);  // 0: the window's
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -175,6 +213,10 @@ int main(int argc, char** argv) {
     config.surface.height = 448;
   }
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
+  if (g_options.renderHeight < 0) {
+    g_options.renderHeight = std::max(0, settingsResolution(info.userPath));
+  }
+  setResolution(g_options.renderHeight);
 
   pc::setRestartArguments(argc, argv, info.userPath);
   pc::loadRestartState(g_options);
