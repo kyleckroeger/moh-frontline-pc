@@ -160,8 +160,8 @@ first run (README: Controls).
                      generators, level events) to FILE (tools/trace_compare.py compares two)
   --trace-every N    a state record every N updates (default: the script's trace N, or 30)
   --frame-vsyncs N   for parity tests: every game frame lasts exactly N retraces and the game is told N
-  --seed S           for parity tests: seed the game's rand with S, computed as the GameCube's C library
-                     does (decimal or 0x hex)
+  --seed S           seed the game's rand with S instead of the clock at boot (decimal or 0x hex). rand
+                     is always the GameCube C library's generator
   --route-level L    for parity tests: the decomp's level probe: the new game the menus start is level L
                      (MISSION_STAGE, 7_1 to 7_8 a two-player match, or 1_3_carry)
   --profile FILE     sample every thread's stack about every millisecond and write where they spend

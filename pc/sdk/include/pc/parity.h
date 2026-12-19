@@ -10,8 +10,8 @@
  *   connected and idle and the rest unplugged, and skips the real pad.
  * - --frame-vsyncs: the clock probe's CScreen::Wait. Every frame lasts exactly N
  *   retraces, and Wait reports N.
- * - --seed: the clock probe's MathFunSRandom, srand(seed) whatever the game passes,
- *   with the C library's rand as the GameCube's (MSL's) computes it.
+ * - --seed: the clock probe's MathFunSRandom, srand(seed) whatever the game passes.
+ *   The game's rand is MSL's, as on the GameCube, with or without it.
  * - --route-level: the level probes' CShellMenu::Get_currentMission and
  *   Get_currentStage.
  * - --trace: the decomp's parity trace (research/probes/parity_trace.cpp, a copy in
@@ -45,12 +45,12 @@ void pcParitySlip(u32 frame, u32 vsyncs);
 BOOL pcParitySeed(u32* seed);
 
 /* The game's rand and srand (the prelude renames the game's calls): MSL's
- * generator with --seed, else the C library's. */
+ * generator (src/prime/runtime/rand.c), always. */
 int pcGameRand(void);
 void pcGameSRand(unsigned int seed);
 
-/* rand's state for the trace: MSL's `next` and how many numbers it has given. FALSE
- * if the C library's generator is in use (no --seed). */
+/* rand's state for the trace: MSL's `next` and how many numbers it has given.
+ * Always TRUE. */
 BOOL pcParityRandState(u32* next, u32* draws);
 
 /* --route-level: the level probe to apply. kind is 0 (none), 1 (a single-player

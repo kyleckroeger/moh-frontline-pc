@@ -77,7 +77,7 @@ struct Options {
   std::string trace;        // write the parity trace here (parity.hpp)
   int traceEvery = 0;       // a state record every N updates; 0: the script's, or 30
   int frameVsyncs = -1;     // every frame N retraces long; -1: 3 with --input-script, else as the game runs
-  long long seed = -1;      // srand's seed and MSL's rand; -1: 0x1234 with --input-script, else the game's
+  long long seed = -1;      // rand's seed; -1: 0x1234 with --input-script, else the game's (the clock at boot)
   std::string routeLevel;   // the decomp's level probe: the new game starts this level (parity.hpp)
 };
 

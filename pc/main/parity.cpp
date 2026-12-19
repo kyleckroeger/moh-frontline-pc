@@ -327,27 +327,20 @@ BOOL pcParitySeed(u32* seed) {
   return TRUE;
 }
 
+// The game's rand and srand are MSL's always, as on the GameCube: InitCORE seeds them with
+// OSGetTick() at boot (MathFunSRandom), --seed or a script fixes that seed.
 int pcGameRand(void) {
-  if (!g_seeded) {
-    return std::rand();
-  }
   g_randNext = g_randNext * 1103515245u + 12345u;
   ++g_randDraws;
   return static_cast<int>((g_randNext >> 16) & 0x7fff);
 }
 
-void pcGameSRand(unsigned int seed) {
-  if (!g_seeded) {
-    std::srand(seed);
-    return;
-  }
-  g_randNext = seed;
-}
+void pcGameSRand(unsigned int seed) { g_randNext = seed; }
 
 BOOL pcParityRandState(u32* next, u32* draws) {
   *next = g_randNext;
   *draws = g_randDraws;
-  return g_seeded ? TRUE : FALSE;
+  return TRUE;
 }
 
 int pcParityRouteLevel(int* mission, int* stage) {
