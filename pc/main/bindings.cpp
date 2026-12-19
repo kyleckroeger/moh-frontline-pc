@@ -75,7 +75,7 @@ constexpr Action kActions[] = {
     {true, "use", Kind::Key, 13, 0, "E", "open, pick up, use (ACTION)"},
     {true, "reload", Kind::Key, 15, 0, "R", "reload (RELOAD)"},
     {true, "melee", Kind::Key, 21, 0, "Q", "hit with the weapon (MELEE)"},
-    {true, "grenade", Kind::Pc, PC_ACTION_GRENADE, 0, "G",
+    {true, "grenade", Kind::Pc, PC_ACTION_GRENADE, 0, "F",
      "throw a grenade: switch to it, throw when the pin is pulled and the key is let go, switch back"},
     {true, "next_weapon", Kind::Key, 19, 0, "Wheel Down", "next weapon (NEXT WEAPON)"},
     {true, "previous_weapon", Kind::Key, 20, 0, "Wheel Up", "previous weapon (PREV. WEAPON)"},

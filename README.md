@@ -78,7 +78,7 @@ Keys and mouse buttons drive the game's own actions (reload, jump, next weapon..
 | Melee | Q | hits with the weapon in hand; not with grenades |
 | Crouch | Ctrl, C | toggles, as on the GameCube |
 | Jump | Space | |
-| Grenade | G | see below |
+| Grenade | F | see below |
 | Next / previous weapon | Mouse wheel down / up | |
 | Weapon 1-9 | 1-9 | the Nth weapon carried, in next weapon's order |
 | Zoom the sniper scope | Mouse wheel up / down | while looking through it |
@@ -98,7 +98,7 @@ In the menus and on the pause screen the keys stand for the controller's buttons
 
 A key held when play pauses or resumes does nothing until it is let go, so the Escape that pauses doesn't also resume.
 
-The GameCube game has no grenade button and no weapon number keys: a grenade is a weapon you switch to. **G** does what a player would: it presses next or previous weapon until a grenade is up, holds fire until the pin is pulled, throws when G is let go (hold G to wait before throwing), then switches back to the weapon you had. The number keys switch the same way. Every step waits for the game's own animations, so it takes as long as doing it by hand. They do nothing while you can't switch weapons (on a ladder, on a mounted gun, aiming or zoomed, with the weapon put away) or have no grenades.
+The GameCube game has no grenade button and no weapon number keys: a grenade is a weapon you switch to. **F** does what a player would: it presses next or previous weapon until a grenade is up, holds fire until the pin is pulled, throws when F is let go (hold F to wait before throwing), then switches back to the weapon you had. The number keys switch the same way. Every step waits for the game's own animations, so it takes as long as doing it by hand. They do nothing while you can't switch weapons (on a ladder, on a mounted gun, aiming or zoomed, with the weapon put away) or have no grenades.
 
 #### Changing the keys
 
@@ -108,7 +108,7 @@ The keys are set in `bindings.ini` in the user folder (`--user`, or Aurora's def
 [play]
 reload = R
 crouch = Left Ctrl, Right Ctrl, C
-grenade = G, Mouse4
+grenade = F, Mouse4
 
 [menu]
 accept = Return, Keypad Enter, Space
