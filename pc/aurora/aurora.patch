@@ -997,6 +997,35 @@ index 8c53e79..86d8da8 100644
      bool changed = false;
      for (u32 i = 0; i < len; i++) {
        // 3x3 source packed into 3x4 storage
+diff --git a/lib/gx/shader.cpp b/lib/gx/shader.cpp
+index 2d10095..84aed51 100644
+--- a/lib/gx/shader.cpp
++++ b/lib/gx/shader.cpp
+@@ -1306,8 +1306,9 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+                     ind_scale(indStage.scaleS), ind_scale(indStage.scaleT), texMapId);
+     fragmentFnPre += fmt::format(
+         "\n    // Indirect stage {0}"
+-        "\n    var t_IndTexCoord{0} = 255.0 * textureSampleBias(tex{1}, tex{1}_samp, {2}, "
+-        "ubuf.tex{1}_size_bias.z).abg;",
++        // PC: GX reads indirect texels as 8-bit integers; round so 255 * (k / 255) can't land below k.
++        "\n    var t_IndTexCoord{0} = round(255.0 * textureSampleBias(tex{1}, tex{1}_samp, {2}, "
++        "ubuf.tex{1}_size_bias.z).abg);",
+         i, texMapId, scaleExpr);
+   }
+   if (info.usedIndStages.any()) {
+@@ -1469,7 +1470,11 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+           if (useSimpleCoords) {
+             fragmentFnPre += fmt::format("\n    var ind{0}_uv = t_TexCoord;", i);
+           } else {
+-            fragmentFnPre += fmt::format("\n    var ind{0}_uv = t_TexCoord / ubuf.tex{1}_size_bias.xy;", i, texMapId);
++            // PC: GX texel coordinates are fixed point with 7 fraction bits; sample the middle of that step, so
++            // a whole-texel coordinate (movies index their tiled planes so) can't round into the texel before it.
++            fragmentFnPre += fmt::format(
++                "\n    var ind{0}_uv = (floor(t_TexCoord * 128.0) + 0.5) / 128.0 / ubuf.tex{1}_size_bias.xy;", i,
++                texMapId);
+           }
+           uvIn = fmt::format("ind{0}_uv", i);
+         }
 diff --git a/lib/gx/shader_info.cpp b/lib/gx/shader_info.cpp
 index bccde64..8b713c9 100644
 --- a/lib/gx/shader_info.cpp
