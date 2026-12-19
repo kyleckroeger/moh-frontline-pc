@@ -253,6 +253,10 @@ bool SDLCALL watchEvents(void*, SDL_Event* event) {
   switch (event->type) {
   case SDL_EVENT_KEY_DOWN:
   case SDL_EVENT_KEY_UP:
+    if (event->type == SDL_EVENT_KEY_DOWN && (event->key.mod & SDL_KMOD_ALT) != 0 &&
+        (event->key.scancode == SDL_SCANCODE_RETURN || event->key.scancode == SDL_SCANCODE_KP_ENTER)) {
+      break;  // Alt+Enter switches full screen (window_state.cpp); it isn't also Enter
+    }
     if (!event->key.repeat && event->key.scancode > SDL_SCANCODE_UNKNOWN && event->key.scancode < SDL_SCANCODE_COUNT) {
       hold(event->key.scancode, event->type == SDL_EVENT_KEY_DOWN);
     }

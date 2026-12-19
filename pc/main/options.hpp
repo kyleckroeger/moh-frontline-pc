@@ -7,7 +7,11 @@
 namespace pc {
 
 struct Options {
-  std::string disc;          // the player's disc image
+  std::string disc;          // the player's disc image; empty: settings.ini's, or ask (disc_check.hpp)
+  bool verifyDisc = false;   // hash the disc image's game files, say whether it's a good dump, and exit
+  int crashTest = 0;         // for tests: crash at this frame
+  bool crashTestAbort = false;  // by abort() rather than an access violation
+  int windowTest = 0;        // for tests: from this frame, toggle full screen, minimise and restore (window_state.hpp)
   std::string userPath;      // saves and settings; empty: under %APPDATA%
   std::string dumpDir;       // write frames here as .ppm
   std::string dumpAudio;     // write the sound here as a .wav
@@ -60,7 +64,7 @@ constexpr int kOriginalHeight = 448;  // the game's EFB: 640x448 (NTSC 480 lines
 int parseResolution(const std::string& text);
 
 // Fills options from the command line, then MOH_FRONTLINE_DISC. Prints a
-// message and exits if it can't.
+// message and exits if it can't. No disc image is fine: main() finds one.
 Options parseOptions(int argc, char** argv);
 
 }  // namespace pc

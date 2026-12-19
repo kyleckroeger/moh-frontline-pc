@@ -1,8 +1,18 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..734ca2b 100644
+index ac91e99..a1e8366 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
-@@ -198,6 +198,97 @@ const AuroraEvent* aurora_update();
+@@ -158,6 +158,9 @@ typedef struct {
+   bool emulateXfb;
+   int32_t windowPosX;
+   int32_t windowPosY;
++  // windowPosX/Y as given, negative too (a monitor left of or above the primary one); otherwise a negative one
++  // leaves the position to the system.
++  bool windowPosExact;
+   uint32_t windowWidth;
+   uint32_t windowHeight;
+   void* iconRGBA8;
+@@ -198,6 +201,97 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -1206,3 +1216,16 @@ index 97f886f..6929b39 100644
 +  aurora::webgpu::g_tearingAllowed.store(allowed, std::memory_order_release);
 +  aurora::gfx::present::reselect_present_mode();
 +}
+diff --git a/lib/window.cpp b/lib/window.cpp
+index 8ff7027..0f9fbcd 100644
+--- a/lib/window.cpp
++++ b/lib/window.cpp
+@@ -382,7 +382,7 @@ bool create_window(AuroraBackend backend) {
+ 
+   Sint32 posX = g_config.windowPosX;
+   Sint32 posY = g_config.windowPosY;
+-  if (posX < 0 || posY < 0) {
++  if (!g_config.windowPosExact && (posX < 0 || posY < 0)) {
+     posX = SDL_WINDOWPOS_UNDEFINED;
+     posY = SDL_WINDOWPOS_UNDEFINED;
+   }

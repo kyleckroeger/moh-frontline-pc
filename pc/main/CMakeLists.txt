@@ -54,14 +54,15 @@ set_property(SOURCE ${DECOMP_FP_CONTRACT_SOURCES} APPEND PROPERTY COMPILE_OPTION
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
 add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp parity.cpp frame_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
-  object_blend.cpp blend_math.cpp focus_pause.cpp
+  object_blend.cpp blend_math.cpp focus_pause.cpp settings.cpp log_file.cpp disc_check.cpp window_state.cpp
   draw_tags.cpp
   fingerprint.cpp crash.cpp profiler.cpp
   game_memory.cpp game_data.cpp moh_frontline.rc)
 set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest;${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.ico;${CMAKE_CURRENT_SOURCE_DIR}/version.h")
 target_link_libraries(moh_frontline PRIVATE moh_game moh_parity pc_sdk
-  aurora::core aurora::os aurora::gx aurora::vi aurora::dvd aurora::card aurora::pad aurora::si aurora::mtx psapi)
+  aurora::core aurora::os aurora::gx aurora::vi aurora::dvd aurora::card aurora::pad aurora::si aurora::mtx psapi
+  dbghelp bcrypt ole32 uuid shell32)  # nod comes with aurora::dvd
 
 # The .exe and the DLLs it needs, alone in a folder that runs from anywhere.
 set(_dist "${PROJECT_BINARY_DIR}/moh-frontline")

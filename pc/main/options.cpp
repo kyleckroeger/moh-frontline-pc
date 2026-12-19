@@ -19,16 +19,21 @@ namespace pc {
 namespace {
 
 constexpr char kUsage[] =
-    R"(usage: moh_frontline [options] DISC_IMAGE
+    R"(usage: moh_frontline [options] [DISC_IMAGE]
 
-DISC_IMAGE is your own copy of Medal of Honor: Frontline (USA, GMFE69): .iso, .rvz and the
-other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can name it too.
+DISC_IMAGE is your own copy of Medal of Honor: Frontline (USA, GMFE69, revision 0): .iso, .rvz
+and the other formats Dolphin writes. The environment variable MOH_FRONTLINE_DISC can name it too.
+Without either, the game uses the one it was given before (disc in settings.ini in the user
+folder), or asks for one. The first time it plays a disc image it checks the game's files are a
+good dump, which takes a few seconds.
 
 Keys and mouse buttons are set in bindings.ini in the user folder, written with the defaults on the
 first run (README: Controls).
 
   --user DIR         keep saves, settings and bindings.ini in DIR
-  --fullscreen       start in full screen
+  --fullscreen       start in full screen (Alt+Enter switches; the game remembers the choice)
+  --verify-disc      check the disc image's game files against a good dump's, say what's wrong if
+                     anything, and exit
   --resolution R     how sharp the picture is drawn: original (the game's 640x448), 720, 1080, 1440, 2160
                      or another height in pixels, or window (default: as high as the window or screen).
                      The picture keeps the game's shape, with black bars on wider screens. Also set by
@@ -65,6 +70,11 @@ first run (README: Controls).
                      pause screen opens, as if START were pressed. Also set by pause_on_focus_loss = off in
                      settings.ini in the user folder
   --focus-loss-at N  for tests: at frame N, act as if the window lost focus (even with --lockstep or --press)
+  --crash-test N[,abort]  for tests: crash at frame N (an access violation, or abort()), to check the
+                     log, the crash dump and the message
+  --window-test N    for tests: from frame N, switch to full screen and back as Alt+Enter does,
+                     minimise and restore without taking focus, move the window, check frames keep
+                     coming, and exit
   --headless         draw without a window, and play no sound
   --lockstep         for tests: game time moves only when the game waits, so the same presses give the same
                      game every run, as fast as the PC can go. Plays no sound
@@ -246,6 +256,26 @@ Options parseOptions(int argc, char** argv) {
       o.invertMouse = true;
     } else if (arg == "--no-pause-on-focus-loss") {
       o.pauseOnFocusLoss = 0;
+    } else if (arg == "--verify-disc") {
+      o.verifyDisc = true;
+    } else if (arg == "--crash-test") {
+      std::string text = value();
+      const size_t comma = text.find(',');
+      if (comma != std::string::npos) {
+        if (text.substr(comma + 1) != "abort") {
+          fail("--crash-test: not N or N,abort: %s", text.c_str());
+        }
+        o.crashTestAbort = true;
+        text.resize(comma);
+      }
+      char* end = nullptr;
+      const long n = std::strtol(text.c_str(), &end, 10);
+      if (text.empty() || *end != '\0' || n < 1) {
+        fail("--crash-test: not N or N,abort: %s", text.c_str());
+      }
+      o.crashTest = static_cast<int>(n);
+    } else if (arg == "--window-test") {
+      o.windowTest = number();
     } else if (arg == "--focus-loss-at") {
       o.focusLossAt = number();
     } else if (arg == "--lockstep") {
@@ -315,9 +345,6 @@ Options parseOptions(int argc, char** argv) {
       o.disc = env;
     }
   }
-  if (o.disc.empty()) {
-    fail("%s", "no disc image given");
-  }
   if ((o.endLevel != 0 || o.retryLevel != 0) && o.level.empty()) {
     fail("%s", "--end-level and --retry-level need --level");
   }
@@ -325,8 +352,14 @@ Options parseOptions(int argc, char** argv) {
     fail("%s", "--blend-test needs --dump-frames DIR, and a window");
   }
   std::error_code ec;
-  if (!std::filesystem::is_regular_file(o.disc, ec)) {
+  if (!o.disc.empty() && !std::filesystem::is_regular_file(std::filesystem::path(o.disc), ec)) {
     fail("can't find the disc image: %s", o.disc.c_str());
+  }
+  if (o.verifyDisc && o.disc.empty()) {
+    fail("%s", "--verify-disc needs a disc image");
+  }
+  if (o.windowTest != 0 && o.headless) {
+    fail("%s", "--window-test needs a window");
   }
   return o;
 }

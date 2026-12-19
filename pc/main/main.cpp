@@ -3,6 +3,11 @@
 // pcGameMain by the build, on this thread.
 
 #include "audio_output.hpp"
+#include "crash.hpp"
+#include "disc_check.hpp"
+#include "log_file.hpp"
+#include "settings.hpp"
+#include "window_state.hpp"
 #include "draw_tags.hpp"
 #include "frame_dump.hpp"
 #include "frame_log.hpp"
@@ -25,6 +30,7 @@
 #include <aurora/dvd.h>
 #include <aurora/event.h>
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_video.h>
 #include <dolphin/dvd.h>
@@ -43,7 +49,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <thread>
 
@@ -72,8 +77,14 @@ pc::Options g_options;
 int g_frames = 0;
 bool g_black = true;
 
+// Aurora's messages. Its information (the graphics card and backend, say) goes only to the log file, for reports,
+// unless --verbose prints it.
 void log(AuroraLogLevel level, const char* module, const char* message, unsigned int length) {
   static constexpr const char* kNames[] = {"debug", "info", "warning", "error", "fatal"};
+  if (level < LOG_WARNING && !g_options.verbose) {
+    pc::logOnly("[%s] %s: %.*s", kNames[level], module, static_cast<int>(length), message);
+    return;
+  }
   std::fprintf(stderr, "[%s] %s: %.*s\n", kNames[level], module, static_cast<int>(length), message);
   if (level == LOG_FATAL) {
     std::fflush(nullptr);
@@ -83,6 +94,7 @@ void log(AuroraLogLevel level, const char* module, const char* message, unsigned
 
 // Other game threads may be parked anywhere, so nothing is unwound.
 [[noreturn]] void quit(int code) {
+  pc::saveWindowSettings();
   pc::stopProfiler();
   pc::finishDrawTags(static_cast<unsigned>(std::max(g_frames, 0)));
   std::fflush(nullptr);
@@ -97,6 +109,10 @@ void pumpEvents() {
   }
   pc::updateKeyboardPad(g_frames);
   pc::updateMouseCapture();
+  pc::updateWindow();
+  if (g_options.windowTest != 0 && !pc::windowTestStep(g_frames, g_options.windowTest)) {
+    quit(0);
+  }
 }
 
 void beginFrame() {
@@ -120,6 +136,13 @@ void onFrame(void*, BOOL black) {
   ++g_frames;
   if (g_frames == g_options.profileFrom) {
     pc::startProfiler(g_options.profile);
+  }
+  if (g_frames == g_options.crashTest) {
+    std::fprintf(stderr, "frame %d: crashing on purpose (--crash-test)\n", g_frames);
+    if (g_options.crashTestAbort) {
+      std::abort();
+    }
+    *static_cast<volatile int*>(nullptr) = 1;
   }
   if (g_frames == g_options.focusLossAt) {
     std::fprintf(stderr, "frame %d: acting as if the window lost focus\n", g_frames);
@@ -172,31 +195,9 @@ void openDisc(const std::string& path) {
   }
 }
 
-// A key's value in settings.ini in the user folder ("key = value" lines), or empty.
-std::string settingsValue(const char* userPath, const char* key) {
-  std::ifstream file(std::filesystem::path{userPath != nullptr ? userPath : ""} / "settings.ini");
-  std::string line;
-  std::string value;
-  const auto trim = [](std::string s) {
-    const size_t first = s.find_first_not_of(" \t\r");
-    const size_t last = s.find_last_not_of(" \t\r");
-    return first == std::string::npos ? std::string() : s.substr(first, last - first + 1);
-  };
-  while (std::getline(file, line)) {
-    const size_t equals = line.find('=');
-    if (line.empty() || line[0] == '#' || line[0] == ';' || equals == std::string::npos) {
-      continue;
-    }
-    if (trim(line.substr(0, equals)) == key) {
-      value = trim(line.substr(equals + 1));
-    }
-  }
-  return value;
-}
-
 // resolution = R from settings.ini (--resolution's values), or -1.
-int settingsResolution(const char* userPath) {
-  const std::string value = settingsValue(userPath, "resolution");
+int settingsResolution() {
+  const std::string value = pc::settings().get("resolution");
   if (value.empty()) {
     return -1;
   }
@@ -208,8 +209,8 @@ int settingsResolution(const char* userPath) {
 }
 
 // pause_on_focus_loss = on or off from settings.ini; on if it's neither.
-bool settingsPauseOnFocusLoss(const char* userPath) {
-  const std::string value = settingsValue(userPath, "pause_on_focus_loss");
+bool settingsPauseOnFocusLoss() {
+  const std::string value = pc::settings().get("pause_on_focus_loss");
   if (value == "off" || value == "0" || value == "false" || value == "no") {
     return false;
   }
@@ -240,19 +241,50 @@ int main(int argc, char** argv) {
     quit(2);  // not return: the game's static destructors expect a game that started
   }
 
+  // The user folder: saves, settings, bindings and logs. --user's, or %APPDATA%\Medal of Honor Frontline.
+  constexpr char kAppName[] = "Medal of Honor Frontline";
+  std::string userPath = g_options.userPath;
+  if (userPath.empty()) {
+    if (char* path = SDL_GetPrefPath(nullptr, kAppName)) {  // made if it isn't there
+      userPath = path;
+      SDL_free(path);
+    }
+  } else {
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(userPath), ec);
+  }
+  const std::filesystem::path userDir = std::filesystem::path(userPath);
+  pc::startLog(userDir, !g_options.restartState.empty());
+  // A player's run, as opposed to a test's, which nobody watches: dialogs may open.
+  const bool interactive = !g_options.headless && !g_options.lockstep && g_options.presses.empty() &&
+                           g_options.inputScript.empty() && g_options.windowTest == 0;
+  pc::setCrashReport(pc::logDir(), interactive);
+  pc::settings().load(userDir / "settings.ini");
+
+  if (g_options.verifyDisc) {
+    quit(pc::verifyDisc(g_options.disc));
+  }
+  // Test runs check only the disc's ID and revision: their user folders are fresh each time, so nothing would keep
+  // the hash.
+  const pc::DiscChoice disc = pc::findDisc(g_options.disc, interactive, interactive);
+  if (disc.path.empty()) {
+    quit(disc.exitCode);
+  }
+  g_options.disc = disc.path;
+
   AuroraConfig config{};
-  config.appName = "Medal of Honor Frontline";
-  config.userPath = g_options.userPath.empty() ? nullptr : g_options.userPath.c_str();
+  config.appName = kAppName;
+  config.userPath = userPath.empty() ? nullptr : userPath.c_str();
   config.vsync = g_options.vsync;
-  config.startFullscreen = g_options.fullscreen;
-  config.windowPosX = -1;
-  config.windowPosY = -1;
   config.windowWidth = 1280;
   config.windowHeight = 960;
+  if (!g_options.headless) {
+    pc::loadWindowSettings(config, g_options.fullscreen);  // where it was last time
+  }
   config.allowCpuAdapter = true;  // Windows' software renderer, where there is no GPU
   config.emulateXfb = true;       // the copy to the display clears the EFB
   config.logCallback = log;
-  config.logLevel = g_options.verbose ? LOG_DEBUG : LOG_WARNING;
+  config.logLevel = g_options.verbose ? LOG_DEBUG : LOG_INFO;  // information to the log file only
   config.mem1Size = pc::kGameMemory;
   config.mem2Size = kAudioMemory;
   if (g_options.headless) {
@@ -262,9 +294,14 @@ int main(int argc, char** argv) {
   }
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
   if (g_options.renderHeight < 0) {
-    g_options.renderHeight = std::max(0, settingsResolution(info.userPath));
+    g_options.renderHeight = std::max(0, settingsResolution());
   }
   setResolution(g_options.renderHeight);
+  if (!g_options.headless) {
+    pc::initWindow(info.window);
+    pc::setCrashWindow(SDL_GetPointerProperty(SDL_GetWindowProperties(info.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER,
+                                              nullptr));
+  }
 
   pc::setRestartArguments(argc, argv, info.userPath);
   pc::loadRestartState(g_options);
@@ -314,7 +351,7 @@ int main(int argc, char** argv) {
     pc::initBindings();
   }
   if (g_options.pauseOnFocusLoss < 0) {
-    g_options.pauseOnFocusLoss = settingsPauseOnFocusLoss(info.userPath) ? 1 : 0;
+    g_options.pauseOnFocusLoss = settingsPauseOnFocusLoss() ? 1 : 0;
   }
   if (g_options.pauseOnFocusLoss != 0 && !g_options.headless && !g_options.lockstep && !scripted) {
     pc::initFocusPause(info.window);
