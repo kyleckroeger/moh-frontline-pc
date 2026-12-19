@@ -15,6 +15,7 @@ struct BlendCounts {
   uint32_t candidates = 0;  // tagged blocks of props, soldiers and the weapon
   uint32_t blocks = 0;      // blocks blended: their objects moved
   uint32_t slots = 0;       // matrices blended
+  uint32_t copies = 0;      // the copies that put them in place, a redraw (aurora_replay_copy)
   uint32_t still = 0;       // candidate blocks that didn't move
   uint32_t objects = 0;     // objects with a blended block
   uint32_t rematched = 0;   // objects matched as a whole, their tags having changed
@@ -55,11 +56,19 @@ struct BlendReject {
 const std::vector<BlendReject>& lastBlendRejects();
 
 // Render worker, from a replay hook about to return true for game frame `frame`: writes its objects' matrices at
-// alpha (aurora_replay_write). Alpha 1 writes the frame's own bytes. Returns how many blocks were written: 0 if the
+// alpha (aurora_replay_copy). Alpha 1 writes the frame's own bytes. Returns how many blocks were written: 0 if the
 // frame has nothing to blend.
 uint32_t writeObjectBlend(unsigned frame, double alpha);
 // Whether the frame has objects to blend.
 bool objectBlendPending(unsigned frame);
+
+// --latency's riding check: the objects that move with the camera (its step less theirs under a quarter of it), each
+// by its first blended matrix's eye-space translation as the last writeObjectBlend drew it.
+struct CarriedSample {
+  uint32_t object;  // the tag's object bits
+  float pos[3];
+};
+const std::vector<CarriedSample>& carriedSamples();
 
 // --latency: how long planning took per game frame and writing per redraw, on average and at most, in microseconds,
 // since the last call; and how many blocks a redraw wrote on average.

@@ -1,5 +1,5 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..3751ecf 100644
+index ac91e99..cf68d29 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
 @@ -158,6 +158,9 @@ typedef struct {
@@ -43,7 +43,7 @@ index ac91e99..3751ecf 100644
  } AuroraConfig;
  
  typedef struct {
-@@ -198,6 +225,97 @@ const AuroraEvent* aurora_update();
+@@ -198,6 +225,114 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -68,17 +68,26 @@ index ac91e99..3751ecf 100644
 + * with waitMicros null: the hook's next call from the idle worker presents it, so the game thread doesn't wait for
 + * that redraw. */
 +void aurora_set_replay_presents(bool replayPresents);
-+/** From a replay hook or a replay test hook, as it returns true for a redraw: also write `size` bytes at `offset` in
-+ * the frame's uniforms for that redraw, such as an object's matrices (AuroraDrawBlock.posOffset). `data` is read when
-+ * the redraw is encoded, right after the hook returns, and must stay valid until then. Writes are dropped if the hook
-+ * returns false. They stay in the frame's uniforms: a later redraw of the same frame must write them again, or the
-+ * frame's own bytes, to undo them. */
-+void aurora_replay_write(uint32_t offset, const void* data, uint32_t size);  // offset and size multiples of 4
++/** From a replay hook or a replay test hook, as it returns true for a redraw: also change the frame's uniforms for
++ * that redraw, such as objects' matrices (AuroraDrawBlock.posOffset). Each copy writes `size` bytes from `src` in
++ * `data` to `dst` in the uniforms (all multiples of 4). The copies are made on the GPU, by the same dispatch that
++ * applies `fix`, so their number costs little. `copies` is read only when `copiesId` differs from the last call's, so
++ * a hook that keeps the same copies for many redraws, with new data, passes the same id; `data` is read for every
++ * redraw. Both are read when the redraw is encoded, right after the hook returns, and must stay valid until then.
++ * Nothing is copied if the hook returns false. The copies stay in the frame's uniforms: a later redraw of the same
++ * frame must copy again, or copy the frame's own bytes, to undo them. */
++typedef struct AuroraReplayCopy {
++  uint32_t dst;   // in the uniform buffer
++  uint32_t src;   // in `data`
++  uint32_t size;
++} AuroraReplayCopy;
++void aurora_replay_copy(const AuroraReplayCopy* copies, uint32_t count, uint64_t copiesId, const void* data,
++                        uint32_t size);
 +
 +/**
 + * For tests of redrawn frames: every finished frame is presented as usual. If `fixes` returns true for index -1, the
 + * frame is read back (index -1), then redrawn as aurora_set_replay_hook would, once for each index from 0 while
-+ * `fixes` fills `fix` and returns true, and each redraw read back without being presented. Last, `fixes` is called with index -2 to write back the frame's own uniforms (aurora_replay_write), and the frame is redrawn unchanged, unpresented, for anything the next frame reads. `capture` gets the displayed picture, RGBA, 4 bytes a pixel, rows
++ * `fixes` fills `fix` and returns true, and each redraw read back without being presented. Last, `fixes` is called with index -2 to write back the frame's own uniforms (aurora_replay_copy), and the frame is redrawn unchanged, unpresented, for anything the next frame reads. `capture` gets the displayed picture, RGBA, 4 bytes a pixel, rows
 + * `bytesPerRow` apart. Both run on the render worker. Slow: each readback waits for the GPU. Null hooks turn it off.
 + */
 +typedef bool (*AuroraReplayTestHook)(const void* frameUser, int index, float fix[4][4]);
@@ -120,6 +129,13 @@ index ac91e99..3751ecf 100644
 +  float tex[10][3][4];
 +  float nrm[10][3][4];
 +} AuroraBlockUniforms;
++/* A tagged block's matrices by their bytes: the 64-bit XXH3 hash of each position and normal matrix loaded (the
++ * position slots of posMatrices, the normal slots of nrmLoaded), 0 for the others. Equal hashes are equal matrices,
++ * but for a chance of about one in 10^13 a frame. */
++typedef struct AuroraBlockHashes {
++  uint64_t pos[10];
++  uint64_t nrm[10];
++} AuroraBlockHashes;
 +typedef struct AuroraBlockFrame {
 +  const void* user;  // aurora_set_frame_user
 +  const AuroraDrawBlock* blocks;
@@ -127,6 +143,7 @@ index ac91e99..3751ecf 100644
 +  const float (*matrices)[3][4];
 +  uint32_t matrixCount;
 +  const AuroraBlockUniforms* uniforms;
++  const AuroraBlockHashes* hashes;  // one for each of uniforms
 +  uint32_t uniformCount;
 +  uint32_t matchNs;  // how long numbering and matching took
 +} AuroraBlockFrame;
@@ -233,10 +250,10 @@ index 60a64be..40b3a09 100644
   * Sets the actual render viewport in native framebuffer coordinates.
   * Overrides the automatically scaled values set by the logical GXSetViewport.
 diff --git a/lib/aurora.cpp b/lib/aurora.cpp
-index 0806828..d052efa 100644
+index 0806828..6e832f0 100644
 --- a/lib/aurora.cpp
 +++ b/lib/aurora.cpp
-@@ -361,6 +361,16 @@ void aurora_shutdown() { aurora::shutdown(); }
+@@ -361,6 +361,17 @@ void aurora_shutdown() { aurora::shutdown(); }
  const AuroraEvent* aurora_update() { return aurora::update(); }
  bool aurora_begin_frame() { return aurora::begin_frame(); }
  void aurora_end_frame() { aurora::end_frame(); }
@@ -247,8 +264,9 @@ index 0806828..d052efa 100644
 +  aurora::gfx::set_replay_test(fixes, capture);
 +}
 +void aurora_set_block_hook(AuroraBlockHook hook) { aurora::gfx::set_block_hook(hook); }
-+void aurora_replay_write(uint32_t offset, const void* data, uint32_t size) {
-+  aurora::gfx::replay_write(offset, data, size);
++void aurora_replay_copy(const AuroraReplayCopy* copies, uint32_t count, uint64_t copiesId, const void* data,
++                        uint32_t size) {
++  aurora::gfx::replay_copy(copies, count, copiesId, data, size);
 +}
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
@@ -339,7 +357,7 @@ index c9da595..e736541 100644
    return system_time_to_ticks(aurora::time::wall_clock::now());
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..161071e 100644
+index 82e25ea..fd5544b 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -349,7 +367,7 @@ index 82e25ea..161071e 100644
  #include "pipeline_cache.hpp"
  #include "readback/readback.hpp"
  #include "recording.hpp"
-@@ -213,6 +214,349 @@ void pace_frame_start() {
+@@ -213,6 +214,529 @@ void pace_frame_start() {
    }
  }
  
@@ -359,64 +377,239 @@ index 82e25ea..161071e 100644
 +std::atomic<AuroraReplayCaptureHook> g_replayCaptureHook = nullptr;
 +std::atomic_bool g_replayPresents = false;
 +std::optional<FramePacket> g_replayFrame;
-+// aurora_replay_write: the hook's writes for the redraw it is asking for.
-+struct ReplayWrite {
-+  uint32_t offset;
-+  uint32_t size;
-+  const void* data;
++// aurora_replay_copy: the hook's copies for the redraw it is asking for.
++struct ReplayCopies {
++  const AuroraReplayCopy* copies = nullptr;
++  uint32_t count = 0;
++  uint64_t id = 0;
++  const void* data = nullptr;
++  uint32_t size = 0;
 +};
-+std::vector<ReplayWrite> g_replayWrites;
-+// The writes go to the GPU in one piece, into this buffer, and are copied into place by the redraw's encoder: one
-+// WriteBuffer per write costs far more once there are hundreds (objects in the landing craft).
-+wgpu::Buffer g_replayScratch;
-+uint64_t g_replayScratchSize = 0;
-+std::vector<uint8_t> g_replayStaging;
++std::optional<ReplayCopies> g_replayCopies;
++
++// A redraw's changes to the frame's uniforms are made on the GPU, by one compute dispatch: every perspective
++// projection times the fix, and the hook's copies. Hundreds of small buffer writes or copies a redraw (a projection
++// in every uniform block, objects' matrices) cost Dawn and the driver more CPU, mostly at Submit, than encoding the
++// frame's draws again. `input` holds, in 32-bit words: a header, this redraw's data for the copies, the frame's
++// projections (written once a frame) and the hook's copies (written when they change).
++constexpr char ReplayScatterSource[] = R"(
++@group(0) @binding(0) var<storage, read_write> uniforms: array<u32>;
++@group(0) @binding(1) var<storage, read> input: array<u32>;
++
++fn at(word: u32) -> f32 { return bitcast<f32>(input[word]); }
++
++@compute @workgroup_size(64, 1, 1)
++fn cs_main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
++    let index = id.y * groups.x * 64u + id.x;
++    let projCount = input[32];
++    if (index < projCount) {
++        // out = proj * fix, both row by row as the frame's uniforms hold them (fix or rotation fix: header words 0, 16)
++        let e = input[33] + index * 18u;
++        let dst = input[e];
++        let f = select(0u, 16u, input[e + 1u] != 0u);
++        let p = e + 2u;
++        for (var r = 0u; r < 4u; r++) {
++            for (var c = 0u; c < 4u; c++) {
++                let v = at(p + r * 4u) * at(f + c) + at(p + r * 4u + 1u) * at(f + 4u + c) +
++                        at(p + r * 4u + 2u) * at(f + 8u + c) + at(p + r * 4u + 3u) * at(f + 12u + c);
++                uniforms[dst + r * 4u + c] = bitcast<u32>(v);
++            }
++        }
++        return;
++    }
++    let k = index - projCount;
++    if (k >= input[34]) {
++        return;
++    }
++    let e = input[35] + k * 3u;
++    let dst = input[e];
++    let src = input[36] + input[e + 1u];
++    let n = input[e + 2u];
++    for (var w = 0u; w < n; w++) {
++        uniforms[dst + w] = input[src + w];
++    }
++}
++)";
++constexpr uint32_t ScatterHeaderWords = 64;
++constexpr uint32_t ScatterProjectionWords = 18;  // dst, rotation only, the projection
++constexpr uint32_t ScatterCopyWords = 3;         // dst, src, words
++
++struct ReplayScatter {
++  wgpu::ComputePipeline pipeline;
++  wgpu::BindGroupLayout layout;
++  wgpu::Buffer input;
++  wgpu::BindGroup bindGroup;
++  // Capacities: data in words, projections and copies in entries.
++  uint32_t dataCapacity = 0, projectionCapacity = 0, copyCapacity = 0;
++  uint64_t projectionsFrame = UINT64_MAX;  // the frame whose projections `input` holds
++  uint32_t projectionCount = 0;
++  bool copiesValid = false;  // `input` holds the copies of copiesId
++  uint64_t copiesId = 0;
++  uint32_t copyCount = 0;
++  std::vector<uint32_t> staging;
++};
++ReplayScatter g_scatter;
++
++uint32_t scatter_projection_base() { return ScatterHeaderWords + g_scatter.dataCapacity; }
++uint32_t scatter_copy_base() {
++  return scatter_projection_base() + g_scatter.projectionCapacity * ScatterProjectionWords;
++}
++
++void create_scatter_pipeline() {
++  const std::array entries{
++      wgpu::BindGroupLayoutEntry{
++          .binding = 0,
++          .visibility = wgpu::ShaderStage::Compute,
++          .buffer = wgpu::BufferBindingLayout{.type = wgpu::BufferBindingType::Storage},
++      },
++      wgpu::BindGroupLayoutEntry{
++          .binding = 1,
++          .visibility = wgpu::ShaderStage::Compute,
++          .buffer = wgpu::BufferBindingLayout{.type = wgpu::BufferBindingType::ReadOnlyStorage},
++      },
++  };
++  const wgpu::BindGroupLayoutDescriptor layoutDescriptor{
++      .label = "Replay Scatter Bind Group Layout",
++      .entryCount = entries.size(),
++      .entries = entries.data(),
++  };
++  g_scatter.layout = g_device.CreateBindGroupLayout(&layoutDescriptor);
++  const wgpu::ShaderSourceWGSL wgslSource{wgpu::ShaderSourceWGSL::Init{.code = ReplayScatterSource}};
++  const wgpu::ShaderModuleDescriptor moduleDescriptor{
++      .nextInChain = &wgslSource,
++      .label = "Replay Scatter",
++  };
++  const auto module = g_device.CreateShaderModule(&moduleDescriptor);
++  const wgpu::PipelineLayoutDescriptor pipelineLayoutDescriptor{
++      .bindGroupLayoutCount = 1,
++      .bindGroupLayouts = &g_scatter.layout,
++  };
++  const auto pipelineLayout = g_device.CreatePipelineLayout(&pipelineLayoutDescriptor);
++  const wgpu::ComputePipelineDescriptor pipelineDescriptor{
++      .label = "Replay Scatter",
++      .layout = pipelineLayout,
++      .compute = wgpu::ComputeState{.module = module, .entryPoint = "cs_main"},
++  };
++  g_scatter.pipeline = g_device.CreateComputePipeline(&pipelineDescriptor);
++}
++
++// Room in `input` for this many words of data, projections and copies. Growing it loses what it held.
++void reserve_scatter(uint32_t dataWords, uint32_t projections, uint32_t copies) {
++  if (dataWords <= g_scatter.dataCapacity && projections <= g_scatter.projectionCapacity &&
++      copies <= g_scatter.copyCapacity && g_scatter.input) {
++    return;
++  }
++  const auto grow = [](uint32_t need, uint32_t have, uint32_t least) {
++    return need <= have ? have : std::max(need + need / 2, least);
++  };
++  g_scatter.dataCapacity = grow(dataWords, g_scatter.dataCapacity, 16384);
++  g_scatter.projectionCapacity = grow(projections, g_scatter.projectionCapacity, 1024);
++  g_scatter.copyCapacity = grow(copies, g_scatter.copyCapacity, 4096);
++  const wgpu::BufferDescriptor descriptor{
++      .label = "Replay Scatter Input",
++      .usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst,
++      .size = static_cast<uint64_t>(scatter_copy_base() + g_scatter.copyCapacity * ScatterCopyWords) * 4,
++  };
++  g_scatter.input = g_device.CreateBuffer(&descriptor);
++  const std::array entries{
++      wgpu::BindGroupEntry{.binding = 0, .buffer = resources().uniformBuffer, .size = UniformBufferSize},
++      wgpu::BindGroupEntry{.binding = 1, .buffer = g_scatter.input, .size = descriptor.size},
++  };
++  const wgpu::BindGroupDescriptor bindGroupDescriptor{
++      .label = "Replay Scatter Bind Group",
++      .layout = g_scatter.layout,
++      .entryCount = entries.size(),
++      .entries = entries.data(),
++  };
++  g_scatter.bindGroup = g_device.CreateBindGroup(&bindGroupDescriptor);
++  g_scatter.projectionsFrame = UINT64_MAX;
++  g_scatter.copiesValid = false;
++}
++
++// Uploads what the redraw of `frame` with `fix` writes to its uniforms, and encodes the dispatch that writes it.
++void encode_scatter(const wgpu::CommandEncoder& encoder, const FramePacket& frame, const Mat4x4<float>& fix) {
++  ZoneScopedN("Replay scatter");
++  if (!g_scatter.pipeline) {
++    create_scatter_pipeline();
++  }
++  const auto& copies = g_replayCopies;
++  const uint32_t copyCount = copies ? copies->count : 0;
++  const uint32_t dataWords = copies ? (copies->size + 3) / 4 : 0;
++  const auto projectionCount = static_cast<uint32_t>(frame.projections.size());
++  reserve_scatter(dataWords, projectionCount, copyCount);
++  auto& staging = g_scatter.staging;
++  if (g_scatter.projectionsFrame != frame.frameId) {
++    staging.resize(static_cast<size_t>(projectionCount) * ScatterProjectionWords);
++    uint32_t* out = staging.data();
++    for (const auto& [offset, rotationOnly, proj] : frame.projections) {
++      out[0] = offset / 4;
++      out[1] = rotationOnly ? 1 : 0;
++      std::memcpy(out + 2, &proj, sizeof(proj));
++      out += ScatterProjectionWords;
++    }
++    if (!staging.empty()) {
++      g_queue.WriteBuffer(g_scatter.input, static_cast<uint64_t>(scatter_projection_base()) * 4, staging.data(),
++                          staging.size() * 4);
++    }
++    g_scatter.projectionsFrame = frame.frameId;
++    g_scatter.projectionCount = projectionCount;
++  }
++  if (copies && (!g_scatter.copiesValid || g_scatter.copiesId != copies->id)) {
++    staging.resize(static_cast<size_t>(copyCount) * ScatterCopyWords);
++    for (uint32_t i = 0; i < copyCount; ++i) {
++      const auto& copy = copies->copies[i];
++      staging[i * 3] = copy.dst / 4;
++      staging[i * 3 + 1] = copy.src / 4;
++      staging[i * 3 + 2] = copy.size / 4;
++    }
++    if (!staging.empty()) {
++      g_queue.WriteBuffer(g_scatter.input, static_cast<uint64_t>(scatter_copy_base()) * 4, staging.data(),
++                          staging.size() * 4);
++    }
++    g_scatter.copiesValid = true;
++    g_scatter.copiesId = copies->id;
++  }
++  g_scatter.copyCount = copyCount;
++  // The header, then the data, in one write. Draws around the eye (AuroraSetViewRotationOnly) take fix without its
++  // translation.
++  staging.assign(ScatterHeaderWords + dataWords, 0);
++  Mat4x4<float> rotationFix = fix;
++  for (int r = 0; r < 3; ++r) {
++    rotationFix[r][3] = 0.0f;
++  }
++  std::memcpy(staging.data(), &fix, sizeof(fix));
++  std::memcpy(staging.data() + 16, &rotationFix, sizeof(rotationFix));
++  staging[32] = g_scatter.projectionCount;
++  staging[33] = scatter_projection_base();
++  staging[34] = g_scatter.copyCount;
++  staging[35] = scatter_copy_base();
++  staging[36] = ScatterHeaderWords;
++  if (dataWords != 0) {
++    std::memcpy(staging.data() + ScatterHeaderWords, copies->data, copies->size);
++  }
++  g_queue.WriteBuffer(g_scatter.input, 0, staging.data(), staging.size() * 4);
++  const uint32_t threads = g_scatter.projectionCount + g_scatter.copyCount;
++  if (threads == 0) {
++    return;
++  }
++  constexpr wgpu::ComputePassDescriptor passDescriptor{.label = "Replay Scatter"};
++  const auto pass = encoder.BeginComputePass(&passDescriptor);
++  pass.SetPipeline(g_scatter.pipeline);
++  pass.SetBindGroup(0, g_scatter.bindGroup);
++  constexpr uint32_t MaxX = 65535;
++  const uint32_t groups = (threads + 63) / 64;
++  pass.DispatchWorkgroups(std::min(groups, MaxX), (groups + MaxX - 1) / MaxX);
++  pass.End();
++}
 +
 +// Redraws `frame` with its perspective projections multiplied by `fix`, and presents it unless `present` is false.
 +// Its uniforms, vertices and textures are still on the GPU: the next frame's own copies are submitted after this.
 +void replay_frame(FramePacket& frame, const Mat4x4<float>& fix, bool present = true) {
 +  ZoneScopedN("Replay frame");
-+  auto& res = resources();
-+  // Draws around the eye (AuroraSetViewRotationOnly) take fix without its translation.
-+  Mat4x4<float> rotationFix = fix;
-+  for (int r = 0; r < 3; ++r) {
-+    rotationFix[r][3] = 0.0f;
-+  }
-+  for (const auto& [offset, rotationOnly, proj] : frame.projections) {
-+    const auto& f = rotationOnly ? rotationFix : fix;
-+    Mat4x4<float> out;
-+    for (int r = 0; r < 4; ++r) {
-+      for (int c = 0; c < 4; ++c) {
-+        out[r][c] = proj[r][0] * f[0][c] + proj[r][1] * f[1][c] + proj[r][2] * f[2][c] + proj[r][3] * f[3][c];
-+      }
-+    }
-+    g_queue.WriteBuffer(res.uniformBuffer, offset, &out, sizeof(out));
-+  }
-+  g_replayStaging.clear();
-+  for (const auto& write : g_replayWrites) {
-+    const auto* bytes = static_cast<const uint8_t*>(write.data);
-+    g_replayStaging.insert(g_replayStaging.end(), bytes, bytes + write.size);
-+  }
-+  if (g_replayStaging.size() > g_replayScratchSize) {
-+    g_replayScratchSize = AURORA_ALIGN(g_replayStaging.size() + g_replayStaging.size() / 2, 1 << 20);
-+    const wgpu::BufferDescriptor descriptor{
-+        .label = "Replay writes",
-+        .usage = wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst,
-+        .size = g_replayScratchSize,
-+    };
-+    g_replayScratch = g_device.CreateBuffer(&descriptor);
-+  }
-+  if (!g_replayStaging.empty()) {
-+    g_queue.WriteBuffer(g_replayScratch, 0, g_replayStaging.data(), g_replayStaging.size());
-+  }
 +  constexpr wgpu::CommandEncoderDescriptor encoderDescriptor{.label = "Replay encoder"};
 +  auto encoder = g_device.CreateCommandEncoder(&encoderDescriptor);
-+  uint64_t source = 0;
-+  for (const auto& write : g_replayWrites) {
-+    encoder.CopyBufferToBuffer(g_replayScratch, source, res.uniformBuffer, write.offset, write.size);
-+    source += write.size;
-+  }
-+  g_replayWrites.clear();
++  encode_scatter(encoder, frame, fix);
++  g_replayCopies.reset();
 +  for (const auto& op : frame.ops) {
 +    // Readbacks were answered by the frame itself.
 +    if (op.type != FrameOpType::Readback) {
@@ -501,7 +694,7 @@ index 82e25ea..161071e 100644
 +  const auto fixes = g_replayTestHook.load(std::memory_order_acquire);
 +  float fix[4][4]{};
 +  if (!fixes(frame.user.data(), -1, fix)) {
-+    g_replayWrites.clear();
++    g_replayCopies.reset();
 +    return;
 +  }
 +  capture_replay(frame, -1);
@@ -512,7 +705,7 @@ index 82e25ea..161071e 100644
 +    capture_replay(frame, index);
 +    std::memset(fix, 0, sizeof(fix));
 +  }
-+  g_replayWrites.clear();
++  g_replayCopies.reset();
 +  // As the frame left them, for anything the next frame reads, such as copies of the picture.
 +  fixes(frame.user.data(), -2, fix);
 +  Mat4x4<float> identity{};
@@ -530,6 +723,7 @@ index 82e25ea..161071e 100644
 +  std::vector<AuroraDrawBlock> blocks;
 +  std::vector<Mat3x4<float>> matrices;
 +  std::vector<AuroraBlockUniforms> uniforms;
++  std::vector<AuroraBlockHashes> hashes;
 +  std::array<uint8_t, AURORA_FRAME_USER_SIZE> user{};
 +};
 +
@@ -606,7 +800,8 @@ index 82e25ea..161071e 100644
 +// Render worker, once a frame is finished: numbers its tagged blocks, matches them with the frame before's and hands
 +// both to the hook.
 +void match_blocks(std::vector<AuroraDrawBlock>&& blocks, std::vector<Mat3x4<float>>&& matrices,
-+                  std::vector<AuroraBlockUniforms>&& uniforms, const std::array<uint8_t, AURORA_FRAME_USER_SIZE>& user) {
++                  std::vector<AuroraBlockUniforms>&& uniforms, std::vector<AuroraBlockHashes>&& hashes,
++                  const std::array<uint8_t, AURORA_FRAME_USER_SIZE>& user) {
 +  ZoneScopedN("Match blocks");
 +  const auto hook = g_blockHook.load(std::memory_order_acquire);
 +  if (hook == nullptr) {
@@ -652,6 +847,7 @@ index 82e25ea..161071e 100644
 +      .matrices = reinterpret_cast<const float(*)[3][4]>(matrices.data()),
 +      .matrixCount = static_cast<uint32_t>(matrices.size()),
 +      .uniforms = uniforms.data(),
++      .hashes = hashes.data(),
 +      .uniformCount = static_cast<uint32_t>(uniforms.size()),
 +      .matchNs = matchNs,
 +  };
@@ -662,6 +858,7 @@ index 82e25ea..161071e 100644
 +      .matrices = reinterpret_cast<const float(*)[3][4]>(g_prevBlocks.matrices.data()),
 +      .matrixCount = static_cast<uint32_t>(g_prevBlocks.matrices.size()),
 +      .uniforms = g_prevBlocks.uniforms.data(),
++      .hashes = g_prevBlocks.hashes.data(),
 +      .uniformCount = static_cast<uint32_t>(g_prevBlocks.uniforms.size()),
 +  };
 +  hook(&frame, g_hasPrevBlocks ? &prev : nullptr);
@@ -670,6 +867,7 @@ index 82e25ea..161071e 100644
 +  g_prevBlocks.blocks.swap(blocks);
 +  g_prevBlocks.matrices.swap(matrices);
 +  g_prevBlocks.uniforms.swap(uniforms);
++  g_prevBlocks.hashes.swap(hashes);
 +  g_prevBlocks.user = user;
 +  g_hasPrevBlocks = true;
 +}
@@ -692,14 +890,33 @@ index 82e25ea..161071e 100644
 +    replay_frame(*g_replayFrame, matrix);
 +    return std::chrono::microseconds{0};
 +  }
-+  g_replayWrites.clear();
++  g_replayCopies.reset();
 +  return std::chrono::microseconds{waitMicros};
 +}
 +
  void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
    auto expected = BufferMapState::Unmapped;
    if (!g_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
-@@ -637,6 +981,11 @@ bool begin_frame() {
+@@ -417,7 +941,9 @@ void initialize() {
+     };
+     out = g_device.CreateBuffer(&descriptor);
+   };
+-  createBuffer(g_resources.uniformBuffer, wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst, UniformBufferSize,
++  // Storage too: redraws write to it from a compute pass (encode_scatter).
++  createBuffer(g_resources.uniformBuffer,
++               wgpu::BufferUsage::Uniform | wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, UniformBufferSize,
+                "Shared Uniform Buffer");
+   createBuffer(g_resources.vertexBuffer,
+                wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, VertexBufferSize,
+@@ -558,6 +1084,7 @@ void shutdown() {
+   }
+   g_resources.vertexBuffer = {};
+   g_resources.uniformBuffer = {};
++  g_scatter = {};
+   g_resources.indexBuffer = {};
+   g_resources.storageBuffer = {};
+   g_stagingBuffers.fill({});
+@@ -637,6 +1164,12 @@ bool begin_frame() {
    frame.frameId = g_nextFrameId++;
    frame.frameIndex = g_frameIndex;
    frame.stagingBuffer = *stagingSlot;
@@ -707,11 +924,12 @@ index 82e25ea..161071e 100644
 +    frame.blocks.reserve(g_blockReserve.load(std::memory_order_relaxed));
 +    frame.blockMatrices.reserve(g_blockReserve.load(std::memory_order_relaxed) * 2);
 +    frame.blockUniforms.reserve(g_blockReserve.load(std::memory_order_relaxed));
++    frame.blockHashes.reserve(g_blockReserve.load(std::memory_order_relaxed));
 +  }
    prepare_recording();
    frame.efb = efb::prepare_frame();
    size_t bufferOffset = 0;
-@@ -700,8 +1049,39 @@ void end_frame(EndFrameCallback callback) {
+@@ -700,8 +1233,40 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
@@ -720,6 +938,7 @@ index 82e25ea..161071e 100644
 +    // Matched before the frame is presented: redraws of it move objects by the match. Deferred, presenting is off the
 +    // game's path anyway.
 +    match_blocks(std::move(packet.blocks), std::move(packet.blockMatrices), std::move(packet.blockUniforms),
++                 std::move(packet.blockHashes),
 +                 packet.user);
 +    if (g_replayTestHook.load(std::memory_order_acquire) != nullptr) {
 +      for (const auto& request : packet.presents) {
@@ -735,7 +954,7 @@ index 82e25ea..161071e 100644
 +    const bool deferred = hook != nullptr && g_replayPresents.load(std::memory_order_acquire);
 +    const bool turn = hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
 +    if (!turn) {
-+      g_replayWrites.clear();
++      g_replayCopies.reset();
 +    }
 +    if (hook != nullptr) {
 +      g_replayFrame.emplace(std::move(packet));
@@ -753,7 +972,7 @@ index 82e25ea..161071e 100644
      }
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
-@@ -715,6 +1095,28 @@ void end_frame(EndFrameCallback callback) {
+@@ -715,6 +1280,29 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
@@ -766,8 +985,9 @@ index 82e25ea..161071e 100644
 +  g_replayPresents.store(replayPresents, std::memory_order_release);
 +}
 +
-+void replay_write(uint32_t offset, const void* data, uint32_t size) noexcept {
-+  g_replayWrites.push_back({offset, size, data});
++void replay_copy(const AuroraReplayCopy* copies, uint32_t count, uint64_t copiesId, const void* data,
++                 uint32_t size) noexcept {
++  g_replayCopies = ReplayCopies{copies, count, copiesId, data, size};
 +}
 +
 +void set_block_hook(AuroraBlockHook hook) noexcept { g_blockHook.store(hook, std::memory_order_release); }
@@ -783,7 +1003,7 @@ index 82e25ea..161071e 100644
  
  void synchronize() { render_worker::synchronize(); }
 diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
-index 9e1152c..91d6169 100644
+index 9e1152c..4c232e6 100644
 --- a/lib/gfx/frame.hpp
 +++ b/lib/gfx/frame.hpp
 @@ -3,6 +3,8 @@
@@ -795,7 +1015,7 @@ index 9e1152c..91d6169 100644
  #include <optional>
  
  namespace aurora::gfx::detail {
-@@ -39,4 +41,9 @@ uint32_t current_frame() noexcept;
+@@ -39,4 +41,10 @@ uint32_t current_frame() noexcept;
  void gpu_synchronize();
  void after_present() noexcept;
  float calculate_fps() noexcept;
@@ -803,10 +1023,11 @@ index 9e1152c..91d6169 100644
 +void set_replay_presents(bool replayPresents) noexcept;
 +void set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) noexcept;
 +void set_block_hook(AuroraBlockHook hook) noexcept;
-+void replay_write(uint32_t offset, const void* data, uint32_t size) noexcept;
++void replay_copy(const AuroraReplayCopy* copies, uint32_t count, uint64_t copiesId, const void* data,
++                 uint32_t size) noexcept;
  } // namespace aurora::gfx
 diff --git a/lib/gfx/frame_packet.hpp b/lib/gfx/frame_packet.hpp
-index a49f144..8924445 100644
+index a49f144..b68e03c 100644
 --- a/lib/gfx/frame_packet.hpp
 +++ b/lib/gfx/frame_packet.hpp
 @@ -208,6 +208,13 @@ struct FrameOp {
@@ -823,7 +1044,7 @@ index a49f144..8924445 100644
  struct FramePacket {
    efb::State efb;
    RenderPassList renderPasses;
-@@ -233,6 +240,14 @@ struct FramePacket {
+@@ -233,6 +240,15 @@ struct FramePacket {
    size_t stagingBuffer = 0;
    StagingHighWater copied;
    AuroraStats stats{};
@@ -835,6 +1056,7 @@ index a49f144..8924445 100644
 +  std::vector<AuroraDrawBlock> blocks;
 +  std::vector<Mat3x4<float>> blockMatrices;
 +  std::vector<AuroraBlockUniforms> blockUniforms;
++  std::vector<AuroraBlockHashes> blockHashes;
  };
  
  } // namespace aurora::gfx::detail
@@ -1139,7 +1361,7 @@ index ee960cb..3d7c3cb 100644
  bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
  
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..295600b 100644
+index c2e51f5..e45337a 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
 @@ -970,7 +970,8 @@ void push_draw_command(clear::DrawData data) {
@@ -1162,7 +1384,7 @@ index c2e51f5..295600b 100644
  }
  
  #ifdef AURORA_ENABLE_RMLUI
-@@ -1500,6 +1502,35 @@ Range push_uniform(const uint8_t* data, size_t length) {
+@@ -1500,6 +1502,36 @@ Range push_uniform(const uint8_t* data, size_t length) {
    return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
  }
  
@@ -1173,7 +1395,7 @@ index c2e51f5..295600b 100644
 +}
 +
 +void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count,
-+                  const AuroraBlockUniforms* uniforms) {
++                  const AuroraBlockUniforms* uniforms, const AuroraBlockHashes* hashes) {
 +  if (g_recorder.active()) {
 +    auto& frame = current_frame_packet();
 +    auto& recorded = frame.blocks.emplace_back(block);
@@ -1183,6 +1405,7 @@ index c2e51f5..295600b 100644
 +    if (uniforms != nullptr) {
 +      recorded.uniforms = static_cast<int32_t>(frame.blockUniforms.size());
 +      frame.blockUniforms.push_back(*uniforms);
++      frame.blockHashes.push_back(*hashes);
 +    }
 +  }
 +}
@@ -1199,7 +1422,7 @@ index c2e51f5..295600b 100644
    ZoneScoped;
    if (!check_recording("push_storage")) {
 diff --git a/lib/gfx/recording.hpp b/lib/gfx/recording.hpp
-index 15f52cd..07b75e1 100644
+index 15f52cd..d4d28c3 100644
 --- a/lib/gfx/recording.hpp
 +++ b/lib/gfx/recording.hpp
 @@ -91,6 +91,14 @@ Range push_indices(ArrayRef<T> data, size_t alignment) {
@@ -1213,7 +1436,7 @@ index 15f52cd..07b75e1 100644
 +bool recording_blocks() noexcept;
 +// `uniforms`: for tagged blocks, the block's position, texture and normal matrices as pushed; else null.
 +void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count,
-+                  const AuroraBlockUniforms* uniforms);
++                  const AuroraBlockUniforms* uniforms, const AuroraBlockHashes* hashes);
  template <typename T>
  Range push_uniform(const T& data) {
    return push_uniform(reinterpret_cast<const uint8_t*>(&data), sizeof(T));
@@ -1514,10 +1737,17 @@ index 2d10095..84aed51 100644
            uvIn = fmt::format("ind{0}_uv", i);
          }
 diff --git a/lib/gx/shader_info.cpp b/lib/gx/shader_info.cpp
-index bccde64..c765c06 100644
+index bccde64..f86a672 100644
 --- a/lib/gx/shader_info.cpp
 +++ b/lib/gx/shader_info.cpp
-@@ -598,6 +598,50 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
+@@ -1,5 +1,6 @@
+ #include "shader_info.hpp"
+ 
++#include "../gfx/hash.hpp"
+ #include "../gfx/recording.hpp"
+ 
+ #include <atomic>
+@@ -598,6 +599,62 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
    static ByteBuffer buf;
    buf.clear();
    fill_uniform(buf, info);
@@ -1551,6 +1781,18 @@ index bccde64..c765c06 100644
 +    static_assert(sizeof(AuroraBlockUniforms) == (2 * MaxPnMtx + MaxTexMtx) * sizeof(Mat3x4<float>));
 +    const auto* uniforms =
 +        tag != 0 ? reinterpret_cast<const AuroraBlockUniforms*>(buf.data() + (posOffset - range.offset)) : nullptr;
++    // And their hashes, for finding equal matrices without reading them again.
++    AuroraBlockHashes hashes{};
++    if (uniforms != nullptr) {
++      for (u32 i = 0; i < MaxPnMtx; ++i) {
++        if (kept & (1u << i)) {
++          hashes.pos[i] = xxh3_hash_s(uniforms->pos[i], sizeof(uniforms->pos[i]));
++        }
++        if (g_gxState.tagNrmLoaded & (1u << i)) {
++          hashes.nrm[i] = xxh3_hash_s(uniforms->nrm[i], sizeof(uniforms->nrm[i]));
++        }
++      }
++    }
 +    gfx::record_block(
 +        AuroraDrawBlock{
 +            .tag = tag,
@@ -1564,7 +1806,7 @@ index bccde64..c765c06 100644
 +            .currentMtx = static_cast<u8>(slot),
 +            .flags = flags,
 +        },
-+        matrices.data(), count, uniforms);
++        matrices.data(), count, uniforms, &hashes);
 +  }
 +  return range;
  }

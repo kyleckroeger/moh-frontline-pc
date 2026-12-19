@@ -2,9 +2,9 @@
 //
 // The game updates 59.94 times a second and its logic is never blended. Frames between updates redraw the last game
 // frame (smooth_view.cpp); here the objects in them are moved partway from where the update before put them to where
-// the last one did. The camera isn't: it stays where the last update put it (or, with --extrapolate-motion, ahead of
-// it), and turning is shown at once from fresh input as before. So blended objects are drawn between half an update
-// and one update behind the camera.
+// the last one did. The camera's position isn't, on foot: it stays where the last update put it (or, with
+// --extrapolate-motion, ahead of it), and turning is shown at once from fresh input as before. So blended objects are
+// drawn between half an update and one update behind the camera. Riding, the camera's position is blended too (below).
 //
 // Aurora's block table (aurora_set_block_hook) gives every tagged uniform block of a frame (pc/draw_tag.h) with its
 // match in the frame before and both frames' matrices as drawn. Each matrix is model-to-eye, MV = V * W. For an
@@ -30,12 +30,17 @@
 // those, when objects the game put somewhere new can still be on their way.
 //
 // Riding: whatever carries the camera, such as the landing craft, moves with it in the world. Blended while the
-// camera isn't, it is drawn up to one update behind the camera, and jumps back by one camera step each time a new
-// game frame is shown: a sawtooth against the view, where unblended it stood still in the view. Each frame's
-// counts (BlendCounts) measure that for objects moving with the camera, to decide on later.
+// camera is held, it would be drawn up to one update behind the camera, and jump back by one camera step each time a
+// new game frame is shown: a sawtooth against the view, where unblended it stood still in the view. So while the game
+// says the player is carried (pcReportCarried), smooth_view.cpp blends the camera's position as well, and the two move
+// together. Each frame's counts (BlendCounts) measure the sawtooth the held camera would give, and --latency the jump
+// actually shown.
 //
-// Cost: each distinct move (a bone is loaded again for every part of a soldier) is taken apart once a game frame and
-// blended once a redraw; a redraw writes only the slots that move, in one upload (aurora_replay_write).
+// Cost: moves are found by the hashes Aurora keeps of each matrix (AuroraBlockHashes), so a move seen again (a bone is
+// loaded again for every part of a soldier) is found without reading its matrices. Each new move is taken apart once
+// a game frame; its matrix before was this frame's matrix now in the plan before, taken apart then, and is only moved
+// into the new eye space. A redraw blends each move once and hands the blended matrices, with the copies that put them
+// in every slot that uses them, to Aurora (aurora_replay_copy), which scatters them on the GPU.
 
 #include "object_blend.hpp"
 
@@ -65,6 +70,15 @@ constexpr double kStillMove = 1e-3;
 constexpr double kStillTurnDegrees = 0.01;
 constexpr double kStillScale = 1e-4;
 
+// The limits with turns as the cosine of half the angle, which the quaternions' dot product gives.
+struct Thresholds {
+  double move;
+  double turnHalfCos;
+};
+const Thresholds kWorldThresholds{kWorldLimits.move, std::cos(kWorldLimits.turnDegrees * M_PI / 360.0)};
+const Thresholds kWeaponThresholds{kWeaponLimits.move, std::cos(kWeaponLimits.turnDegrees * M_PI / 360.0)};
+const double kStillTurnHalfCos = std::cos(kStillTurnDegrees * M_PI / 360.0);
+
 // One matrix's move between the two updates. Blocks share many: a soldier's bones are loaded again for each of its
 // parts, so each distinct (before, after, normal) is worked out once a frame and once a redraw.
 struct Motion {
@@ -74,9 +88,7 @@ struct Motion {
   bool normal;
   uint8_t status;      // 0 moved, kStill, or a Reject
   float move, turnDegrees;
-  // A redraw's result.
-  float pos[3][4];
-  float nrm[3][4];
+  int32_t used;        // its place among the moves the plan uses (g_used), or -1
 };
 
 struct SlotRef {
@@ -87,9 +99,12 @@ struct SlotRef {
 struct BlockPlan {
   uint32_t posOffset;
   uint32_t firstSlot, slotCount;
-  uint8_t posFirst, posLast, nrmFirst, nrmLast;  // the slots written: pos and normal, inclusive; nrmFirst > nrmLast: none
-  const AuroraBlockUniforms* own;  // as the frame drew it: only while planning
 };
+
+// What a redraw uploads: the position matrix of each move the plan uses, in order, then their normal matrices (3x3 in
+// 3x4, the padding column the frame's own). Consecutive slots of a block often take consecutive moves (a soldier's
+// bones, the first time they are loaded), and are then copied in one piece.
+constexpr uint32_t kMatrixFloats = 12;
 
 // Render worker.
 bool g_on = false;
@@ -98,16 +113,87 @@ unsigned g_planFrame = 0;
 std::vector<BlockPlan> g_blocks;
 std::vector<SlotRef> g_slots;
 std::vector<Motion> g_motions;
-// Motion lookup by the raw floats that decide it.
+// Motion lookup by the matrices that decide it, by their hashes (AuroraBlockHashes): before, now, and the normal now.
 struct MotionKey {
-  float x0[3][4], x1[3][4], n1[3][4];
+  uint64_t x0, x1, n1;
   uint32_t flags;  // 1 locked, 2 normal
-  bool operator==(const MotionKey& o) const { return std::memcmp(this, &o, sizeof(*this)) == 0; }
 };
 std::vector<MotionKey> g_motionKeys;
-std::vector<uint64_t> g_motionHashes;
-std::vector<uint32_t> g_motionTable;  // open addressing: motion index + 1, or 0
-std::vector<AuroraBlockUniforms> g_shown;  // what the last redraw wrote, one per block
+// Where each motion's own matrices are in the frame, while planning.
+struct MotionOwn {
+  const float (*x1)[4];
+  const float (*n1)[4];
+};
+std::vector<MotionOwn> g_motionOwn;
+// Open addressing: each entry's hash and index + 1, or 0.
+struct TableEntry {
+  uint64_t hash;
+  uint32_t index;
+};
+std::vector<TableEntry> g_motionTable;
+size_t g_lastMotions = 0;
+
+// A table for `size` entries, half full: small enough to stay in the cache.
+void startTable(std::vector<TableEntry>& table, size_t size) {
+  size_t capacity = 1024;
+  while (capacity < 2 * size) {
+    capacity *= 2;
+  }
+  table.assign(capacity, TableEntry{});
+}
+
+// Matrices taken apart, by their hashes: this plan's, and the plan before's. A matrix now is, in the next frame, a
+// matrix before (as the frame before drew it), which is then taken apart already: moved into the next frame's eye
+// space, it needs no decomposition of its own.
+struct Decomposed {
+  Parts parts;
+  bool ok;
+};
+struct DecomposedTable {
+  std::vector<Decomposed> items;
+  std::vector<TableEntry> table;
+  void start(size_t count) {
+    items.clear();
+    startTable(table, count);
+  }
+  const Decomposed* find(uint64_t hash) const {
+    if (table.empty()) {
+      return nullptr;
+    }
+    const size_t mask = table.size() - 1;
+    for (size_t i = hash & mask;; i = (i + 1) & mask) {
+      const TableEntry& entry = table[i];
+      if (entry.index == 0) {
+        return nullptr;
+      }
+      if (entry.hash == hash) {
+        return &items[entry.index - 1];
+      }
+    }
+  }
+  // A new entry for the hash, which find didn't find; null if the table is full.
+  Decomposed* add(uint64_t hash) {
+    if (2 * (items.size() + 1) > table.size()) {
+      return nullptr;
+    }
+    const size_t mask = table.size() - 1;
+    size_t i = hash & mask;
+    while (table[i].index != 0) {
+      i = (i + 1) & mask;
+    }
+    items.emplace_back();
+    table[i] = {hash, static_cast<uint32_t>(items.size())};
+    return &items.back();
+  }
+};
+DecomposedTable g_decomposed, g_decomposedBefore;
+
+// The moves the plan uses (indices into g_motions), the copies that put them in place (aurora_replay_copy), and their
+// matrices as the frame drew them and as the last redraw blended them.
+std::vector<uint32_t> g_used;
+std::vector<AuroraReplayCopy> g_copies;
+uint64_t g_copiesId = 0;
+std::vector<float> g_own, g_blended;
 BlendCounts g_counts;
 
 // --blend-test checks.
@@ -144,38 +230,49 @@ std::vector<int32_t> g_matches;  // each block's match in the frame before, or -
 
 enum Reject : uint8_t { kMove = 1, kTurn, kShape, kNew, kCount, kStill = 255 };
 
+uint64_t mix(uint64_t h) {
+  h ^= h >> 33;
+  h *= 0xFF51AFD7ED558CCDull;
+  h ^= h >> 33;
+  return h;
+}
+
 uint64_t hashKey(const MotionKey& key) {
-  // The matrix now and the translation before tell nearly all moves apart; equality checks the rest.
-  uint32_t words[16];
-  std::memcpy(words, key.x1, sizeof(key.x1));
-  std::memcpy(&words[12], &key.x0[0][3], 4);
-  std::memcpy(&words[13], &key.x0[1][3], 4);
-  std::memcpy(&words[14], &key.x0[2][3], 4);
-  words[15] = key.flags;
-  uint64_t a = 0x9E3779B97F4A7C15ull, b = 0xC2B2AE3D27D4EB4Full;
-  for (int i = 0; i < 16; i += 2) {
-    a = (a ^ words[i]) * 0xFF51AFD7ED558CCDull;
-    b = (b ^ words[i + 1]) * 0xC4CEB9FE1A85EC53ull;
-  }
-  a ^= a >> 33;
-  b ^= b >> 29;
-  return a ^ (b * 0x9E3779B97F4A7C15ull);
+  return mix(key.x0 ^ mix(key.x1 + 0x9E3779B97F4A7C15ull) ^ mix(key.n1 * 3 + key.flags));
 }
 
 // The motion with this key, or a new one (its index past the end).
-uint32_t findMotion(const MotionKey& key, uint64_t hash, bool& found) {
+uint32_t findMotion(const MotionKey& key, bool& found) {
+  if (2 * (g_motionKeys.size() + 1) > g_motionTable.size()) {
+    std::vector<TableEntry> old(2 * g_motionTable.size(), TableEntry{});
+    old.swap(g_motionTable);
+    const size_t mask = g_motionTable.size() - 1;
+    for (const TableEntry& entry : old) {
+      if (entry.index != 0) {
+        size_t i = entry.hash & mask;
+        while (g_motionTable[i].index != 0) {
+          i = (i + 1) & mask;
+        }
+        g_motionTable[i] = entry;
+      }
+    }
+  }
+  const uint64_t hash = hashKey(key);
   const size_t mask = g_motionTable.size() - 1;
   for (size_t i = hash & mask;; i = (i + 1) & mask) {
-    const uint32_t entry = g_motionTable[i];
-    if (entry == 0) {
+    TableEntry& entry = g_motionTable[i];
+    if (entry.index == 0) {
       const uint32_t index = static_cast<uint32_t>(g_motionKeys.size());
-      g_motionTable[i] = index + 1;
+      entry = {hash, index + 1};
       found = false;
       return index;
     }
-    if (g_motionHashes[entry - 1] == hash && g_motionKeys[entry - 1] == key) {
-      found = true;
-      return entry - 1;
+    if (entry.hash == hash) {
+      const MotionKey& other = g_motionKeys[entry.index - 1];
+      if (other.x0 == key.x0 && other.x1 == key.x1 && other.n1 == key.n1 && other.flags == key.flags) {
+        found = true;
+        return entry.index - 1;
+      }
     }
   }
 }
@@ -198,6 +295,10 @@ bool blendable(const AuroraDrawBlock& block) {
 uint32_t objectOf(const AuroraDrawBlock& block) { return static_cast<uint32_t>(block.tag >> 32) & 0xFFFFFFu; }
 
 std::vector<BlendReject> g_rejects;
+
+// The riding check's objects: each one's first blended slot, as (object, motion).
+std::vector<std::pair<uint32_t, uint32_t>> g_carriedRefs;
+std::vector<CarriedSample> g_carriedSamples;
 
 // --latency timing.
 BlendTimes g_times;
@@ -250,8 +351,13 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
   const Timer timer{g_times.planUs, g_times.planMaxUs, g_times.plans};
   g_blocks.clear();
   g_slots.clear();
+  g_used.clear();
+  g_copies.clear();
+  ++g_copiesId;
   g_counts = {};
   g_rejects.clear();
+  g_carriedRefs.clear();
+  g_carriedSamples.clear();
   g_planFrame = 0;
   FrameInfo info, before;
   if (!frameInfo(frame->user, info)) {
@@ -357,12 +463,18 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
   // Every candidate block, its slots' moves worked out; objects rejected as a whole.
   g_motions.clear();
   g_motionKeys.clear();
-  g_motionHashes.clear();
-  size_t tableSize = 1024;
-  while (tableSize < 2 * g_now.size() * 10) {
-    tableSize *= 2;
+  g_motionOwn.clear();
+  startTable(g_motionTable, g_lastMotions);
+  std::swap(g_decomposed, g_decomposedBefore);
+  g_decomposed.start(g_lastMotions + 64);
+  // The camera's change as a rotation, for moving the frame before's decompositions into this frame's eye space.
+  double changeRotation[3][3];
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      changeRotation[r][c] = change[r][c];
+    }
   }
-  g_motionTable.assign(tableSize, 0);
+  const blend::Quat changeTurn = blend::quatFromRotation(changeRotation);
   for (uint32_t i = 0; i < frame->count; ++i) {
     const AuroraDrawBlock& block = frame->blocks[i];
     if (!blendable(block)) {
@@ -377,48 +489,76 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
     const AuroraDrawBlock& old = prev->blocks[g_matches[i]];
     const bool locked = (block.flags & AURORA_BLOCK_VIEW_LOCKED) != 0;
     const unsigned slots = block.posLoaded & old.posLoaded;
-    const AuroraBlockUniforms& own = frame->uniforms[block.uniforms];
-    const AuroraBlockUniforms& was = prev->uniforms[old.uniforms];
+    const AuroraBlockHashes& ownHashes = frame->hashes[block.uniforms];
+    const AuroraBlockHashes& wasHashes = prev->hashes[old.uniforms];
     const uint32_t first = static_cast<uint32_t>(g_slots.size());
-    BlockPlan plan{block.posOffset, first, 0, 255, 0, 255, 0, &own};
+    BlockPlan plan{block.posOffset, first, 0};
     for (int slot = 0; slot < 10 && state.reject == 0; ++slot) {
       if (!(slots & (1u << slot))) {
         continue;
       }
       const bool normal = (block.nrmLoaded & (1u << slot)) != 0;
-      MotionKey key{};
-      std::memcpy(key.x0, was.pos[slot], sizeof(key.x0));
-      std::memcpy(key.x1, own.pos[slot], sizeof(key.x1));
-      if (normal) {
-        std::memcpy(key.n1, own.nrm[slot], sizeof(key.n1));
-      }
-      key.flags = static_cast<uint32_t>((locked ? 1 : 0) | (normal ? 2 : 0));
-      const uint64_t hash = hashKey(key);
+      const MotionKey key{wasHashes.pos[slot], ownHashes.pos[slot], normal ? ownHashes.nrm[slot] : 0,
+                          static_cast<uint32_t>((locked ? 1 : 0) | (normal ? 2 : 0))};
       bool found;
-      const uint32_t index = findMotion(key, hash, found);
+      const uint32_t index = findMotion(key, found);
       if (!found) {
+        // A new move: only now are its matrices read.
         g_motionKeys.push_back(key);
-        g_motionHashes.push_back(hash);
+        const AuroraBlockUniforms& own = frame->uniforms[block.uniforms];
+        const AuroraBlockUniforms& was = prev->uniforms[old.uniforms];
+        g_motionOwn.push_back({own.pos[slot], normal ? own.nrm[slot] : nullptr});
         Motion& m = g_motions.emplace_back();
         m.normal = normal;
-        double x0[3][4], x1[3][4];
-        load(was.pos[slot], x0);
-        load(own.pos[slot], x1);
-        if (!locked) {
-          blend::multiply(change, x0, x0);
+        m.used = -1;
+        // The matrix now, taken apart once a frame however many moves share it.
+        const Decomposed* to = g_decomposed.find(key.x1);
+        Decomposed fresh;
+        if (to == nullptr) {
+          double x1[3][4];
+          load(own.pos[slot], x1);
+          fresh.ok = blend::decompose(x1, fresh.parts);
+          if (Decomposed* added = g_decomposed.add(key.x1); added != nullptr) {
+            *added = fresh;
+          }
+          to = &fresh;
         }
-        if (!blend::decompose(x0, m.from) || !blend::decompose(x1, m.to)) {
+        // The matrix before, as the plan before took it apart if it did, moved into this frame's eye space.
+        const Decomposed* before = g_decomposedBefore.find(key.x0);
+        bool fromOk;
+        if (before != nullptr) {
+          fromOk = before->ok;
+          m.from = before->parts;
+          if (!locked && fromOk) {
+            blend::moveParts(change, changeTurn, m.from);
+          }
+        } else {
+          double x0[3][4];
+          load(was.pos[slot], x0);
+          if (!locked) {
+            blend::multiply(change, x0, x0);
+          }
+          fromOk = blend::decompose(x0, m.from);
+        }
+        m.to = to->parts;
+        if (!fromOk || !to->ok) {
           m.status = kShape;
         } else {
-          const blend::Step step = blend::stepBetween(m.from, m.to);
-          const blend::Limits& limits = locked ? kWeaponLimits : kWorldLimits;
-          m.move = static_cast<float>(step.move);
-          m.turnDegrees = static_cast<float>(step.turnDegrees);
-          m.status = step.flip                               ? kShape
-                     : step.move > limits.move               ? kMove
-                     : step.turnDegrees > limits.turnDegrees ? kTurn
-                                                             : 0;
-          const bool still = step.move < kStillMove && step.turnDegrees < kStillTurnDegrees &&
+          // As blend::stepBetween, but turns compared by the cosine of half the angle: no acos for most moves.
+          const double d[3] = {m.to.t[0] - m.from.t[0], m.to.t[1] - m.from.t[1], m.to.t[2] - m.from.t[2]};
+          const double move = norm3(d);
+          const double turnCos = blend::halfAngleCos(m.from.q, m.to.q);
+          const Thresholds& limits = locked ? kWeaponThresholds : kWorldThresholds;
+          const bool flip = (m.from.s[0] < 0.0) != (m.to.s[0] < 0.0);
+          m.move = static_cast<float>(move);
+          m.status = flip                           ? kShape
+                     : move > limits.move           ? kMove
+                     : turnCos < limits.turnHalfCos ? kTurn
+                                                    : 0;
+          if (m.status == kTurn) {
+            m.turnDegrees = static_cast<float>(blend::angleDegrees(m.from.q, m.to.q));
+          }
+          const bool still = move < kStillMove && turnCos > kStillTurnHalfCos &&
                              std::fabs(m.from.s[0] - m.to.s[0]) < kStillScale &&
                              std::fabs(m.from.s[1] - m.to.s[1]) < kStillScale &&
                              std::fabs(m.from.s[2] - m.to.s[2]) < kStillScale;
@@ -428,7 +568,8 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
           if (m.status == 0) {
             m.turn = blend::prepareSlerp(m.from.q, m.to.q);
             if (normal) {
-              double n1[3][3];
+              double x1[3][4], n1[3][3];
+              load(own.pos[slot], x1);
               for (int r = 0; r < 3; ++r) {
                 for (int c = 0; c < 3; ++c) {
                   n1[r][c] = own.nrm[slot][r][c];
@@ -448,12 +589,6 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
         break;
       }
       g_slots.push_back({index, static_cast<uint8_t>(slot)});
-      plan.posFirst = std::min<uint8_t>(plan.posFirst, static_cast<uint8_t>(slot));
-      plan.posLast = std::max<uint8_t>(plan.posLast == 255 ? 0 : plan.posLast, static_cast<uint8_t>(slot));
-      if (normal) {
-        plan.nrmFirst = std::min<uint8_t>(plan.nrmFirst, static_cast<uint8_t>(slot));
-        plan.nrmLast = std::max<uint8_t>(plan.nrmLast == 255 ? 0 : plan.nrmLast, static_cast<uint8_t>(slot));
-      }
     }
     if (state.reject != 0 || g_slots.size() == first) {
       g_slots.resize(first);
@@ -466,22 +601,55 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
     g_candidates.push_back({i, object, locked});
   }
 
-  // Drop the blocks of rejected objects.
+  // Drop the blocks of rejected objects; the rest's slots become copies of the moves they use.
+  constexpr uint32_t kMatrix = sizeof(float[3][4]);
+  constexpr uint32_t kNormals = offsetof(AuroraBlockUniforms, nrm);
+  for (size_t b = 0; b < g_blocks.size(); ++b) {
+    if (g_objects[g_candidates[b].object].reject != 0) {
+      continue;
+    }
+    const BlockPlan& block = g_blocks[b];
+    for (uint32_t i = block.firstSlot; i < block.firstSlot + block.slotCount; ++i) {
+      Motion& m = g_motions[g_slots[i].motion];
+      if (m.used < 0) {
+        m.used = static_cast<int32_t>(g_used.size());
+        g_used.push_back(g_slots[i].motion);
+      }
+    }
+  }
+  const uint32_t normals = static_cast<uint32_t>(g_used.size()) * kMatrix;
+  const auto copy = [](uint32_t dst, uint32_t src) {
+    if (!g_copies.empty()) {
+      AuroraReplayCopy& last = g_copies.back();
+      if (last.dst + last.size == dst && last.src + last.size == src) {
+        last.size += kMatrix;
+        return;
+      }
+    }
+    g_copies.push_back({dst, src, kMatrix});
+  };
   size_t kept = 0;
-  std::vector<SlotRef> slots;
-  slots.reserve(g_slots.size());
   for (size_t b = 0; b < g_blocks.size(); ++b) {
     const Candidate& candidate = g_candidates[b];
     ObjectState& state = g_objects[candidate.object];
     if (state.reject != 0) {
       continue;
     }
-    BlockPlan block = g_blocks[b];
-    const uint32_t first = static_cast<uint32_t>(slots.size());
-    slots.insert(slots.end(), g_slots.begin() + block.firstSlot, g_slots.begin() + block.firstSlot + block.slotCount);
-    block.firstSlot = first;
+    const BlockPlan& block = g_blocks[b];
+    for (uint32_t i = block.firstSlot; i < block.firstSlot + block.slotCount; ++i) {
+      const SlotRef& ref = g_slots[i];
+      const Motion& m = g_motions[ref.motion];
+      copy(block.posOffset + ref.slot * kMatrix, static_cast<uint32_t>(m.used) * kMatrix);
+    }
+    for (uint32_t i = block.firstSlot; i < block.firstSlot + block.slotCount; ++i) {
+      const SlotRef& ref = g_slots[i];
+      const Motion& m = g_motions[ref.motion];
+      if (m.normal) {
+        copy(block.posOffset + kNormals + ref.slot * kMatrix, normals + static_cast<uint32_t>(m.used) * kMatrix);
+      }
+    }
     g_counts.slots += block.slotCount;
-    // Riding: an object's jump on screen as a new game frame is first shown, by its first blended matrix. Its step in
+  // Riding: an object's jump on screen as a new game frame is first shown, by its first blended matrix. Its step in
     // the world is to.t - from.t; the camera's is cameraStepEye. Blended with the camera held, it jumps back by the
     // camera's step; unblended, by its own step less the camera's.
     if (!candidate.locked && !state.counted) {
@@ -497,15 +665,15 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
       g_counts.judderNone += none;
       if (g_counts.cameraStep > 1e-3 && norm3(relative) < 0.25 * g_counts.cameraStep) {
         ++g_counts.carried;
+        g_carriedRefs.emplace_back(g_objectIds[candidate.object], g_slots[g_blocks[b].firstSlot].motion);
         g_counts.carriedHold += hold;
         g_counts.carriedNone += none;
       }
     }
-    g_blocks[kept++] = block;
+    ++kept;
   }
-  g_blocks.resize(kept);
-  g_slots.swap(slots);
-  g_counts.blocks = static_cast<uint32_t>(g_blocks.size());
+  g_counts.blocks = static_cast<uint32_t>(kept);
+  g_counts.copies = static_cast<uint32_t>(g_copies.size());
   for (size_t o = 0; o < g_objects.size(); ++o) {
     const ObjectState& state = g_objects[o];
     if (state.reject != 0) {
@@ -528,23 +696,23 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
     g_counts.carriedHold /= g_counts.carried;
     g_counts.carriedNone /= g_counts.carried;
   }
-  // What redraws write starts as the frame's own: slots between the moving ones, and the normals' padding, keep their
-  // bytes. Only the ranges written are kept.
-  g_shown.resize(g_blocks.size());
-  for (size_t b = 0; b < g_blocks.size(); ++b) {
-    const BlockPlan& block = g_blocks[b];
-    AuroraBlockUniforms& shown = g_shown[b];
-    std::memcpy(shown.pos[block.posFirst], block.own->pos[block.posFirst],
-                (block.posLast - block.posFirst + 1) * sizeof(shown.pos[0]));
-    if (block.nrmFirst <= block.nrmLast) {
-      std::memcpy(shown.nrm[block.nrmFirst], block.own->nrm[block.nrmFirst],
-                  (block.nrmLast - block.nrmFirst + 1) * sizeof(shown.nrm[0]));
+  g_lastMotions = g_motions.size();
+  // The moves as the frame drew them, for alpha 1; the normals' padding column is the frame's in every redraw.
+  const size_t floats = g_used.size() * kMatrixFloats;
+  g_own.resize(2 * floats);
+  g_blended.resize(2 * floats);
+  for (size_t u = 0; u < g_used.size(); ++u) {
+    const MotionOwn& own = g_motionOwn[g_used[u]];
+    std::memcpy(&g_own[u * kMatrixFloats], own.x1, sizeof(float[3][4]));
+    if (own.n1 != nullptr) {
+      std::memcpy(&g_own[floats + u * kMatrixFloats], own.n1, sizeof(float[3][4]));
     }
-    g_blocks[b].own = nullptr;
   }
 }
 
-bool objectBlendPending(unsigned frame) { return g_on && frame == g_planFrame && !g_blocks.empty(); }
+bool objectBlendPending(unsigned frame) { return g_on && frame == g_planFrame && !g_copies.empty(); }
+
+const std::vector<CarriedSample>& carriedSamples() { return g_carriedSamples; }
 
 namespace {
 
@@ -616,53 +784,41 @@ uint32_t writeObjectBlend(unsigned frame, double alpha) {
   }
   alpha = std::clamp(alpha, 0.0, 1.0);
   const Timer timer{g_times.writeUs, g_times.writeMaxUs, g_times.writes};
-  g_writtenBlocks += g_blocks.size();
-  if (alpha < 1.0) {
-    // Each move once; the ones of rejected objects too, which is cheaper than finding them.
-    for (Motion& m : g_motions) {
-      if (m.status != 0) {
-        continue;
-      }
+  g_writtenBlocks += g_counts.blocks;
+  // At alpha 1 the frame's own floats, as they were: the picture is the game's.
+  const bool own = alpha >= 1.0;
+  if (!own) {
+    const size_t normals = g_used.size() * kMatrixFloats;
+    for (size_t u = 0; u < g_used.size(); ++u) {
+      const Motion& m = g_motions[g_used[u]];
       Parts parts;
       for (int i = 0; i < 3; ++i) {
         parts.t[i] = m.from.t[i] + (m.to.t[i] - m.from.t[i]) * alpha;
         parts.s[i] = m.from.s[i] + (m.to.s[i] - m.from.s[i]) * alpha;
       }
       parts.q = blend::slerpAt(m.turn, alpha);
-      blend::composeWithNormal(parts, m.basis, m.pos, m.nrm);
+      float(*pos)[4] = reinterpret_cast<float(*)[4]>(&g_blended[u * kMatrixFloats]);
+      float(*nrm)[4] = reinterpret_cast<float(*)[4]>(&g_blended[normals + u * kMatrixFloats]);
+      blend::composeWithNormal(parts, m.basis, pos, nrm);
+      // The normal's padding column stays the frame's own.
+      for (int r = 0; r < 3; ++r) {
+        nrm[r][3] = g_own[normals + u * kMatrixFloats + r * 4 + 3];
+      }
       if (g_verify) {
-        check(m, m.pos, m.nrm, alpha);
+        check(m, pos, nrm, alpha);
       }
     }
   }
-  constexpr uint32_t kMatrix = sizeof(float[3][4]);
-  constexpr uint32_t kNormals = offsetof(AuroraBlockUniforms, nrm);
-  const bool own = alpha >= 1.0;
-  for (size_t b = 0; b < g_blocks.size(); ++b) {
-    const BlockPlan& block = g_blocks[b];
-    AuroraBlockUniforms& shown = g_shown[b];
-    for (uint32_t i = 0; i < block.slotCount; ++i) {
-      // At alpha 1 the frame's own floats, as they were: the picture is the game's.
-      const SlotRef& ref = g_slots[block.firstSlot + i];
-      const Motion& m = g_motions[ref.motion];
-      const MotionKey& key = g_motionKeys[ref.motion];
-      std::memcpy(shown.pos[ref.slot], own ? key.x1 : m.pos, kMatrix);
-      if (m.normal) {
-        // The normal's padding column stays as the frame had it.
-        for (int r = 0; r < 3; ++r) {
-          std::memcpy(shown.nrm[ref.slot][r], own ? key.n1[r] : m.nrm[r], sizeof(float[3]));
-        }
-      }
-    }
-    // Only the slots that move: their position matrices, and their normal matrices.
-    aurora_replay_write(block.posOffset + block.posFirst * kMatrix, shown.pos[block.posFirst],
-                        (block.posLast - block.posFirst + 1) * kMatrix);
-    if (block.nrmFirst <= block.nrmLast) {
-      aurora_replay_write(block.posOffset + kNormals + block.nrmFirst * kMatrix, shown.nrm[block.nrmFirst],
-                          (block.nrmLast - block.nrmFirst + 1) * kMatrix);
-    }
+  const std::vector<float>& data = own ? g_own : g_blended;
+  aurora_replay_copy(g_copies.data(), static_cast<uint32_t>(g_copies.size()), g_copiesId, data.data(),
+                     static_cast<uint32_t>(data.size() * sizeof(float)));
+  g_carriedSamples.resize(g_carriedRefs.size());
+  for (size_t i = 0; i < g_carriedRefs.size(); ++i) {
+    const auto [object, motion] = g_carriedRefs[i];
+    const float* m = &data[static_cast<size_t>(g_motions[motion].used) * kMatrixFloats];
+    g_carriedSamples[i] = {object, {m[3], m[7], m[11]}};
   }
-  return static_cast<uint32_t>(g_blocks.size());
+  return g_counts.blocks;
 }
 
 BlendTimes takeBlendTimes() {

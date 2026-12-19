@@ -35,14 +35,17 @@
 // and there is no input to predict movement from that the game would follow exactly (collisions, slopes, speed-ups).
 // So objects are drawn partway between the last two updates (object_blend.cpp): a new game frame starts with them
 // where the update before put them (alpha 0) and reaches the last update's places as the next update is due (alpha
-// 1). They show up to one update, 16.7 ms, late. The camera's position isn't blended: it stays where the last
-// update put it, so the world and anything fixed in it are drawn as the update left them, and turning is shown at
-// once as without it. The game reports cuts (pcReportViewCut) and which camera it draws from, and objects aren't
+// 1). They show up to one update, 16.7 ms, late. On foot the camera's position isn't blended: it stays where the
+// last update put it, so the world and anything fixed in it are drawn as the update left them, and turning is shown
+// at once as without it. The game reports cuts (pcReportViewCut) and which camera it draws from, and objects aren't
 // blended across a cut, a camera switch, a frame without a view, or a camera jump longer than kMaxCameraStep.
-// --extrapolate-motion shows the camera ahead instead: where it would be if it kept the last update's velocity,
-// without the delay but overshooting whenever it stops or turns. --blend-camera, for comparing how riding the landing
-// craft looks, blends the camera's position too, like the objects: the view a frame was drawn from moved back towards
-// the update before. The correction is one eye-space translation, C = V_shown * V_N^-1 = translate by
+// Riding (the game reports it, pcReportCarried: the player attached to a moving object such as the landing craft, or
+// on a mounted gun in a moving hierarchy), the camera's position is blended like the objects, so that what carries
+// it stays still in the view instead of jumping back a camera step at each new game frame; --hold-camera holds it
+// anyway, for comparing. --extrapolate-motion shows the camera ahead instead: where it would be if it kept the last
+// update's velocity, without the delay but overshooting whenever it stops or turns. --blend-camera blends the
+// camera's position always, on foot too: the view a frame was drawn from moved back towards the update before. The
+// correction is one eye-space translation, C = V_shown * V_N^-1 = translate by
 // R_N * (p_N - p_shown), so it goes into the same projection fix as the turn and moves everything drawn from the
 // view: the world, objects, decals, lights and fog. The sky is drawn around the eye (AuroraSetViewRotationOnly) and
 // only turns.
@@ -109,6 +112,7 @@ struct FrameView {
   BOOL hasView;
   s32 lookLeadNs;           // how long before frameNs the update turned the view
   int64_t frameNs;          // when the frame was handed to Aurora
+  int64_t prevFrameNs;      // and the frame before, 0 if none
   MouseTotals mouseTaken;   // the mouse motion updates had taken by then
   // For moving the camera between updates: the view of the frame before, if it had one.
   f32 prevView[3][4];
@@ -119,6 +123,7 @@ struct FrameView {
   u32 frame;                // the game frame's number, from 1
   f32 step;                 // the update's steps (pcReportUpdateStep)
   DrawTagCounts tags;       // what the draw tag hooks saw (draw_tags.cpp)
+  u32 carried;              // PC_CARRIED_*: something carries the camera (pcReportCarried)
 };
 static_assert(sizeof(FrameView) <= AURORA_FRAME_USER_SIZE);
 
@@ -136,9 +141,11 @@ int64_t g_lastFrameNs = 0;
 std::FILE* g_motionLog = nullptr;
 
 // What --smooth-motion does with the camera's position: holds it where the last update put it (the default: only
-// objects are blended), shows it ahead (--extrapolate-motion), or blends it too (--blend-camera, for comparing riding).
+// objects are blended, and the camera too while riding), shows it ahead (--extrapolate-motion), or blends it too
+// (--blend-camera, on foot as well).
 enum class Motion { Off, Hold, Blend, Extrapolate };
 Motion g_motion = Motion::Off;
+bool g_holdRiding = false;  // --hold-camera: Hold even while riding
 
 // Main thread writes, render worker reads.
 std::mutex g_inputLock;
@@ -191,6 +198,29 @@ int64_t g_alphaBins[5]{};    // alpha of moved frames, in fifths
 int64_t g_blended = 0;        // presented frames with objects blended
 int64_t g_blendBins[5]{};     // their alpha, in fifths
 int64_t g_blendBackwards = 0; // redrawn frames whose alpha was lower than the frame before's of the same game frame
+// Riding: game frames whose camera something carries, and whose camera position is moved because of it.
+int64_t g_carriedFrames = 0;
+int64_t g_ridingFrames = 0;
+// The riding check: how far objects carried with the camera move on screen, in milliradians, when a new game frame is
+// first presented (a jump) and between the redraws of one game frame. Measured as presented: their blended matrices
+// through the projection fix.
+struct CarriedShown {
+  uint32_t object;
+  double dir[3];
+};
+std::vector<CarriedShown> g_carriedShown, g_carriedNow;
+double g_carriedJump = 0.0, g_carriedJumpMax = 0.0, g_carriedStep = 0.0, g_carriedStepMax = 0.0;
+int64_t g_carriedJumps = 0, g_carriedSteps = 0;
+std::vector<double> g_carriedJumpList, g_carriedStepList;
+
+// The q-quantile of `values`, which it sorts.
+double quantile(std::vector<double>& values, double q) {
+  if (values.empty()) {
+    return 0.0;
+  }
+  std::sort(values.begin(), values.end());
+  return values[std::min(values.size() - 1, static_cast<size_t>(q * static_cast<double>(values.size())))];
+}
 
 // CInputManager::Update: a key's value from its analog byte.
 int keyValue(const PADStatus& pad, const PCLookKey& key) {
@@ -350,6 +380,21 @@ void printLatency(int64_t t) {
                  static_cast<long long>(g_blendBackwards), times.planUs, times.planMaxUs, times.writeUs,
                  times.writeMaxUs, times.blocksPerWrite);
   }
+  if (objectBlendOn() && g_carriedFrames > 0) {
+    std::fprintf(stderr,
+                 "riding: %lld game frames carried the camera, %lld moved it; objects carried with it moved on "
+                 "screen, in mrad, when a new game frame was shown: %.3f on average, %.3f median, %.3f 99th "
+                 "percentile, %.3f at most (%lld); between redraws: %.3f, %.3f, %.3f, %.3f\n",
+                 static_cast<long long>(g_carriedFrames), static_cast<long long>(g_ridingFrames),
+                 g_carriedJumps > 0 ? g_carriedJump / g_carriedJumps : 0.0, quantile(g_carriedJumpList, 0.5),
+                 quantile(g_carriedJumpList, 0.99), g_carriedJumpMax, static_cast<long long>(g_carriedJumps),
+                 g_carriedSteps > 0 ? g_carriedStep / g_carriedSteps : 0.0, quantile(g_carriedStepList, 0.5),
+                 quantile(g_carriedStepList, 0.99), g_carriedStepMax);
+  }
+  if (const AuroraStats* stats = aurora_get_stats(); stats != nullptr) {
+    std::fprintf(stderr, "draws: the last game frame drew %u times (%u merged), %u KB of uniforms\n",
+                 stats->drawCallCount, stats->mergedDrawCallCount, stats->lastUniformSize / 1024);
+  }
   if (g_stickReplays > 0) {
     std::fprintf(stderr,
                  "frames: %.0f/s from the game (%.0f%% with the player's view), %.0f/s redrawn; turning input %.2f ms "
@@ -386,6 +431,12 @@ void printLatency(int64_t t) {
   std::fill(std::begin(g_alphaBins), std::end(g_alphaBins), 0);
   g_blended = 0;
   g_blendBackwards = 0;
+  g_carriedFrames = 0;
+  g_ridingFrames = 0;
+  g_carriedJump = g_carriedJumpMax = g_carriedStep = g_carriedStepMax = 0.0;
+  g_carriedJumps = g_carriedSteps = 0;
+  g_carriedJumpList.clear();
+  g_carriedStepList.clear();
   std::fill(std::begin(g_blendBins), std::end(g_blendBins), 0);
 }
 
@@ -520,6 +571,58 @@ void notePresent(int64_t t, int64_t shownTimeNs, bool fresh, int64_t frameNs) {
   g_shownValid = true;
 }
 
+// --latency's riding check, for a picture about to be presented: where the carried objects are, as seen from the
+// camera's position shown (moved by `shift` in eye space), in directions of the world: the view's turning, which
+// moves everything on screen alike, left out.
+void noteCarried(const FrameView& frame, const double shift[3], bool newFrame, bool objects) {
+  g_carriedNow.clear();
+  if (objects) {
+    for (const CarriedSample& sample : carriedSamples()) {
+      CarriedShown shown{sample.object, {}};
+      const double eye[3] = {sample.pos[0] + shift[0], sample.pos[1] + shift[1], sample.pos[2] + shift[2]};
+      // Only what is in front of the camera, and not so close that a tiny move is a large angle.
+      if (!(-eye[2] > 1.0) || std::fabs(eye[0]) > -2.0 * eye[2] || std::fabs(eye[1]) > -2.0 * eye[2]) {
+        continue;
+      }
+      double length = 0.0;
+      for (int c = 0; c < 3; ++c) {
+        shown.dir[c] = frame.view[0][c] * eye[0] + frame.view[1][c] * eye[1] + frame.view[2][c] * eye[2];
+        length += shown.dir[c] * shown.dir[c];
+      }
+      length = std::sqrt(length);
+      if (!(length > 1e-6)) {
+        continue;
+      }
+      for (double& v : shown.dir) {
+        v /= length;
+      }
+      g_carriedNow.push_back(shown);
+    }
+  }
+  for (const CarriedShown& now : g_carriedNow) {
+    for (const CarriedShown& before : g_carriedShown) {
+      if (before.object != now.object) {
+        continue;
+      }
+      const double dot = now.dir[0] * before.dir[0] + now.dir[1] * before.dir[1] + now.dir[2] * before.dir[2];
+      const double mrad = 1000.0 * std::acos(std::clamp(dot, -1.0, 1.0));
+      if (newFrame) {
+        g_carriedJumpList.push_back(mrad);
+        g_carriedJump += mrad;
+        g_carriedJumpMax = std::max(g_carriedJumpMax, mrad);
+        ++g_carriedJumps;
+      } else {
+        g_carriedStepList.push_back(mrad);
+        g_carriedStep += mrad;
+        g_carriedStepMax = std::max(g_carriedStepMax, mrad);
+        ++g_carriedSteps;
+      }
+      break;
+    }
+  }
+  g_carriedShown.swap(g_carriedNow);
+}
+
 bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   FrameView frame;
   std::memcpy(&frame, user, sizeof(frame));
@@ -544,6 +647,7 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
     g_move = g_motion != Motion::Off ? cameraMove(frame) : CameraMove{};
     g_cuts += g_motion != Motion::Off && frame.hasView && !g_move.blend && g_move.length > 0.0;
     g_lastAlpha = -1.0;
+    g_carriedFrames += frame.carried != 0;
   }
   if (!fresh) {
     printLatency(t);
@@ -551,13 +655,22 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   }
   // Where in the move from the frame before to this one the camera is shown, and the moment of the game that is.
   const double phase = blend::alphaAt(static_cast<double>(t - frame.frameNs), kUpdateNs);
-  // The camera moves only when blended or extrapolated; objects are blended in every mode.
-  const bool cameraMoves = g_motion != Motion::Hold && g_move.blend && g_move.length > 0.0;
+  // The camera moves only when blended or extrapolated, or by default while something carries it (riding: then it is
+  // blended like the objects, so that what carries it stays still in the view); objects are blended in every mode.
+  // Riding starts and ends with a game frame: a frame that starts blending starts where the frame before ended, and
+  // one that stops shows its own position, one update on, so the picture never goes back.
+  const bool riding = g_motion == Motion::Hold && frame.carried != 0 && !g_holdRiding;
+  const bool cameraMoves = (g_motion != Motion::Hold || riding) && g_move.blend && g_move.length > 0.0;
+  g_ridingFrames += newFrame && riding && cameraMoves;
   const bool objects = objectBlendPending(frame.frame);
   const bool moves = cameraMoves || objects;
   const double alpha = g_motion == Motion::Extrapolate ? 1.0 + phase : phase;
+  // The camera's position at alpha is the update before's moved towards the last one's, so its moment is theirs
+  // interpolated: updates aren't handed over exactly an update apart.
+  const double updateNs =
+      frame.prevFrameNs != 0 ? static_cast<double>(frame.frameNs - frame.prevFrameNs) : static_cast<double>(kUpdateNs);
   const int64_t shownTimeNs =
-      cameraMoves ? frame.frameNs - static_cast<int64_t>((1.0 - alpha) * kUpdateNs) : frame.frameNs;
+      cameraMoves ? frame.frameNs - static_cast<int64_t>((1.0 - alpha) * updateNs) : frame.frameNs;
   // A new frame shown as the game drew it: by Aurora, or deferred, by presenting it untouched now.
   const auto asDrawn = [&] {
     if (newFrame) {
@@ -669,6 +782,9 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
     g_blendBackwards += newFrame ? 0 : phase < g_prevPhase;
     g_prevPhase = phase;
   }
+  if (g_latency) {
+    noteCarried(frame, shift, newFrame, objects);
+  }
   // Deferred, a new frame's first present doesn't move the redrawn frames after it: they keep their cadence from
   // when the frame was handed over (frameNs), as when Aurora presents new frames itself. Later ones would read the
   // controllers' state from further into the game's next update, while the main thread can't refresh it.
@@ -686,7 +802,7 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   } else if (!first) {
     ++g_replays;
   }
-  if (stick && turnInput) {
+  if (stick && turnInput && padNs != 0) {  // 0: no pad read yet
     ++g_stickReplays;
     const double ageMs = (t - padNs) / 1e6;
     g_inputAgeMs += ageMs;
@@ -907,7 +1023,7 @@ void initMotionLog(const std::string& path) {
     std::fprintf(stderr, "can't write %s\n", path.c_str());
     return;
   }
-  std::fprintf(g_motionLog, "frame,ms,step,view,camera,x,y,z,move,turn_deg,cut\n");
+  std::fprintf(g_motionLog, "frame,ms,step,view,camera,x,y,z,move,turn_deg,cut,carried\n");
 }
 
 void initSmoothView(int fps, bool latency, const SmoothMotion& motion) {
@@ -917,6 +1033,7 @@ void initSmoothView(int fps, bool latency, const SmoothMotion& motion) {
              : !motion.blend      ? Motion::Off
              : motion.blendCamera ? Motion::Blend
                                   : Motion::Hold;
+  g_holdRiding = motion.holdCamera;
   if (!motion.testAlphas.empty()) {
     // Every game frame is presented as it is, then redrawn at each alpha and read back.
     g_testAlphas = motion.testAlphas;
@@ -955,6 +1072,7 @@ void initSmoothView(int fps, bool latency, const SmoothMotion& motion) {
 
 void attachFrameView() {
   g_pending.frameNs = now();
+  g_pending.prevFrameNs = g_lastFrameNs;
   g_pending.lookLeadNs = static_cast<s32>(std::clamp<int64_t>(g_pending.frameNs - g_pendingLookNs, 0, INT32_MAX));
   g_pending.mouseTaken = mouseTaken();
   std::memcpy(g_pending.prevView, g_lastView, sizeof(g_lastView));
@@ -978,10 +1096,10 @@ void attachFrameView() {
       }
       turn = angleDegrees(a, b);
     }
-    std::fprintf(g_motionLog, "%u,%.3f,%.2f,%d,%llx,%.5f,%.5f,%.5f,%.5f,%.4f,%u\n", g_pending.frame,
+    std::fprintf(g_motionLog, "%u,%.3f,%.2f,%d,%llx,%.5f,%.5f,%.5f,%.5f,%.4f,%u,%u\n", g_pending.frame,
                  g_lastFrameNs != 0 ? (g_pending.frameNs - g_lastFrameNs) / 1e6 : 0.0, g_pending.step,
                  g_pending.hasView ? 1 : 0, static_cast<unsigned long long>(g_pending.camera), p.x, p.y, p.z,
-                 g_pending.hasView && g_pending.hasPrevView ? move.length : 0.0, turn, g_pending.cut);
+                 g_pending.hasView && g_pending.hasPrevView ? move.length : 0.0, turn, g_pending.cut, g_pending.carried);
     std::fflush(g_motionLog);
   }
   g_lastFrameNs = g_pending.frameNs;
@@ -1006,6 +1124,7 @@ bool frameInfo(const void* user, FrameInfo& out) {
   out.cut = frame.cut;
   out.step = frame.step;
   out.tags = frame.tags;
+  out.carried = frame.carried;
   return true;
 }
 
@@ -1034,6 +1153,8 @@ extern "C" void pcReportView(const f32 view[3][4], const void* camera) {
   pc::g_pending.hasView = TRUE;
   pc::g_pending.camera = reinterpret_cast<uintptr_t>(camera);
 }
+
+extern "C" void pcReportCarried(u32 how) { pc::g_pending.carried = how; }
 
 extern "C" void pcReportViewCut(u32 reason) { pc::g_pendingCut |= reason; }
 

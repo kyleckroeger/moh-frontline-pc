@@ -53,6 +53,13 @@ Quat slerpAt(const SlerpPlan& plan, double alpha);
 
 // The angle between two rotations, in degrees.
 double angleDegrees(const Quat& a, const Quat& b);
+// The cosine of half the angle between two unit quaternions' rotations, |a . b|: 1 for the same rotation.
+double halfAngleCos(const Quat& a, const Quat& b);
+// The rotation a after b: a * b.
+Quat multiply(const Quat& a, const Quat& b);
+// Parts of a matrix X moved by a rigid change D (rotation `turn`, as quatFromRotation of D's 3x3): the parts of D * X,
+// without taking D * X apart again.
+void moveParts(const double d[3][4], const Quat& turn, Parts& p);
 
 // The parts blended at alpha, and put back together.
 Parts blendParts(const Parts& a, const Parts& b, double alpha);

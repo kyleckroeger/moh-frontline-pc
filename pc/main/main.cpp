@@ -407,6 +407,7 @@ int main(int argc, char** argv) {
     motion.testEvery = g_options.dumpEvery;
     motion.testFrom = g_options.blendTestFrom;
     motion.blendCamera = g_options.blendCamera;
+    motion.holdCamera = g_options.holdCamera;
     motion.testObjects = g_options.blendTestObjects;
     motion.testCamera = g_options.blendTestCamera;
     motion.testTurn = g_options.blendTestTurn;

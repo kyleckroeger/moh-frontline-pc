@@ -58,12 +58,15 @@ first run (README: Controls).
                      turn from the frame shown before them, every 5 seconds
   --smooth-motion    in frames between game updates, show soldiers, vehicles and props moving smoothly from
                      where the update before the last put them to where the last one did: they show up to
-                     one update (16.7 ms) late. The game itself and the camera aren't blended: turning
-                     stays immediate, and the camera stays where the last update put it
+                     one update (16.7 ms) late. The game itself isn't blended, and turning stays immediate.
+                     The camera's position stays where the last update put it, except while something
+                     carries it (the landing craft, a vehicle): then it moves between updates as the objects
+                     do, so that what carries it stays still in the view
   --extrapolate-motion  show the camera ahead of the last update, as if it kept moving the same way; no
                      delay, but it overshoots when the camera stops or turns
   --blend-camera     with --smooth-motion, for comparison: move the camera between updates too, as
-                     objects (one update late), as when riding the landing craft
+                     objects (one update late), always, not only while riding
+  --hold-camera      with --smooth-motion, for comparison: hold the camera's position even while riding
   --motion-log FILE  write each game frame's camera position, how far it moved and any cut to FILE
   --block-log FILE   with --smooth-motion: write each game frame's draws, how many carry the object they
                      draw and match the frame before's, to FILE, and at exit how far objects moved
@@ -286,6 +289,9 @@ Options parseOptions(int argc, char** argv) {
       o.extrapolateMotion = true;
     } else if (arg == "--blend-camera") {
       o.blendCamera = true;
+      o.smoothMotion = true;
+    } else if (arg == "--hold-camera") {
+      o.holdCamera = true;
       o.smoothMotion = true;
     } else if (arg == "--blend-test-what") {
       const std::string list = value();

@@ -70,7 +70,9 @@ if (PC_BUILD_TESTS)
     blend.inverse_transpose blend.normals_follow_as_the_inverse_transpose
     blend.compose_with_normal_matches_compose_and_blended_normal blend.limits_reject_long_moves_and_turns
     blend.eye_change_moves_the_frame_befores_eye_space_into_this_ones
-    msl.matches_the_original_machine_code msl.known_fdlibm_values msl.nan_is_msls msl.sqrt_is_newtons)
+    msl.matches_the_original_machine_code msl.known_fdlibm_values msl.nan_is_msls msl.sqrt_is_newtons
+    blend.half_angle_cosine_is_the_cosine_of_half_the_turn_either_sign
+    blend.quaternion_product_is_the_rotations_one_after_the_other blend.moved_parts_match_the_moved_matrix_taken_apart)
   foreach (name IN LISTS PC_SDK_TESTS)
     add_test(NAME ${name} COMMAND pc_sdk_tests ${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 10)

@@ -9,7 +9,7 @@
  
  /* inferred view: the event block sent with event 43 */
  struct ExclusionEventView {
-@@ -860,6 +862,12 @@
+@@ -860,6 +862,22 @@
      struct VRef { const CMatrix* p; } vr;
      vr.p = &(camera = static_cast<CCamera*>(m_camera))->m_projection;
      CDrawContext context(camera->m_worldToCamera, *vr.p, viewport.GetTMClipToView(), *screen.GetTMViewToScreen(), viewport.m_mode);
@@ -17,12 +17,22 @@
 +        float view[3][4];
 +        camera->m_worldToCamera.GetGAMECUBEMatrix34(view);
 +        pcReportView(view, camera);
++        // whether something carries the camera: the player attached to a prop, or on a gun that is part of one
++        CPlayerObject* player = m_playerCount > 0 ? m_players[0] : 0;
++        u32 carried = 0;
++        if (player && camera == &player->m_camera) {
++            if (player->m_noExplosionPush)
++                carried |= PC_CARRIED_ATTACHED;
++            if (player->m_usingMountedWeapon && player->m_mgIsHier)
++                carried |= PC_CARRIED_MOUNTED;
++        }
++        pcReportCarried(carried);
 +        pcDrawBegin();  // and which node draws what (pc/draw_tag.h)
 +    }
      SetupView(context, screen, viewport, fog);
      SetupFog(fog);
      m_lights.clear();
-@@ -870,9 +878,12 @@
+@@ -870,9 +888,12 @@
      }
      m_updating = true;
      for (node2 = m_head; node2; node2 = node2->m_sceneNext) {
@@ -36,7 +46,7 @@
      static_cast<CWorldObject*>(m_world)->DrawShadows(context);
      ProcessCommands();
  }
-@@ -919,6 +930,9 @@
+@@ -919,6 +940,9 @@
  
  void CScene::AddNodeExtents(ISceneNode& node) {
      ISceneNode::SExtent extent;

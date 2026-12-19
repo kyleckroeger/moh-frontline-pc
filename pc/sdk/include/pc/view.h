@@ -53,6 +53,14 @@ void pcTakeMouseLook(s32 port, f32* yaw, f32* pitch);
  * and the camera it is drawn from (CScene's m_camera), to notice a switch. */
 void pcReportView(const f32 view[3][4], const void* camera);
 
+/* Called with pcReportView: whether something carries the player's camera, so
+ * that it moves with it. Then --smooth-motion moves the camera's position
+ * between updates as it does the objects, and what carries it stays still in
+ * the view. 0 if the frame isn't drawn from the player's camera. */
+#define PC_CARRIED_ATTACHED 1u /* attached to a prop (CAttachableObject::AttachObject): the landing craft, vehicles */
+#define PC_CARRIED_MOUNTED 2u  /* on a mounted gun that is part of a hierarchy (CHierObject), which can move */
+void pcReportCarried(u32 how);
+
 /* The view jumped this update, so it isn't blended from the last one. */
 #define PC_VIEW_CUT_RESPAWN 1u /* CPlayerObject::Respawn */
 #define PC_VIEW_CUT_PLACE 2u   /* the player placed at a start: objcreate.cpp, propdat.cpp */

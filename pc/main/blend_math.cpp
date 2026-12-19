@@ -134,6 +134,23 @@ double angleDegrees(const Quat& a, const Quat& b) {
   return 2.0 * std::acos(std::clamp(dot, 0.0, 1.0)) * (180.0 / kPi);
 }
 
+double halfAngleCos(const Quat& a, const Quat& b) {
+  return std::fabs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z);
+}
+
+Quat multiply(const Quat& a, const Quat& b) {
+  return {a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+          a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w};
+}
+
+void moveParts(const double d[3][4], const Quat& turn, Parts& p) {
+  const double t[3] = {p.t[0], p.t[1], p.t[2]};
+  for (int r = 0; r < 3; ++r) {
+    p.t[r] = d[r][0] * t[0] + d[r][1] * t[1] + d[r][2] * t[2] + d[r][3];
+  }
+  p.q = multiply(turn, p.q);
+}
+
 Parts blendParts(const Parts& a, const Parts& b, double alpha) {
   Parts p;
   for (int i = 0; i < 3; ++i) {

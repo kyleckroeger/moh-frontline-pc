@@ -288,3 +288,64 @@ TEST(blend, eye_change_moves_the_frame_befores_eye_space_into_this_ones) {
   CHECK(sameMatrix(moved, e1, 1e-12));
   (void)one;
 }
+
+TEST(blend, half_angle_cosine_is_the_cosine_of_half_the_turn_either_sign) {
+  const Quat a = axisAngle(0.2, 1.0, -0.4, 30.0);
+  const Quat b = axisAngle(0.2, 1.0, -0.4, 70.0);
+  CHECK(near(halfAngleCos(a, b), std::cos(20.0 * kPi / 180.0), 1e-12));
+  CHECK(near(halfAngleCos(a, a), 1.0, 1e-12));
+  const Quat negated{-b.w, -b.x, -b.y, -b.z};  // the same rotation
+  CHECK(near(halfAngleCos(a, negated), halfAngleCos(a, b), 1e-15));
+  // Thresholds compare it the other way round from angles: more turn, smaller cosine.
+  CHECK(halfAngleCos(a, axisAngle(0.2, 1.0, -0.4, 80.0)) < halfAngleCos(a, b));
+}
+
+TEST(blend, quaternion_product_is_the_rotations_one_after_the_other) {
+  const Quat a = axisAngle(1, 0, 0, 40.0);
+  const Quat b = axisAngle(0, 1, 0.5, -65.0);
+  double ra[3][3], rb[3][3], rab[3][3];
+  rotationMatrix(a, ra);
+  rotationMatrix(b, rb);
+  rotationMatrix(multiply(a, b), rab);
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      const double want = ra[i][0] * rb[0][j] + ra[i][1] * rb[1][j] + ra[i][2] * rb[2][j];
+      CHECK(near(rab[i][j], want, 1e-12));
+    }
+  }
+}
+
+TEST(blend, moved_parts_match_the_moved_matrix_taken_apart) {
+  // The plan reuses the frame before's parts of a matrix, moved by the camera's change, instead of taking the moved
+  // matrix apart again: both must give the same blend.
+  const Quat q = axisAngle(0.3, -1.0, 0.5, 73.0);
+  const double s[3] = {-1.5, 0.25, 3.0};  // mirrored, as decompose allows
+  const double t[3] = {10.0, -4.0, 0.125};
+  double x[3][4];
+  matrix(q, s, t, x);
+  double d[3][4];
+  const double one[3] = {1, 1, 1};
+  const double dt[3] = {0.4, -2.0, 7.5};
+  const Quat turn = axisAngle(0.1, 0.9, 0.2, 11.0);
+  matrix(turn, one, dt, d);
+  Parts moved;
+  CHECK(decompose(x, moved));
+  double dr[3][3];
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      dr[i][j] = d[i][j];
+    }
+  }
+  moveParts(d, quatFromRotation(dr), moved);
+  double dx[3][4];
+  multiply(d, x, dx);
+  Parts direct;
+  CHECK(decompose(dx, direct));
+  for (int i = 0; i < 3; ++i) {
+    CHECK(near(moved.t[i], direct.t[i], 1e-12) && near(moved.s[i], direct.s[i], 1e-12));
+  }
+  CHECK(halfAngleCos(moved.q, direct.q) > 1.0 - 1e-12);
+  double back[3][4];
+  compose(moved, back);
+  CHECK(sameMatrix(back, dx, 1e-12));
+}
