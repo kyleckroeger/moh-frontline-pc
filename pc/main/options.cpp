@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <string>
 
 /* Leaves without running the game's static destructors, which expect a game that started. */
 [[noreturn]] static void quit(int status) {
@@ -38,6 +39,17 @@ first run (README: Controls).
                      or another height in pixels, or window (default: as high as the window or screen).
                      The picture keeps the game's shape, with black bars on wider screens. Also set by
                      resolution = R in settings.ini in the user folder
+  --backend B        the graphics API: d3d12, vulkan, or auto (the default: D3D12, else Vulkan). If it
+                     can't start, the game tries the others. Also set by backend = B in settings.ini
+  --msaa N           anti-aliasing: 1 (off, as the GameCube draws; the default) or 4 samples a pixel. Also
+                     set by msaa = N in settings.ini
+  --aniso N          anisotropic filtering, sharper textures at a slant: 1 (as the game asks; the
+                     default), 2, 4, 8 or 16. Also set by aniso = N in settings.ini
+  --warp             for tests: draw with WARP, Windows' software renderer, instead of the graphics card
+  --skip-uncompiled-draws  for tests: leave out a draw until its pipeline has compiled, rather than
+                     wait for it (objects can be missing for a few frames the first time they're drawn)
+  --gpu-validation   for tests: check every graphics call (and with the D3D12 SDK layers or Vulkan's
+                     validation layer installed, the driver calls) and log each error once
   --no-vsync         don't wait for the display: show frames as soon as they're drawn, letting them tear
   --fps N            present at most N frames a second (default: the display's refresh rate). Above 60,
                      frames between game updates turn the view with fresh stick input. max: no limit
@@ -151,6 +163,38 @@ int parseResolution(const std::string& text) {
   return static_cast<int>(n);
 }
 
+int parseBackend(const std::string& text) {
+  if (text == "auto") {
+    return 0;
+  }
+  if (text == "d3d12") {
+    return 1;
+  }
+  if (text == "vulkan") {
+    return 2;
+  }
+  return -1;
+}
+
+int parseMsaa(const std::string& text) {
+  if (text == "1" || text == "off") {
+    return 1;
+  }
+  if (text == "4") {
+    return 4;
+  }
+  return -1;
+}
+
+int parseAniso(const std::string& text) {
+  for (const int n : {1, 2, 4, 8, 16}) {
+    if (text == std::to_string(n)) {
+      return n;
+    }
+  }
+  return text == "off" ? 1 : -1;
+}
+
 Options parseOptions(int argc, char** argv) {
   Options o;
   for (int i = 1; i < argc; ++i) {
@@ -204,6 +248,27 @@ Options parseOptions(int argc, char** argv) {
       if (o.renderHeight < 0) {
         fail("--resolution: not original, window or a height from 448 to 4320: %s", argv[i]);
       }
+    } else if (arg == "--backend") {
+      o.backend = value();
+      if (parseBackend(o.backend) < 0) {
+        fail("--backend: not d3d12, vulkan or auto: %s", o.backend.c_str());
+      }
+    } else if (arg == "--msaa") {
+      o.msaa = parseMsaa(value());
+      if (o.msaa < 0) {
+        fail("--msaa: not 1 or 4: %s", argv[i]);
+      }
+    } else if (arg == "--aniso") {
+      o.aniso = parseAniso(value());
+      if (o.aniso < 0) {
+        fail("--aniso: not 1, 2, 4, 8 or 16: %s", argv[i]);
+      }
+    } else if (arg == "--skip-uncompiled-draws") {
+      o.skipUncompiledDraws = true;
+    } else if (arg == "--warp") {
+      o.warp = true;
+    } else if (arg == "--gpu-validation") {
+      o.gpuValidation = true;
     } else if (arg == "--no-vsync") {
       o.vsync = false;
     } else if (arg == "--fps") {

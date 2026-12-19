@@ -3,6 +3,8 @@
 #include "start_level.hpp"
 
 #include <chrono>
+
+#include <aurora/gfx.h>
 #include <cstdio>
 
 #include <intrin.h>
@@ -31,7 +33,9 @@ void initFrameLog(const std::string& path) {
   }
   g_start = std::chrono::steady_clock::now();
   g_startTsc = __rdtsc();
-  std::fputs("frame,wall_ms,cpu_ms,working_set_mb,private_mb,level_updates\n", g_file);
+  std::fputs("frame,wall_ms,cpu_ms,working_set_mb,private_mb,level_updates,pipelines_compiled,pipeline_misses,"
+             "skipped_draws,compile_ms,max_compile_ms,wait_ms,max_wait_ms,pipelines_pending\n",
+             g_file);
 }
 
 void logFrame(int frame) {
@@ -49,8 +53,13 @@ void logFrame(int frame) {
   }
   PROCESS_MEMORY_COUNTERS_EX memory{};
   GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory);
-  std::fprintf(g_file, "%d,%.3f,%.3f,%.1f,%.1f,%d\n", frame, wall, cpu, memory.WorkingSetSize / 1048576.0,
-               memory.PrivateUsage / 1048576.0, levelUpdates());
+  // Pipeline compiles, all counted since start (aurora/gfx.h).
+  const AuroraPipelineStats pipes = aurora_get_pipeline_stats();
+  std::fprintf(g_file, "%d,%.3f,%.3f,%.1f,%.1f,%d,%llu,%llu,%llu,%.1f,%.1f,%.1f,%.1f,%u\n", frame, wall, cpu,
+               memory.WorkingSetSize / 1048576.0, memory.PrivateUsage / 1048576.0, levelUpdates(),
+               static_cast<unsigned long long>(pipes.compiled), static_cast<unsigned long long>(pipes.misses),
+               static_cast<unsigned long long>(pipes.skippedDraws), pipes.compileUs / 1000.0,
+               pipes.maxCompileUs / 1000.0, pipes.waitUs / 1000.0, pipes.maxWaitUs / 1000.0, pipes.pending);
   if (frame % 60 == 0) {
     std::fflush(g_file);
   }

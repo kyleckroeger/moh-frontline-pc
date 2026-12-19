@@ -31,6 +31,7 @@
 #include <aurora/event.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_video.h>
 #include <dolphin/dvd.h>
@@ -220,6 +221,20 @@ bool settingsPauseOnFocusLoss() {
   return true;
 }
 
+// A choice from settings.ini, parsed by parse (-1: not one of its values), or fallback if it isn't there.
+int settingsChoice(const char* key, int (*parse)(const std::string&), int fallback) {
+  const std::string value = pc::settings().get(key);
+  if (value.empty()) {
+    return fallback;
+  }
+  const int choice = parse(value);
+  if (choice < 0) {
+    std::fprintf(stderr, "settings.ini: %s can't be %s\n", key, value.c_str());
+    return fallback;
+  }
+  return choice;
+}
+
 // master_volume = 0 to 100 from settings.ini; 100 if it's missing or not that.
 int settingsMasterVolume() {
   const std::string value = pc::settings().get("master_volume");
@@ -290,6 +305,31 @@ int main(int argc, char** argv) {
   AuroraConfig config{};
   config.appName = kAppName;
   config.userPath = userPath.empty() ? nullptr : userPath.c_str();
+  if (g_options.backend.empty()) {
+    g_options.backend = pc::settings().get("backend");
+    if (pc::parseBackend(g_options.backend) < 0) {
+      if (!g_options.backend.empty()) {
+        std::fprintf(stderr, "settings.ini: backend is not d3d12, vulkan or auto: %s\n", g_options.backend.c_str());
+      }
+      g_options.backend = "auto";
+    }
+  }
+  if (g_options.msaa < 0) {
+    g_options.msaa = settingsChoice("msaa", pc::parseMsaa, 1);
+  }
+  if (g_options.aniso < 0) {
+    g_options.aniso = settingsChoice("aniso", pc::parseAniso, 1);
+  }
+  constexpr AuroraBackend kBackends[] = {BACKEND_AUTO, BACKEND_D3D12, BACKEND_VULKAN};
+  config.desiredBackend = kBackends[pc::parseBackend(g_options.backend)];
+  config.msaa = static_cast<uint32_t>(g_options.msaa);
+  config.forceTextureAnisotropy = static_cast<uint16_t>(g_options.aniso);
+  config.forceFallbackAdapter = g_options.warp;
+  config.gpuValidation = g_options.gpuValidation;
+  config.waitForPipelines = !g_options.skipUncompiledDraws;  // never a missing object the first time it's drawn
+  // The pipeline caches (pipeline_cache.db, dawn_cache.db) go with the saves: under %APPDATA% by default, and
+  // with --user in that folder, so test runs never share or touch the player's.
+  config.cachePath = config.userPath;
   config.vsync = g_options.vsync;
   config.windowWidth = 1280;
   config.windowHeight = 960;
@@ -308,6 +348,19 @@ int main(int argc, char** argv) {
     config.surface.height = 448;
   }
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
+  // Compile every pipeline the game is known to draw with (the player's pipeline cache, seeded from
+  // initial_pipeline_cache.db) before it starts, so none is compiled mid-game. After the first run Dawn's own
+  // cache makes this quick.
+  {
+    const auto start = std::chrono::steady_clock::now();
+    const bool all = aurora_wait_for_pipelines(30000);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    if (!all || ms >= 1000.0 || g_options.verbose) {
+      std::fprintf(stderr, "compiled %llu pipelines in %.0f ms%s\n",
+                   static_cast<unsigned long long>(aurora_get_pipeline_stats().compiled),
+                   ms, all ? "" : ", and went on with some still compiling");
+    }
+  }
   if (g_options.renderHeight < 0) {
     g_options.renderHeight = std::max(0, settingsResolution());
   }

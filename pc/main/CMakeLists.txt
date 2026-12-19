@@ -80,6 +80,14 @@ add_custom_command(TARGET moh_frontline POST_BUILD
   COMMENT "Moving moh_frontline.exe's debug info to moh_frontline.debug"
   VERBATIM)
 
+# The pipelines the game draws with (tools/pipeline_seed.py), next to the .exe: Aurora merges them into the
+# player's pipeline cache and compiles them all at start, so a new install doesn't compile them mid-game.
+set(_seed "${PROJECT_SOURCE_DIR}/pc/aurora/initial_pipeline_cache.db")
+add_custom_command(OUTPUT "${_dist}/initial_pipeline_cache.db"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_seed}" "${_dist}/initial_pipeline_cache.db"
+  DEPENDS "${_seed}" COMMENT "Copying the initial pipeline cache" VERBATIM)
+add_custom_target(initial_pipeline_cache ALL DEPENDS "${_dist}/initial_pipeline_cache.db")
+
 # THIRD_PARTY_NOTICES.md and the license texts it names, in the release folder.
 include(FetchContent)
 set(_licenses

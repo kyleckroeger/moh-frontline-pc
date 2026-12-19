@@ -26,6 +26,12 @@ struct Options {
   bool fullscreen = false;
   int renderHeight = -1;  // the 3D picture's height in pixels; 0: the window's; -1: settings.ini, else 0
   bool vsync = true;
+  std::string backend;    // d3d12, vulkan or auto; empty: settings.ini, else auto
+  bool warp = false;      // Windows' software renderer (WARP) instead of the graphics card
+  bool gpuValidation = false;  // validate every graphics call; errors are logged, not fatal
+  int msaa = -1;          // anti-aliasing samples, 1 or 4; -1: settings.ini, else 1
+  bool skipUncompiledDraws = false;  // leave out draws until their pipeline compiles, as Aurora does by default
+  int aniso = -1;         // anisotropic filtering, 1 to 16; -1: settings.ini, else as the game asks
   bool verbose = false;
   int fps = -1;  // -1: the display's refresh rate; 0: no limit
   bool latency = false;
@@ -65,6 +71,15 @@ constexpr int kOriginalHeight = 448;  // the game's EFB: 640x448 (NTSC 480 lines
 
 // "original", "window" or a height: the height (0 for window), or -1 if it's none of them.
 int parseResolution(const std::string& text);
+
+// --backend's and settings.ini's backend: 0 auto, 1 d3d12, 2 vulkan, or -1 if it's none of them.
+int parseBackend(const std::string& text);
+
+// --msaa: 1 or 4 (1 also as off), or -1.
+int parseMsaa(const std::string& text);
+
+// --aniso: 1, 2, 4, 8 or 16 (1 also as off), or -1.
+int parseAniso(const std::string& text);
 
 // Fills options from the command line, then MOH_FRONTLINE_DISC. Prints a
 // message and exits if it can't. No disc image is fine: main() finds one.
