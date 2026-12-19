@@ -10,7 +10,33 @@
  
  // The file's statics (.sdata, .sbss): the button pairs folded into the two
  // extra axes (values from the original) and the connected-pad bits.
-@@ -268,10 +270,12 @@
+@@ -104,7 +106,7 @@
+     case 13:
+         if (index >= 1)
+             break;
+-        m_devices[device].m_actuators[index].level = (unsigned int)(255.0f * level);
++        m_devices[device].m_actuators[index].level = pcFloatToUnsigned(255.0f * level);  // PC: MWCC's conversion
+     set:
+         m_devices[device].m_actuators[index].type = type;
+         m_devices[device].m_actuators[index].duration = duration;
+@@ -193,12 +195,13 @@
+                 break;
+             case 1: {
+                 float full = 180.0f * m_actuators[0].level;
+-                unsigned int start = full;
+-                level = start + 75 - (unsigned int)(full * (m_actuators[0].time / (float)m_actuators[0].duration));
++                // PC: MWCC's conversions; a rumble of no duration makes the time over it infinite
++                unsigned int start = pcFloatToUnsigned(full);
++                level = start + 75 - pcFloatToUnsigned(full * (m_actuators[0].time / (float)m_actuators[0].duration));
+                 break;
+             }
+             case 2:
+-                level = (unsigned int)(180.0f * m_actuators[0].level * (m_actuators[0].time / (float)m_actuators[0].duration)) + 75;
++                level = pcFloatToUnsigned(180.0f * m_actuators[0].level * (m_actuators[0].time / (float)m_actuators[0].duration)) + 75;  // PC: as MWCC converts infinity, to 0xFFFFFFFF
+                 break;
+             default:
+                 level = m_actuators[0].level;
+@@ -268,12 +271,14 @@
          scale = 0.8 * ratio + 1.0;
          sx *= scale;
          sy *= scale;
@@ -18,12 +44,16 @@
 -        m_cleared[1] = 128.0f + y;
 -        m_cleared[2] = 128.0f + sx;
 -        m_cleared[3] = 128.0f + sy;
+-        m_cleared[4] = 1.7 * pad->triggerL;
+-        m_cleared[5] = 1.7 * pad->triggerR;
 +        // PC: through int, keeping the low byte as the GameCube's fctiwz does. A float out of a byte's range stored
 +        // straight to a byte is undefined in C++, and clang's vector code saturates it instead.
 +        m_cleared[0] = (unsigned char)(int)(128.0f + x);
 +        m_cleared[1] = (unsigned char)(int)(128.0f + y);
 +        m_cleared[2] = (unsigned char)(int)(128.0f + sx);
 +        m_cleared[3] = (unsigned char)(int)(128.0f + sy);
-         m_cleared[4] = 1.7 * pad->triggerL;
-         m_cleared[5] = 1.7 * pad->triggerR;
++        m_cleared[4] = (unsigned char)pcFloatToInt(1.7 * pad->triggerL);  // PC: as fctiwz, the low byte of up to 433
++        m_cleared[5] = (unsigned char)pcFloatToInt(1.7 * pad->triggerR);
          if (m_cleared[4] > 32)
+             *(unsigned short*)m_state |= 0x40;
+         if (m_cleared[5] > 32)

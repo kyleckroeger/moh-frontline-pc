@@ -157,6 +157,22 @@ PC_INTRINSIC double __fabs(double x) { return __builtin_fabs(x); }
 PC_INTRINSIC double __frsqrte(double x) { return 1.0 / __builtin_sqrt(x); }
 PC_INTRINSIC int __abs(int x) { return x < 0 ? -x : x; }
 PC_INTRINSIC unsigned int __cntlzw(unsigned int x) { return x ? (unsigned int)__builtin_clz(x) : 32u; }
+/* Float to integer as the GameCube converts, where a value can be out of range (C++ leaves that undefined; x86
+ * gives 0x80000000, or for unsigned the low bits of a 64-bit conversion). For a PC patch at such a place, found with
+ * -fsanitize=float-cast-overflow. pcFloatToInt is fctiwz: NaN and too low give 0x80000000, too high 0x7FFFFFFF.
+ * pcFloatToUnsigned is MWCC's runtime __cvt_fp2unsigned (unsigned int casts): below zero gives 0, NaN and 2^32 and
+ * up 0xFFFFFFFF. */
+PC_INTRINSIC int pcFloatToInt(double x) {
+  if (x >= 2147483648.0) return 0x7fffffff;
+  if (!(x >= -2147483648.0)) return (int)0x80000000u;
+  return (int)x;
+}
+PC_INTRINSIC unsigned int pcFloatToUnsigned(double x) {
+  if (x < 0.0) return 0u;
+  if (!(x < 4294967296.0)) return 0xffffffffu;
+  if (x < 2147483648.0) return (unsigned int)(int)x;
+  return (unsigned int)(int)(x - 2147483648.0) + 0x80000000u;
+}
 #undef PC_INTRINSIC
 
 #endif

@@ -116,6 +116,15 @@
  }
  
  static void aems_Init(char* path, char* system, char* bank, char* name, bool shell) {
+@@ -832,7 +848,7 @@
+         position.d.v[0] -= playerPosition.d.v[0];
+         position.d.v[1] -= playerPosition.d.v[1];
+         position.d.v[2] -= playerPosition.d.v[2];
+-        distance = (unsigned short)(3.0f * (256.0f * position.Length()));
++        distance = (unsigned short)pcFloatToInt(3.0f * (256.0f * position.Length()));  // PC: fctiwz's low half
+     }
+     int event[4];
+     event[0] = 6;
 @@ -1033,7 +1049,7 @@
              g_objSound->SetFaceAnimationState(state, info->cookie);
              return;
@@ -125,3 +134,12 @@
              unsigned int size;
              id = ((unsigned int*)p)[0];
              size = ((unsigned int*)p)[1];
+@@ -1115,7 +1131,7 @@
+         delta.d.v[2] = 0.0f;
+         if (delta.d.v[0] * delta.d.v[0] + delta.d.v[1] * delta.d.v[1] + delta.d.v[2] * delta.d.v[2] > 0.0001f) {
+             float angle = (float)atan2(delta.d.v[0], delta.d.v[1]);
+-            *azimuth = 65536.0f * (0.15915494f * angle);
++            *azimuth = (unsigned short)pcFloatToInt(65536.0f * (0.15915494f * angle));  // PC: fctiwz's low half, for a negative angle too
+         } else {
+             *azimuth = 0;
+         }

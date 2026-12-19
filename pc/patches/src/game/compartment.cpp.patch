@@ -303,7 +303,7 @@
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_S8, 0);
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
-@@ -1005,7 +943,7 @@
+@@ -1005,16 +943,17 @@
                  g_CurrMaterial = 0;
                  next = ((unsigned int*)t->m_data)[index++];
              }
@@ -312,7 +312,21 @@
              int i = 0;
              int mask = 0;
              for (CLightPoolEntry* l = ((CPTNode*)node->m_node)->m_lights; l; l = l->m_link) {
-@@ -1042,15 +980,15 @@
+                 CLight* light = l->m_light;
+                 GXColor color;
+-                color.r = (u8)light->m_color[0];
+-                color.g = (u8)light->m_color[1];
+-                color.b = (u8)light->m_color[2];
+-                color.a = (u8)light->m_color[3];
++                // PC: the low byte of fctiwz, as the GameCube converts; light colours can be over 255
++                color.r = (u8)pcFloatToInt(light->m_color[0]);
++                color.g = (u8)pcFloatToInt(light->m_color[1]);
++                color.b = (u8)pcFloatToInt(light->m_color[2]);
++                color.a = (u8)pcFloatToInt(light->m_color[3]);
+                 GXInitLightColor(&light->m_light, color);
+                 CVector3 position;
+                 light->GetPosition(position);
+@@ -1042,15 +981,15 @@
              if (list) {
                  if (mat != g_CurrMaterial) {
                      g_CurrMaterial = mat;
@@ -331,7 +345,7 @@
                      } else {
                          GXSetNumTexGens(0);
                          GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-@@ -1058,7 +996,6 @@
+@@ -1058,7 +997,6 @@
                          GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_DIVIDE_2, GX_TRUE, GX_TEVPREV);
                      }
                  }
@@ -339,7 +353,7 @@
                  int format = list->m_flags & 1;
                  if (format != prevVertFormat) {
                      if (format != 1) {
-@@ -1074,7 +1011,9 @@
+@@ -1074,7 +1012,9 @@
                      }
                      prevVertFormat = format;
                  }
@@ -350,7 +364,7 @@
              }
              Mtx identity;
              PSMTXIdentity(identity);
-@@ -1085,6 +1024,7 @@
+@@ -1085,6 +1025,7 @@
          t = t->m_next;
          index = 0;
      }

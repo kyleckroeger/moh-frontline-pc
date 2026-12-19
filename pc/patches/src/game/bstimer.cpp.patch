@@ -1,6 +1,15 @@
 --- a/src/game/bstimer.cpp
 +++ b/src/game/bstimer.cpp
-@@ -200,6 +200,12 @@
+@@ -133,7 +133,7 @@
+     int bucket;
+     bool result;
+ 
+-    targetTime = g_CurrentTime + delay;
++    targetTime = pcFloatToInt(g_CurrentTime + delay);  // PC: as fctiwz, which saturates (see BSRegisterTimerEvent)
+     result = true;
+     i = (int)g_CurrentTime + 1;
+     last = i + 120;
+@@ -200,10 +200,17 @@
          return;
      }
  
@@ -13,3 +22,9 @@
      event = BSGetFreeTimerEvent();
      event->eventNumber = number;
      event->object = object;
+-    event->time = g_CurrentTime + delay;
++    // PC: as fctiwz, which saturates: scripts wait "for ever" with a delay near 2^31, which x86 would make INT_MIN
++    event->time = pcFloatToInt(g_CurrentTime + delay);
+     event->context = context;
+     event->next = 0;
+     event->ownsEventMemory = ownsEventMemory;
