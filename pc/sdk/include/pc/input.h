@@ -42,6 +42,10 @@ typedef struct PCInputKeys {
  * and mouse hold. False if they hold nothing. */
 BOOL pcInputKeys(int context, PCInputKeys* out);
 
+/* Called by Pause::PauseUpdate where START opens the pause screen: true once
+ * after the game window lost focus, if pausing then is on (pc/main/focus_pause.cpp). */
+BOOL pcTakeFocusPause(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,23 @@
+--- a/src/game/Pause.cpp
++++ b/src/game/Pause.cpp
+@@ -31,6 +31,7 @@
+ #include "game/DwiHashMap.h"
+ 
+ #include "game/CFont.h"
++#include <pc/input.h>
+ union UISParam_t;
+ 
+ template <class T>
+@@ -172,6 +173,12 @@
+                     break;
+                 }
+             }
++            // PC: the window lost focus: the first player pauses, as with START.
++            if (!paused && m_paused != 1 && pcTakeFocusPause()) {
++                m_controller = 0;
++                paused = true;
++                g_PauseScreenLockedController = g_scene.GetPlayer(0)->m_controller;
++            }
+         }
+     } else if (m_state != 7 && (m_state == 0 || m_state == 6)) {
+         paused = true;

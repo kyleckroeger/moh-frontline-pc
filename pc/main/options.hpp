@@ -30,6 +30,8 @@ struct Options {
   int blendTestFrom = 0;           // from this frame on
   double mouseSensitivity = 2.5;  // mouse.hpp: 0.022 degrees a count for each unit
   bool invertMouse = false;       // flip the mouse's up and down, on top of the game's inverted look setting
+  int pauseOnFocusLoss = -1;      // open the pause screen when the window loses focus; -1: settings.ini, else on
+  int focusLossAt = 0;            // for tests: act as if the window lost focus at this frame
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output
   std::string fingerprint;  // write a hash of game memory here every frame
   std::string dumpMemory;   // FRAME+FRAME...,PREFIX: write those frames' game memory (fingerprint.hpp)

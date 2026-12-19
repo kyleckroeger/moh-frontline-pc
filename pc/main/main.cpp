@@ -8,6 +8,7 @@
 #include "frame_log.hpp"
 #include "game_memory.hpp"
 #include "fingerprint.hpp"
+#include "focus_pause.hpp"
 #include "bindings.hpp"
 #include "keyboard.hpp"
 #include "mouse.hpp"
@@ -102,6 +103,10 @@ void onFrame(void*, BOOL black) {
   if (g_frames == g_options.profileFrom) {
     pc::startProfiler(g_options.profile);
   }
+  if (g_frames == g_options.focusLossAt) {
+    std::fprintf(stderr, "frame %d: acting as if the window lost focus\n", g_frames);
+    pc::owePause();
+  }
   pc::writeFingerprint(g_frames);
   pc::logFrame(g_frames);
   pc::attachFrameView();
@@ -149,29 +154,51 @@ void openDisc(const std::string& path) {
   }
 }
 
-// resolution = R from settings.ini in the user folder (--resolution's values), or -1.
-int settingsResolution(const char* userPath) {
+// A key's value in settings.ini in the user folder ("key = value" lines), or empty.
+std::string settingsValue(const char* userPath, const char* key) {
   std::ifstream file(std::filesystem::path{userPath != nullptr ? userPath : ""} / "settings.ini");
   std::string line;
-  int height = -1;
+  std::string value;
+  const auto trim = [](std::string s) {
+    const size_t first = s.find_first_not_of(" \t\r");
+    const size_t last = s.find_last_not_of(" \t\r");
+    return first == std::string::npos ? std::string() : s.substr(first, last - first + 1);
+  };
   while (std::getline(file, line)) {
     const size_t equals = line.find('=');
     if (line.empty() || line[0] == '#' || line[0] == ';' || equals == std::string::npos) {
       continue;
     }
-    const auto trim = [](std::string s) {
-      const size_t first = s.find_first_not_of(" \t\r");
-      const size_t last = s.find_last_not_of(" \t\r");
-      return first == std::string::npos ? std::string() : s.substr(first, last - first + 1);
-    };
-    if (trim(line.substr(0, equals)) == "resolution") {
-      height = pc::parseResolution(trim(line.substr(equals + 1)));
-      if (height < 0) {
-        std::fprintf(stderr, "settings.ini: resolution is not original, window or a height: %s\n", line.c_str());
-      }
+    if (trim(line.substr(0, equals)) == key) {
+      value = trim(line.substr(equals + 1));
     }
   }
+  return value;
+}
+
+// resolution = R from settings.ini (--resolution's values), or -1.
+int settingsResolution(const char* userPath) {
+  const std::string value = settingsValue(userPath, "resolution");
+  if (value.empty()) {
+    return -1;
+  }
+  const int height = pc::parseResolution(value);
+  if (height < 0) {
+    std::fprintf(stderr, "settings.ini: resolution is not original, window or a height: %s\n", value.c_str());
+  }
   return height;
+}
+
+// pause_on_focus_loss = on or off from settings.ini; on if it's neither.
+bool settingsPauseOnFocusLoss(const char* userPath) {
+  const std::string value = settingsValue(userPath, "pause_on_focus_loss");
+  if (value == "off" || value == "0" || value == "false" || value == "no") {
+    return false;
+  }
+  if (!value.empty() && value != "on" && value != "1" && value != "true" && value != "yes") {
+    std::fprintf(stderr, "settings.ini: pause_on_focus_loss is not on or off: %s\n", value.c_str());
+  }
+  return true;
 }
 
 // The 3D picture: drawn at the chosen height, in the game's own shape (black bars around it
@@ -256,6 +283,12 @@ int main(int argc, char** argv) {
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
   if (!g_options.headless && !pc::scriptedInput()) {
     pc::initBindings();
+  }
+  if (g_options.pauseOnFocusLoss < 0) {
+    g_options.pauseOnFocusLoss = settingsPauseOnFocusLoss(info.userPath) ? 1 : 0;
+  }
+  if (g_options.pauseOnFocusLoss != 0 && !g_options.headless && !g_options.lockstep && !pc::scriptedInput()) {
+    pc::initFocusPause(info.window);
   }
   pcOSSetHostIdle(hostIdle);
 

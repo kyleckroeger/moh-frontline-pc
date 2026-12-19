@@ -165,6 +165,10 @@ The `.exe` isn't signed, so Windows' Smart App Control may block it.
 
 The game draws a 640x448 picture. The port draws it sharper, by default as high as the window (or the screen, with `--fullscreen`), and always in the game's own shape, with black bars on wider windows and screens rather than stretched. `--resolution R` picks the height it is drawn at: `original` (448), `720`, `1080`, `1440`, `2160` or any other height, or `window`; the presentation scales it to fit the window. To keep a choice, put `resolution = 1080` (for example) in `settings.ini` in the user folder; `--resolution` overrides it.
 
+### Pausing when you switch away
+
+When the game window loses focus (Alt+Tab, another window clicked) during play, the game's own pause screen opens, as if you had pressed START; close it as usual when you come back. In the menus and movies nothing changes. `--no-pause-on-focus-loss`, or `pause_on_focus_loss = off` in `settings.ini`, keeps the game running instead. Runs with `--press`, `--lockstep` or `--headless` never pause this way; `--focus-loss-at N` acts out a focus loss at frame N for tests.
+
 ### Reproducible test runs
 
 `--lockstep` makes a run repeatable. Game time stands still while game code runs, and moves only when the game waits, straight to the next retrace, sound frame or alarm, so the same `--press` script gives the same game every run, as fast as the PC can go. It plays no sound.

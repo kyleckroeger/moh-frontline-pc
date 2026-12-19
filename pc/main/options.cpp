@@ -54,6 +54,10 @@ first run (README: Controls).
   --mouse-sensitivity N  how far the mouse turns the view: 0.022 degrees per count for each unit, as in
                      Quake and Source games, so the same number turns the same (default 2.5)
   --invert-mouse     moving the mouse forward looks down. The game's own inverted look setting flips it too
+  --no-pause-on-focus-loss  keep playing when the window loses focus (Alt+Tab). By default the game's
+                     pause screen opens, as if START were pressed. Also set by pause_on_focus_loss = off in
+                     settings.ini in the user folder
+  --focus-loss-at N  for tests: at frame N, act as if the window lost focus (even with --lockstep or --press)
   --headless         draw without a window, and play no sound
   --lockstep         for tests: game time moves only when the game waits, so the same presses give the same
                      game every run, as fast as the PC can go. Plays no sound
@@ -197,6 +201,10 @@ Options parseOptions(int argc, char** argv) {
       o.mouseSensitivity = n;
     } else if (arg == "--invert-mouse") {
       o.invertMouse = true;
+    } else if (arg == "--no-pause-on-focus-loss") {
+      o.pauseOnFocusLoss = 0;
+    } else if (arg == "--focus-loss-at") {
+      o.focusLossAt = number();
     } else if (arg == "--lockstep") {
       o.lockstep = true;
     } else if (arg == "--fingerprint") {
