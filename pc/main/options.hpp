@@ -37,7 +37,8 @@ struct Options {
   int pauseOnFocusLoss = -1;      // open the pause screen when the window loses focus; -1: settings.ini, else on
   int focusLossAt = 0;            // for tests: act as if the window lost focus at this frame
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output
-  std::string fingerprint;  // write a hash of game memory here every frame
+  std::string fingerprint;  // write a hash of game state here every frame
+  bool fingerprintFull = false;  // hash all of game memory every frame (fingerprint.hpp)
   std::string dumpMemory;   // FRAME+FRAME...,PREFIX: write those frames' game memory (fingerprint.hpp)
   std::string profile;      // sample the threads' stacks and write them here (profiler.hpp)
   int profileFrom = 0;      // start sampling at this frame

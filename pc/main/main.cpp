@@ -262,7 +262,8 @@ int main(int argc, char** argv) {
     pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
   }
   pc::initMotionLog(g_options.motionLog);
-  pc::initFingerprint(g_options.fingerprint, !g_options.restartState.empty(), g_options.dumpMemory);
+  pc::initFingerprint(g_options.fingerprint, !g_options.restartState.empty(), g_options.dumpMemory,
+                     g_options.fingerprintFull);
   if (g_options.lockstep) {
     pcOSSetLockstep();
   }

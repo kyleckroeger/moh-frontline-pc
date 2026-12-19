@@ -16,6 +16,10 @@ constexpr uintptr_t kGameMemoryAddress = 0x6D6F00000000;
 // Whether game memory got that address.
 bool gameMemoryAtFixedAddress();
 
+// Whether Windows tracks writes to game memory (GetWriteWatch), for fingerprints: only in runs that ask for
+// them (--fingerprint, --dump-memory).
+bool gameMemoryWriteWatched();
+
 // OSInit for a process whose game memory is already in use. After
 // aurora_initialize.
 void initOS();

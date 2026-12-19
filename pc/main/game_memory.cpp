@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cwchar>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -43,12 +44,17 @@ constexpr uintptr_t kAlignment = 64 * 1024;
 static_assert(pc::kGameMemoryAddress % kAlignment == 0);
 
 bool g_fixed = false;
+bool g_watched = false;
 
 __attribute__((constructor(102))) void createGameMemory() {
+  // Fingerprints hash only what was written since the frame before. The options aren't read yet.
+  const wchar_t* line = GetCommandLineW();
+  const bool watch = std::wcsstr(line, L"--fingerprint") != nullptr || std::wcsstr(line, L"--dump-memory") != nullptr;
   // Zeroed, like calloc's.
   void* block = VirtualAlloc(reinterpret_cast<void*>(pc::kGameMemoryAddress), pc::kGameMemory,
-                             MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+                             MEM_RESERVE | MEM_COMMIT | (watch ? MEM_WRITE_WATCH : 0), PAGE_READWRITE);
   g_fixed = block != nullptr;
+  g_watched = g_fixed && watch;
   if (block == nullptr) {
     block = std::calloc(1, pc::kGameMemory + kAlignment);
   }
@@ -68,6 +74,8 @@ __attribute__((constructor(102))) void createGameMemory() {
 namespace pc {
 
 bool gameMemoryAtFixedAddress() { return g_fixed; }
+
+bool gameMemoryWriteWatched() { return g_watched; }
 
 void initOS() {
   // A size of 0 makes OSInit keep the MEM1 above; it resets the arena, which the

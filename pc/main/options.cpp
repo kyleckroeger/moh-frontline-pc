@@ -68,9 +68,13 @@ first run (README: Controls).
   --headless         draw without a window, and play no sound
   --lockstep         for tests: game time moves only when the game waits, so the same presses give the same
                      game every run, as fast as the PC can go. Plays no sound
-  --fingerprint FILE for tests: write a hash of game memory to FILE every frame
-  --dump-memory F+F...,PREFIX  for tests: write game memory at frames F to PREFIX<F>.bin, as the
-                     fingerprint sees it, to find where two runs differ
+  --fingerprint FILE for tests: write a hash of game state (game memory and the game's globals) to FILE
+                     every frame, the same in builds that play the same
+  --fingerprint-full for tests: hash all of game memory every frame, not only what was written since the
+                     frame before; the fingerprint must come out the same
+  --dump-memory F+F...,PREFIX  for tests: write game state at frames F to PREFIX<F>.bin (game memory),
+                     PREFIX<F>.gdata.bin and .gbss.bin (the game's globals), as the fingerprint sees it, to
+                     find where two runs differ
   --dump-frames DIR  write frames to DIR as .ppm files
   --dump-every N     write every Nth frame (default 60)
   --dump-audio FILE  write the sound to FILE as a .wav
@@ -248,6 +252,8 @@ Options parseOptions(int argc, char** argv) {
       o.lockstep = true;
     } else if (arg == "--fingerprint") {
       o.fingerprint = value();
+    } else if (arg == "--fingerprint-full") {
+      o.fingerprintFull = true;
     } else if (arg == "--dump-memory") {
       o.dumpMemory = value();
     } else if (arg == "--profile") {
