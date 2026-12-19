@@ -93,6 +93,11 @@ void operator delete(void*) noexcept __asm__("pcGameDelete");
 void operator delete[](void*) noexcept __asm__("pcGameDeleteArray");
 #endif
 
+/* The game's globals go in sections of their own, .gdata and .gbss, where only game code adds to them: a global's
+ * place there changes only when game code does (pc::stableAddr32), and a fingerprint of game state can cover them
+ * without the port's (pc/main/fingerprint.cpp). Constants and string literals stay in .rdata. */
+#pragma clang section data=".gdata" bss=".gbss"
+
 /* 32-bit pointer fields in loaded game data, as offsets from game memory, and the
  * byte order of loaded files (pc/game_types.h). */
 #include <pc/game_types.h>

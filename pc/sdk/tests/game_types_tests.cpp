@@ -124,6 +124,27 @@ TEST(script_ptr, round_trips) {
   CHECK(pc::scriptPointer(-1) == reinterpret_cast<void*>(static_cast<intptr_t>(-1)));
 }
 
+// Game globals (this file's, which the prelude puts in .gdata and .gbss) count from those sections, which only game
+// code fills; the rest of the program from its start, with the top two bits set.
+static int g_zeroedGlobal;
+static int g_setGlobal = 5;
+static int notAGlobal() { return g_zeroedGlobal + g_setGlobal; }
+
+TEST(stable_addr, game_globals_count_from_their_sections) {
+  useTestMemory();
+  const pc::GameGlobals& globals = pc::gameGlobals();
+  const auto at = [](const void* p) { return reinterpret_cast<uintptr_t>(p); };
+  CHECK(globals.data != nullptr && globals.bss != nullptr);
+  CHECK(at(&g_setGlobal) - at(globals.data) < globals.dataSize);
+  CHECK(at(&g_zeroedGlobal) - at(globals.bss) < globals.bssSize);
+  CHECK(pc::stableAddr32(&g_setGlobal) == (0x80000000u | (at(&g_setGlobal) - at(globals.data))));
+  CHECK(pc::stableAddr32(&g_zeroedGlobal) ==
+        (0x80000000u | (globals.dataSize + at(&g_zeroedGlobal) - at(globals.bss))));
+  CHECK((pc::stableAddr32(reinterpret_cast<const void*>(&notAGlobal)) & 0xC0000000u) == 0xC0000000u);
+  CHECK(pc::stableAddr32(g_mem1 + 0x40) == 0x40);
+  CHECK(notAGlobal() == 5);
+}
+
 // Host memory below 4 GB would be read back as ints: it stops the run.
 TEST(script_ptr, low_host_memory_aborts) {
   useTestMemory();

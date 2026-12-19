@@ -54,7 +54,7 @@ if (PC_BUILD_TESTS)
     ax.looping_voice_goes_round ax.higher_priority_takes_the_oldest_voice
     ptr32.layout_matches_the_file ptr32.round_trip_and_null ptr32.relocates_a_loaded_file
     be.fields_keep_the_file_bytes
-    script_ptr.round_trips
+    script_ptr.round_trips stable_addr.game_globals_count_from_their_sections
     lockstep.retraces_come_at_exact_game_times_and_fast lockstep.time_stands_still_while_game_code_runs
     lockstep.a_loop_that_never_waits_still_sees_time_move
     lockstep.alarms_and_retraces_interleave_by_game_time lockstep.sound_frames_every_5_ms_of_game_time
