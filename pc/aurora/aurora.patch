@@ -1,8 +1,8 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..11fe013 100644
+index ac91e99..734ca2b 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
-@@ -198,6 +198,81 @@ const AuroraEvent* aurora_update();
+@@ -198,6 +198,97 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -27,11 +27,17 @@ index ac91e99..11fe013 100644
 + * with waitMicros null: the hook's next call from the idle worker presents it, so the game thread doesn't wait for
 + * that redraw. */
 +void aurora_set_replay_presents(bool replayPresents);
++/** From a replay hook or a replay test hook, as it returns true for a redraw: also write `size` bytes at `offset` in
++ * the frame's uniforms for that redraw, such as an object's matrices (AuroraDrawBlock.posOffset). `data` is read when
++ * the redraw is encoded, right after the hook returns, and must stay valid until then. Writes are dropped if the hook
++ * returns false. They stay in the frame's uniforms: a later redraw of the same frame must write them again, or the
++ * frame's own bytes, to undo them. */
++void aurora_replay_write(uint32_t offset, const void* data, uint32_t size);  // offset and size multiples of 4
 +
 +/**
 + * For tests of redrawn frames: every finished frame is presented as usual. If `fixes` returns true for index -1, the
 + * frame is read back (index -1), then redrawn as aurora_set_replay_hook would, once for each index from 0 while
-+ * `fixes` fills `fix` and returns true, and each redraw read back without being presented. `capture` gets the displayed picture, RGBA, 4 bytes a pixel, rows
++ * `fixes` fills `fix` and returns true, and each redraw read back without being presented. Last, `fixes` is called with index -2 to write back the frame's own uniforms (aurora_replay_write), and the frame is redrawn unchanged, unpresented, for anything the next frame reads. `capture` gets the displayed picture, RGBA, 4 bytes a pixel, rows
 + * `bytesPerRow` apart. Both run on the render worker. Slow: each readback waits for the GPU. Null hooks turn it off.
 + */
 +typedef bool (*AuroraReplayTestHook)(const void* frameUser, int index, float fix[4][4]);
@@ -56,6 +62,7 @@ index ac91e99..11fe013 100644
 +  uint32_t tagCount;   // how many blocks its tag has in the frame
 +  int32_t prev;        // the matching block in the frame before, or -1
 +  uint32_t matrices;   // where its position matrices start in AuroraBlockFrame.matrices: one per bit of posMatrices
++  int32_t uniforms;    // tagged blocks: its matrices as the frame drew them, AuroraBlockFrame.uniforms[uniforms]; else -1
 +  uint16_t posLoaded;  // position slots loaded since the tag was set, a bit each
 +  uint16_t nrmLoaded;  // normal slots
 +  uint16_t posMatrices; // the slots whose matrices were kept: posLoaded and the current slot; 0 untagged
@@ -65,12 +72,21 @@ index ac91e99..11fe013 100644
 +#define AURORA_BLOCK_PERSPECTIVE 1u
 +#define AURORA_BLOCK_VIEW_LOCKED 2u    // AuroraSetViewLocked
 +#define AURORA_BLOCK_ROTATION_ONLY 4u  // AuroraSetViewRotationOnly
++/* A tagged block's matrices as they are in the frame's uniforms from posOffset on: 10 position, 10 texture and 10
++ * normal matrices (normals 3x3 in 3x4), row-major, 1440 bytes. */
++typedef struct AuroraBlockUniforms {
++  float pos[10][3][4];
++  float tex[10][3][4];
++  float nrm[10][3][4];
++} AuroraBlockUniforms;
 +typedef struct AuroraBlockFrame {
 +  const void* user;  // aurora_set_frame_user
 +  const AuroraDrawBlock* blocks;
 +  uint32_t count;
 +  const float (*matrices)[3][4];
 +  uint32_t matrixCount;
++  const AuroraBlockUniforms* uniforms;
++  uint32_t uniformCount;
 +  uint32_t matchNs;  // how long numbering and matching took
 +} AuroraBlockFrame;
 +typedef void (*AuroraBlockHook)(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev);
@@ -147,10 +163,10 @@ index 60a64be..40b3a09 100644
   * Sets the actual render viewport in native framebuffer coordinates.
   * Overrides the automatically scaled values set by the logical GXSetViewport.
 diff --git a/lib/aurora.cpp b/lib/aurora.cpp
-index 0806828..a26c1d6 100644
+index 0806828..d052efa 100644
 --- a/lib/aurora.cpp
 +++ b/lib/aurora.cpp
-@@ -361,6 +361,13 @@ void aurora_shutdown() { aurora::shutdown(); }
+@@ -361,6 +361,16 @@ void aurora_shutdown() { aurora::shutdown(); }
  const AuroraEvent* aurora_update() { return aurora::update(); }
  bool aurora_begin_frame() { return aurora::begin_frame(); }
  void aurora_end_frame() { aurora::end_frame(); }
@@ -161,6 +177,9 @@ index 0806828..a26c1d6 100644
 +  aurora::gfx::set_replay_test(fixes, capture);
 +}
 +void aurora_set_block_hook(AuroraBlockHook hook) { aurora::gfx::set_block_hook(hook); }
++void aurora_replay_write(uint32_t offset, const void* data, uint32_t size) {
++  aurora::gfx::replay_write(offset, data, size);
++}
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
  
@@ -250,7 +269,7 @@ index c9da595..e736541 100644
    return system_time_to_ticks(aurora::time::wall_clock::now());
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..10ea527 100644
+index 82e25ea..161071e 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -260,7 +279,7 @@ index 82e25ea..10ea527 100644
  #include "pipeline_cache.hpp"
  #include "readback/readback.hpp"
  #include "recording.hpp"
-@@ -213,6 +214,304 @@ void pace_frame_start() {
+@@ -213,6 +214,349 @@ void pace_frame_start() {
    }
  }
  
@@ -270,6 +289,18 @@ index 82e25ea..10ea527 100644
 +std::atomic<AuroraReplayCaptureHook> g_replayCaptureHook = nullptr;
 +std::atomic_bool g_replayPresents = false;
 +std::optional<FramePacket> g_replayFrame;
++// aurora_replay_write: the hook's writes for the redraw it is asking for.
++struct ReplayWrite {
++  uint32_t offset;
++  uint32_t size;
++  const void* data;
++};
++std::vector<ReplayWrite> g_replayWrites;
++// The writes go to the GPU in one piece, into this buffer, and are copied into place by the redraw's encoder: one
++// WriteBuffer per write costs far more once there are hundreds (objects in the landing craft).
++wgpu::Buffer g_replayScratch;
++uint64_t g_replayScratchSize = 0;
++std::vector<uint8_t> g_replayStaging;
 +
 +// Redraws `frame` with its perspective projections multiplied by `fix`, and presents it unless `present` is false.
 +// Its uniforms, vertices and textures are still on the GPU: the next frame's own copies are submitted after this.
@@ -291,8 +322,31 @@ index 82e25ea..10ea527 100644
 +    }
 +    g_queue.WriteBuffer(res.uniformBuffer, offset, &out, sizeof(out));
 +  }
++  g_replayStaging.clear();
++  for (const auto& write : g_replayWrites) {
++    const auto* bytes = static_cast<const uint8_t*>(write.data);
++    g_replayStaging.insert(g_replayStaging.end(), bytes, bytes + write.size);
++  }
++  if (g_replayStaging.size() > g_replayScratchSize) {
++    g_replayScratchSize = AURORA_ALIGN(g_replayStaging.size() + g_replayStaging.size() / 2, 1 << 20);
++    const wgpu::BufferDescriptor descriptor{
++        .label = "Replay writes",
++        .usage = wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst,
++        .size = g_replayScratchSize,
++    };
++    g_replayScratch = g_device.CreateBuffer(&descriptor);
++  }
++  if (!g_replayStaging.empty()) {
++    g_queue.WriteBuffer(g_replayScratch, 0, g_replayStaging.data(), g_replayStaging.size());
++  }
 +  constexpr wgpu::CommandEncoderDescriptor encoderDescriptor{.label = "Replay encoder"};
 +  auto encoder = g_device.CreateCommandEncoder(&encoderDescriptor);
++  uint64_t source = 0;
++  for (const auto& write : g_replayWrites) {
++    encoder.CopyBufferToBuffer(g_replayScratch, source, res.uniformBuffer, write.offset, write.size);
++    source += write.size;
++  }
++  g_replayWrites.clear();
 +  for (const auto& op : frame.ops) {
 +    // Readbacks were answered by the frame itself.
 +    if (op.type != FrameOpType::Readback) {
@@ -377,6 +431,7 @@ index 82e25ea..10ea527 100644
 +  const auto fixes = g_replayTestHook.load(std::memory_order_acquire);
 +  float fix[4][4]{};
 +  if (!fixes(frame.user.data(), -1, fix)) {
++    g_replayWrites.clear();
 +    return;
 +  }
 +  capture_replay(frame, -1);
@@ -387,7 +442,9 @@ index 82e25ea..10ea527 100644
 +    capture_replay(frame, index);
 +    std::memset(fix, 0, sizeof(fix));
 +  }
++  g_replayWrites.clear();
 +  // As the frame left them, for anything the next frame reads, such as copies of the picture.
++  fixes(frame.user.data(), -2, fix);
 +  Mat4x4<float> identity{};
 +  for (int i = 0; i < 4; ++i) {
 +    identity[i][i] = 1.0f;
@@ -402,6 +459,7 @@ index 82e25ea..10ea527 100644
 +struct BlockTable {
 +  std::vector<AuroraDrawBlock> blocks;
 +  std::vector<Mat3x4<float>> matrices;
++  std::vector<AuroraBlockUniforms> uniforms;
 +  std::array<uint8_t, AURORA_FRAME_USER_SIZE> user{};
 +};
 +
@@ -478,7 +536,7 @@ index 82e25ea..10ea527 100644
 +// Render worker, once a frame is finished: numbers its tagged blocks, matches them with the frame before's and hands
 +// both to the hook.
 +void match_blocks(std::vector<AuroraDrawBlock>&& blocks, std::vector<Mat3x4<float>>&& matrices,
-+                  const std::array<uint8_t, AURORA_FRAME_USER_SIZE>& user) {
++                  std::vector<AuroraBlockUniforms>&& uniforms, const std::array<uint8_t, AURORA_FRAME_USER_SIZE>& user) {
 +  ZoneScopedN("Match blocks");
 +  const auto hook = g_blockHook.load(std::memory_order_acquire);
 +  if (hook == nullptr) {
@@ -523,6 +581,8 @@ index 82e25ea..10ea527 100644
 +      .count = static_cast<uint32_t>(blocks.size()),
 +      .matrices = reinterpret_cast<const float(*)[3][4]>(matrices.data()),
 +      .matrixCount = static_cast<uint32_t>(matrices.size()),
++      .uniforms = uniforms.data(),
++      .uniformCount = static_cast<uint32_t>(uniforms.size()),
 +      .matchNs = matchNs,
 +  };
 +  const AuroraBlockFrame prev{
@@ -531,12 +591,15 @@ index 82e25ea..10ea527 100644
 +      .count = static_cast<uint32_t>(g_prevBlocks.blocks.size()),
 +      .matrices = reinterpret_cast<const float(*)[3][4]>(g_prevBlocks.matrices.data()),
 +      .matrixCount = static_cast<uint32_t>(g_prevBlocks.matrices.size()),
++      .uniforms = g_prevBlocks.uniforms.data(),
++      .uniformCount = static_cast<uint32_t>(g_prevBlocks.uniforms.size()),
 +  };
 +  hook(&frame, g_hasPrevBlocks ? &prev : nullptr);
 +  // This frame's table becomes the frame before's.
 +  std::swap(g_prevKeys, g_keys);
 +  g_prevBlocks.blocks.swap(blocks);
 +  g_prevBlocks.matrices.swap(matrices);
++  g_prevBlocks.uniforms.swap(uniforms);
 +  g_prevBlocks.user = user;
 +  g_hasPrevBlocks = true;
 +}
@@ -559,33 +622,35 @@ index 82e25ea..10ea527 100644
 +    replay_frame(*g_replayFrame, matrix);
 +    return std::chrono::microseconds{0};
 +  }
++  g_replayWrites.clear();
 +  return std::chrono::microseconds{waitMicros};
 +}
 +
  void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
    auto expected = BufferMapState::Unmapped;
    if (!g_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
-@@ -637,6 +936,10 @@ bool begin_frame() {
+@@ -637,6 +981,11 @@ bool begin_frame() {
    frame.frameId = g_nextFrameId++;
    frame.frameIndex = g_frameIndex;
    frame.stagingBuffer = *stagingSlot;
 +  if (recording_blocks()) {
 +    frame.blocks.reserve(g_blockReserve.load(std::memory_order_relaxed));
 +    frame.blockMatrices.reserve(g_blockReserve.load(std::memory_order_relaxed) * 2);
++    frame.blockUniforms.reserve(g_blockReserve.load(std::memory_order_relaxed));
 +  }
    prepare_recording();
    frame.efb = efb::prepare_frame();
    size_t bufferOffset = 0;
-@@ -700,9 +1003,38 @@ void end_frame(EndFrameCallback callback) {
+@@ -700,8 +1049,39 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
 -    for (const auto& request : packet.presents) {
 -      present::submit(request);
-+    // Matched after the frame is presented, off its path.
-+    auto blocks = std::move(packet.blocks);
-+    auto blockMatrices = std::move(packet.blockMatrices);
-+    const auto user = packet.user;
++    // Matched before the frame is presented: redraws of it move objects by the match. Deferred, presenting is off the
++    // game's path anyway.
++    match_blocks(std::move(packet.blocks), std::move(packet.blockMatrices), std::move(packet.blockUniforms),
++                 packet.user);
 +    if (g_replayTestHook.load(std::memory_order_acquire) != nullptr) {
 +      for (const auto& request : packet.presents) {
 +        present::submit(request);
@@ -599,9 +664,12 @@ index 82e25ea..10ea527 100644
 +    float fix[4][4]{};
 +    const bool deferred = hook != nullptr && g_replayPresents.load(std::memory_order_acquire);
 +    const bool turn = hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
++    if (!turn) {
++      g_replayWrites.clear();
++    }
 +    if (hook != nullptr) {
 +      g_replayFrame.emplace(std::move(packet));
-     }
++    }
 +    if (deferred) {
 +      // The idle worker's next call to the hook presents it.
 +    } else if (turn) {
@@ -612,12 +680,10 @@ index 82e25ea..10ea527 100644
 +      for (const auto& request : hook != nullptr ? g_replayFrame->presents : packet.presents) {
 +        present::submit(request);
 +      }
-+    }
-+    match_blocks(std::move(blocks), std::move(blockMatrices), user);
+     }
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
-     packet = {};
-@@ -715,6 +1047,24 @@ void end_frame(EndFrameCallback callback) {
+@@ -715,6 +1095,28 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
@@ -628,6 +694,10 @@ index 82e25ea..10ea527 100644
 +
 +void set_replay_presents(bool replayPresents) noexcept {
 +  g_replayPresents.store(replayPresents, std::memory_order_release);
++}
++
++void replay_write(uint32_t offset, const void* data, uint32_t size) noexcept {
++  g_replayWrites.push_back({offset, size, data});
 +}
 +
 +void set_block_hook(AuroraBlockHook hook) noexcept { g_blockHook.store(hook, std::memory_order_release); }
@@ -643,7 +713,7 @@ index 82e25ea..10ea527 100644
  
  void synchronize() { render_worker::synchronize(); }
 diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
-index 9e1152c..b38bf60 100644
+index 9e1152c..91d6169 100644
 --- a/lib/gfx/frame.hpp
 +++ b/lib/gfx/frame.hpp
 @@ -3,6 +3,8 @@
@@ -655,7 +725,7 @@ index 9e1152c..b38bf60 100644
  #include <optional>
  
  namespace aurora::gfx::detail {
-@@ -39,4 +41,8 @@ uint32_t current_frame() noexcept;
+@@ -39,4 +41,9 @@ uint32_t current_frame() noexcept;
  void gpu_synchronize();
  void after_present() noexcept;
  float calculate_fps() noexcept;
@@ -663,9 +733,10 @@ index 9e1152c..b38bf60 100644
 +void set_replay_presents(bool replayPresents) noexcept;
 +void set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) noexcept;
 +void set_block_hook(AuroraBlockHook hook) noexcept;
++void replay_write(uint32_t offset, const void* data, uint32_t size) noexcept;
  } // namespace aurora::gfx
 diff --git a/lib/gfx/frame_packet.hpp b/lib/gfx/frame_packet.hpp
-index a49f144..854a04b 100644
+index a49f144..8924445 100644
 --- a/lib/gfx/frame_packet.hpp
 +++ b/lib/gfx/frame_packet.hpp
 @@ -208,6 +208,13 @@ struct FrameOp {
@@ -682,7 +753,7 @@ index a49f144..854a04b 100644
  struct FramePacket {
    efb::State efb;
    RenderPassList renderPasses;
-@@ -233,6 +240,13 @@ struct FramePacket {
+@@ -233,6 +240,14 @@ struct FramePacket {
    size_t stagingBuffer = 0;
    StagingHighWater copied;
    AuroraStats stats{};
@@ -693,6 +764,7 @@ index a49f144..854a04b 100644
 +  // aurora_set_block_hook: the frame's uniform blocks and their kept position matrices.
 +  std::vector<AuroraDrawBlock> blocks;
 +  std::vector<Mat3x4<float>> blockMatrices;
++  std::vector<AuroraBlockUniforms> blockUniforms;
  };
  
  } // namespace aurora::gfx::detail
@@ -730,10 +802,10 @@ index ee960cb..3d7c3cb 100644
  bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
  
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..30cedda 100644
+index c2e51f5..49ab0d0 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
-@@ -1500,6 +1500,29 @@ Range push_uniform(const uint8_t* data, size_t length) {
+@@ -1500,6 +1500,35 @@ Range push_uniform(const uint8_t* data, size_t length) {
    return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
  }
  
@@ -743,12 +815,18 @@ index c2e51f5..30cedda 100644
 +  }
 +}
 +
-+void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count) {
++void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count,
++                  const AuroraBlockUniforms* uniforms) {
 +  if (g_recorder.active()) {
 +    auto& frame = current_frame_packet();
 +    auto& recorded = frame.blocks.emplace_back(block);
 +    recorded.matrices = static_cast<uint32_t>(frame.blockMatrices.size());
 +    frame.blockMatrices.insert(frame.blockMatrices.end(), matrices, matrices + count);
++    recorded.uniforms = -1;
++    if (uniforms != nullptr) {
++      recorded.uniforms = static_cast<int32_t>(frame.blockUniforms.size());
++      frame.blockUniforms.push_back(*uniforms);
++    }
 +  }
 +}
 +
@@ -764,10 +842,10 @@ index c2e51f5..30cedda 100644
    ZoneScoped;
    if (!check_recording("push_storage")) {
 diff --git a/lib/gfx/recording.hpp b/lib/gfx/recording.hpp
-index 15f52cd..f4c1748 100644
+index 15f52cd..07b75e1 100644
 --- a/lib/gfx/recording.hpp
 +++ b/lib/gfx/recording.hpp
-@@ -91,6 +91,12 @@ Range push_indices(ArrayRef<T> data, size_t alignment) {
+@@ -91,6 +91,14 @@ Range push_indices(ArrayRef<T> data, size_t alignment) {
    return push_indices(reinterpret_cast<const uint8_t*>(data.data()), data.size() * sizeof(T), alignment);
  }
  Range push_uniform(const uint8_t* data, size_t length);
@@ -776,7 +854,9 @@ index 15f52cd..f4c1748 100644
 +void record_projection(uint32_t offset, const Mat4x4<float>& proj, bool rotationOnly);
 +// aurora_set_block_hook: whether to record uniform blocks, and a block with its kept matrices.
 +bool recording_blocks() noexcept;
-+void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count);
++// `uniforms`: for tagged blocks, the block's position, texture and normal matrices as pushed; else null.
++void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count,
++                  const AuroraBlockUniforms* uniforms);
  template <typename T>
  Range push_uniform(const T& data) {
    return push_uniform(reinterpret_cast<const uint8_t*>(&data), sizeof(T));
@@ -1040,10 +1120,10 @@ index 2d10095..84aed51 100644
            uvIn = fmt::format("ind{0}_uv", i);
          }
 diff --git a/lib/gx/shader_info.cpp b/lib/gx/shader_info.cpp
-index bccde64..8b713c9 100644
+index bccde64..c765c06 100644
 --- a/lib/gx/shader_info.cpp
 +++ b/lib/gx/shader_info.cpp
-@@ -598,6 +598,46 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
+@@ -598,6 +598,50 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
    static ByteBuffer buf;
    buf.clear();
    fill_uniform(buf, info);
@@ -1073,6 +1153,10 @@ index bccde64..8b713c9 100644
 +    flags |= g_gxState.projType == GX_PERSPECTIVE ? AURORA_BLOCK_PERSPECTIVE : 0;
 +    flags |= g_gxState.viewLocked ? AURORA_BLOCK_VIEW_LOCKED : 0;
 +    flags |= g_gxState.viewRotationOnly ? AURORA_BLOCK_ROTATION_ONLY : 0;
++    // Tagged blocks keep their matrices as pushed, for redraws that move them.
++    static_assert(sizeof(AuroraBlockUniforms) == (2 * MaxPnMtx + MaxTexMtx) * sizeof(Mat3x4<float>));
++    const auto* uniforms =
++        tag != 0 ? reinterpret_cast<const AuroraBlockUniforms*>(buf.data() + (posOffset - range.offset)) : nullptr;
 +    gfx::record_block(
 +        AuroraDrawBlock{
 +            .tag = tag,
@@ -1086,7 +1170,7 @@ index bccde64..8b713c9 100644
 +            .currentMtx = static_cast<u8>(slot),
 +            .flags = flags,
 +        },
-+        matrices.data(), count);
++        matrices.data(), count, uniforms);
 +  }
 +  return range;
  }

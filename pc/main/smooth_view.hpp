@@ -11,14 +11,18 @@ namespace pc {
 
 // Moving the camera between updates (smooth_view.cpp).
 struct SmoothMotion {
-  bool blend = false;        // --smooth-motion: show the camera partway between the last two updates
-  bool extrapolate = false;  // --extrapolate-motion: show it ahead of the last update instead, for comparison
+  bool blend = false;        // --smooth-motion: show objects partway between the last two updates
+  bool extrapolate = false;  // --extrapolate-motion: and the camera ahead of the last update
+  bool blendCamera = false;  // --blend-camera: and the camera partway too, for comparison (riding)
   // --blend-test: redraw every game frame at these alphas instead, read each back and compare it with the game's
   // frames, writing testDir/blend_test.csv and, every testEvery frames, the pictures.
   std::vector<float> testAlphas;
   std::string testDir;
   int testEvery = 0;
   int testFrom = 0;  // the first frame tested
+  bool testObjects = true;  // what the test redraws move (--blend-test-what): objects, the camera, or both
+  bool testCamera = true;
+  bool testTurn = true;
 };
 
 // fps: how many frames a second to present at most; 0 means as many as the
@@ -39,6 +43,8 @@ struct FrameInfo {
   bool hasView = false;
   float view[3][4]{};       // world to eye
   bool continuous = false;  // the camera moved from the frame before's without a cut, a switch or a jump
+  unsigned cut = 0;         // PC_VIEW_CUT_*
+  float step = 1.0f;        // the update's steps
   DrawTagCounts tags;
 };
 bool frameInfo(const void* user, FrameInfo& out);

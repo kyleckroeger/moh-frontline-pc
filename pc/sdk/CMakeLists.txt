@@ -28,7 +28,8 @@ target_link_libraries(pc_sdk PUBLIC winmm)
 if (PC_BUILD_TESTS)
   add_executable(pc_sdk_tests tests/main.cpp tests/os_tests.cpp tests/vi_tests.cpp tests/dvd_tests.cpp
     tests/system_tests.cpp tests/card_tests.cpp tests/game_types_tests.cpp tests/ax_tests.cpp tests/gfx_tests.cpp
-    tests/lockstep_tests.cpp tests/fake_dvd.cpp tests/fake_card.cpp tests/fake_game_heap.cpp tests/fake_aram.cpp)
+    tests/lockstep_tests.cpp tests/fake_dvd.cpp tests/fake_card.cpp tests/fake_game_heap.cpp tests/fake_aram.cpp
+    tests/blend_tests.cpp ../main/blend_math.cpp)
   target_link_libraries(pc_sdk_tests PRIVATE pc_sdk)
   target_compile_options(pc_sdk_tests PRIVATE -UNDEBUG)  # the 32-bit pointer checks
   set(PC_SDK_TESTS
@@ -58,7 +59,13 @@ if (PC_BUILD_TESTS)
     lockstep.a_loop_that_never_waits_still_sees_time_move
     lockstep.alarms_and_retraces_interleave_by_game_time lockstep.sound_frames_every_5_ms_of_game_time
     lockstep.uneven_host_work_changes_nothing dvd.lockstep_read_is_done_on_return
-    gfx.mesh_list_sizes_come_from_its_indices gfx.mesh_list_with_8_bit_indices gfx.objects_stay_where_they_are)
+    gfx.mesh_list_sizes_come_from_its_indices gfx.mesh_list_with_8_bit_indices gfx.objects_stay_where_they_are
+    blend.decompose_gives_back_translation_rotation_and_scale blend.decompose_takes_a_mirror_on_the_first_axis
+    blend.decompose_refuses_shear_and_degenerate_matrices blend.slerp_halfway_and_the_short_way_round
+    blend.alpha_0_and_1_give_back_the_two_matrices blend.alpha_comes_from_time_and_stays_between_0_and_1
+    blend.inverse_transpose blend.normals_follow_as_the_inverse_transpose
+    blend.compose_with_normal_matches_compose_and_blended_normal blend.limits_reject_long_moves_and_turns
+    blend.eye_change_moves_the_frame_befores_eye_space_into_this_ones)
   foreach (name IN LISTS PC_SDK_TESTS)
     add_test(NAME ${name} COMMAND pc_sdk_tests ${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 10)

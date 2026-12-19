@@ -27,6 +27,7 @@
 
 #include "draw_tags.hpp"
 
+#include "object_blend.hpp"
 #include "smooth_view.hpp"
 
 #include <aurora/aurora.h>
@@ -60,8 +61,13 @@ uint64_t mix(uint64_t x) {  // splitmix64's finalizer
   return x ^ (x >> 31);
 }
 
+// Below the kind: 24 bits for the node alone, so that blending can treat an object's draws as a whole
+// (object_blend.cpp), and 32 for what it draws. Two nodes sharing the 24 bits only means both are left unblended
+// together when one is.
 uint64_t makeTag(uint32_t kind, uint32_t node, uint32_t mesh, uint32_t part, uint32_t nth) {
-  uint64_t identity = mix(mix(mix(node) ^ mesh) ^ (static_cast<uint64_t>(part) << 32 | nth)) & kIdentityMask;
+  const uint64_t object = mix(node) & 0xFFFFFFu;
+  const uint64_t what = static_cast<uint32_t>(mix(mix(mix(node) ^ mesh) ^ (static_cast<uint64_t>(part) << 32 | nth)));
+  const uint64_t identity = (object << 32 | what) & kIdentityMask;
   return static_cast<uint64_t>(kind) << 56 | std::max<uint64_t>(identity, 1);
 }
 
@@ -256,6 +262,15 @@ struct Totals {
   uint64_t viewChecked[kCategories]{};  // world and decal blocks, checked for which view they're drawn with
   uint64_t viewSame[kCategories]{};     // drawn with the scene's view as their current matrix
   double viewMaxDiff[kCategories]{};
+  // Blending (object_blend.cpp).
+  uint64_t blendFrames = 0;      // frames with objects blended
+  uint64_t cutFrames[5]{};       // frames not blended, by BlendCut
+  uint64_t blendBlocks = 0, blendSlots = 0, blendObjects = 0, stillBlocks = 0, candidates = 0, rematched = 0;
+  uint64_t rejects[5]{};         // objects not blended: move, turn, shape, new, count
+  uint64_t rejectFrames = 0;     // frames with an object rejected by the limits or its shape
+  uint64_t carriedFrames = 0;    // frames with objects carried with the camera
+  double carriedHold = 0.0, carriedNone = 0.0, judderHold = 0.0, judderNone = 0.0;
+  uint64_t movingFrames = 0;
 };
 
 struct Distributions {
@@ -383,6 +398,24 @@ void addTotals(Totals& to, const Totals& frame) {
     to.viewSame[c] += frame.viewSame[c];
     to.viewMaxDiff[c] = std::max(to.viewMaxDiff[c], frame.viewMaxDiff[c]);
   }
+  to.blendFrames += frame.blendFrames;
+  for (int i = 0; i < 5; ++i) {
+    to.cutFrames[i] += frame.cutFrames[i];
+    to.rejects[i] += frame.rejects[i];
+  }
+  to.blendBlocks += frame.blendBlocks;
+  to.blendSlots += frame.blendSlots;
+  to.blendObjects += frame.blendObjects;
+  to.rematched += frame.rematched;
+  to.stillBlocks += frame.stillBlocks;
+  to.candidates += frame.candidates;
+  to.rejectFrames += frame.rejectFrames;
+  to.carriedFrames += frame.carriedFrames;
+  to.carriedHold += frame.carriedHold;
+  to.carriedNone += frame.carriedNone;
+  to.movingFrames += frame.movingFrames;
+  to.judderHold += frame.judderHold;
+  to.judderNone += frame.judderNone;
 }
 
 void printSummary(std::FILE* out, const Totals& t, const char* prefix) {
@@ -409,6 +442,32 @@ void printSummary(std::FILE* out, const Totals& t, const char* prefix) {
                static_cast<unsigned long long>(t.misses), static_cast<unsigned long long>(t.sharedFrames),
                static_cast<unsigned long long>(t.maxShared), static_cast<unsigned long long>(t.maxCached),
                static_cast<unsigned long long>(t.evictedFrames));
+  if (objectBlendOn()) {
+    const double frames = std::max<double>(static_cast<double>(t.frames), 1.0);
+    std::fprintf(out,
+                 "%sblend: %llu of %llu frames blended; not: %llu without views, %llu cuts, %llu after cuts, %llu "
+                 "skipped updates; per frame %.1f objects, %.1f blocks, %.1f matrices blended, %.1f still of %.1f "
+                 "candidate blocks; %llu objects matched as a whole; objects rejected: %llu moved too far, %llu turned "
+                 "too far, %llu shape, %llu new block, %llu block count (%llu frames with a limit or shape reject)\n",
+                 prefix, static_cast<unsigned long long>(t.blendFrames), static_cast<unsigned long long>(t.frames),
+                 static_cast<unsigned long long>(t.cutFrames[kBlendNoView]),
+                 static_cast<unsigned long long>(t.cutFrames[kBlendCut]),
+                 static_cast<unsigned long long>(t.cutFrames[kBlendAfterCut]),
+                 static_cast<unsigned long long>(t.cutFrames[kBlendSkipped]), t.blendObjects / frames,
+                 t.blendBlocks / frames, t.blendSlots / frames, t.stillBlocks / frames, t.candidates / frames,
+                 static_cast<unsigned long long>(t.rematched), static_cast<unsigned long long>(t.rejects[0]), static_cast<unsigned long long>(t.rejects[1]),
+                 static_cast<unsigned long long>(t.rejects[2]), static_cast<unsigned long long>(t.rejects[3]),
+                 static_cast<unsigned long long>(t.rejects[4]), static_cast<unsigned long long>(t.rejectFrames));
+    if (t.movingFrames != 0) {
+      std::fprintf(out,
+                   "%sblend: moving objects' jump as a new game frame is shown, mrad: %.3f blended with the camera "
+                   "held, %.3f unblended; carried with the camera (%llu frames): %.3f blended, %.3f unblended\n",
+                   prefix, t.judderHold / t.movingFrames, t.judderNone / t.movingFrames,
+                   static_cast<unsigned long long>(t.carriedFrames),
+                   t.carriedFrames != 0 ? t.carriedHold / t.carriedFrames : 0.0,
+                   t.carriedFrames != 0 ? t.carriedNone / t.carriedFrames : 0.0);
+    }
+  }
   std::fprintf(out, "%sblocks per frame by kind (tagged/all):", prefix);
   const double frames = std::max<double>(static_cast<double>(t.frames), 1.0);
   for (int c = 0; c < kCategories; ++c) {
@@ -451,6 +510,7 @@ void printDistributions(std::FILE* out, const Totals& counts, const Distribution
 
 // Render worker: a finished frame's blocks, matched with the frame before's.
 void blockHook(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev) {
+  planObjectBlend(frame, prev);
   if (g_log == nullptr && !g_latency) {
     return;  // nothing to count for
   }
@@ -552,6 +612,35 @@ void blockHook(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev) {
       t.tagsVanished += vanished && block.ordinal == 0;
     }
   }
+  if (objectBlendOn() && known) {
+    const BlendCounts& b = lastBlendCounts();
+    t.blendFrames += b.cut == 0 && b.blocks != 0;
+    if (b.cut != 0) {
+      ++t.cutFrames[b.cut];
+    }
+    t.blendBlocks = b.blocks;
+    t.blendSlots = b.slots;
+    t.blendObjects = b.objects;
+    t.rematched = b.rematched;
+    t.stillBlocks = b.still;
+    t.candidates = b.candidates;
+    t.rejects[0] = b.rejectMove;
+    t.rejects[1] = b.rejectTurn;
+    t.rejects[2] = b.rejectShape;
+    t.rejects[3] = b.rejectNew;
+    t.rejects[4] = b.rejectCount;
+    t.rejectFrames = b.rejectMove + b.rejectTurn + b.rejectShape != 0;
+    if (b.moving != 0) {
+      ++t.movingFrames;
+      t.judderHold = b.judderHold;
+      t.judderNone = b.judderNone;
+    }
+    if (b.carried != 0) {
+      ++t.carriedFrames;
+      t.carriedHold = b.carriedHold;
+      t.carriedNone = b.carriedNone;
+    }
+  }
   if (known) {
     t.records = info.tags.records;
     t.links = info.tags.links;
@@ -586,6 +675,22 @@ void blockHook(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev) {
                  static_cast<unsigned long long>(t.shared), static_cast<unsigned long long>(t.cached),
                  static_cast<unsigned long long>(t.evicted), static_cast<unsigned long long>(t.moved), t.maxMove,
                  t.maxMoveOf[kStatic], t.maxMoveOf[kSkinned]);
+    if (objectBlendOn()) {
+      const BlendCounts& b = lastBlendCounts();
+      std::fprintf(g_log, "#blend,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%.4f,%.4f,%.4f,%.4f,%.5f\n",
+                   known ? info.frame : 0u, b.cut, b.candidates, b.blocks, b.slots, b.still, b.objects, b.rematched,
+                   b.rejectMove,
+                   b.rejectTurn, b.rejectShape, b.rejectNew, b.rejectCount, b.moving, b.carried, b.judderHold,
+                   b.judderNone, b.carriedHold, b.carriedNone, b.cameraStep);
+      // In tag order, the same every run (the table's own order isn't).
+      std::vector<BlendReject> rejects = lastBlendRejects();
+      std::sort(rejects.begin(), rejects.end(),
+                [](const BlendReject& a, const BlendReject& b) { return a.object < b.object; });
+      for (const BlendReject& r : rejects) {
+        std::fprintf(g_log, "#reject,%u,%06x,%u,%u,%.4g,%.4g,%016llx\n", known ? info.frame : 0u, r.object, r.reason,
+                     r.kind, r.move, r.turn, static_cast<unsigned long long>(r.tag));
+      }
+    }
     for (const Delta& delta : g_deltas) {
       if (delta.category != kWeapon && (delta.move > kJumpMove || delta.turn > kJumpTurn)) {
         std::fprintf(g_log, "#jump,%u,%s,%016llx,%u,%d,%.4g,%.4g\n", info.frame, kCategoryNames[delta.category],
@@ -672,6 +777,7 @@ void finishDrawTags(unsigned lastFrame) {
   std::lock_guard lock{g_lock};
   printSummary(stderr, g_totals, "");
   printDistributions(stderr, g_totals, g_distributions, "");
+  printBlendChecks(stderr);
   if (g_log != nullptr) {
     printSummary(g_log, g_totals, "# ");
     printDistributions(g_log, g_totals, g_distributions, "# ");

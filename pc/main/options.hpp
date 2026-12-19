@@ -23,7 +23,11 @@ struct Options {
   int fps = -1;  // -1: the display's refresh rate; 0: no limit
   bool latency = false;
   bool smoothMotion = false;       // show the camera partway between updates (smooth_view.cpp)
-  bool extrapolateMotion = false;  // or ahead of the last one, for comparison
+  bool extrapolateMotion = false;  // the camera ahead of the last update
+  bool blendCamera = false;        // the camera blended too, for comparison
+  bool blendTestObjects = true;    // what --blend-test moves (--blend-test-what)
+  bool blendTestCamera = true;
+  bool blendTestTurn = true;
   std::string motionLog;           // write each frame's camera position and cuts here
   std::string blockLog;            // write each frame's block statistics here (draw_tags.cpp)
   std::vector<float> blendTest;    // redraw every frame at these alphas and compare (smooth_view.hpp)

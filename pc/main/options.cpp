@@ -38,11 +38,14 @@ first run (README: Controls).
                      but the display's refresh rate, or none with --no-vsync
   --latency          print how old the turning input is when frames are presented, and how far game frames
                      turn from the frame shown before them, every 5 seconds
-  --smooth-motion    in frames between game updates, show the camera moving smoothly from where it was
-                     at the update before the last to where it is: walking looks smooth, but where the
-                     camera is shows up to one update (16.7 ms) later. Turning stays immediate
-  --extrapolate-motion  for comparison: show the camera ahead of the last update instead, as if it kept
-                     moving the same way; no delay, but it overshoots when the camera stops or turns
+  --smooth-motion    in frames between game updates, show soldiers, vehicles and props moving smoothly from
+                     where the update before the last put them to where the last one did: they show up to
+                     one update (16.7 ms) late. The game itself and the camera aren't blended: turning
+                     stays immediate, and the camera stays where the last update put it
+  --extrapolate-motion  show the camera ahead of the last update, as if it kept moving the same way; no
+                     delay, but it overshoots when the camera stops or turns
+  --blend-camera     with --smooth-motion, for comparison: move the camera between updates too, as
+                     objects (one update late), as when riding the landing craft
   --motion-log FILE  write each game frame's camera position, how far it moved and any cut to FILE
   --block-log FILE   with --smooth-motion: write each game frame's draws, how many carry the object they
                      draw and match the frame before's, to FILE, and at exit how far objects moved
@@ -51,6 +54,9 @@ first run (README: Controls).
                      them with the game's frames, into DIR/blend_test.csv (--dump-frames DIR; pictures
                      every --dump-every frames). Slow
   --blend-test-from N  start the blend test at frame N
+  --blend-test-what W,...  what the blend test moves to each alpha: objects, camera (its position),
+                     turn (its rotation), or none (default objects,camera,turn, so that alpha 0 should
+                     look like the frame before)
   --mouse-sensitivity N  how far the mouse turns the view: 0.022 degrees per count for each unit, as in
                      Quake and Source games, so the same number turns the same (default 2.5)
   --invert-mouse     moving the mouse forward looks down. The game's own inverted look setting flips it too
@@ -171,6 +177,27 @@ Options parseOptions(int argc, char** argv) {
       o.smoothMotion = true;
     } else if (arg == "--extrapolate-motion") {
       o.extrapolateMotion = true;
+    } else if (arg == "--blend-camera") {
+      o.blendCamera = true;
+      o.smoothMotion = true;
+    } else if (arg == "--blend-test-what") {
+      const std::string list = value();
+      o.blendTestObjects = o.blendTestCamera = o.blendTestTurn = false;
+      size_t start = 0;
+      while (start <= list.size()) {
+        const size_t comma = std::min(list.find(',', start), list.size());
+        const std::string what = list.substr(start, comma - start);
+        if (what == "objects") {
+          o.blendTestObjects = true;
+        } else if (what == "camera") {
+          o.blendTestCamera = true;
+        } else if (what == "turn") {
+          o.blendTestTurn = true;
+        } else if (what != "none") {
+          fail("--blend-test-what: a list of objects, camera and turn, or none, not %s", list.c_str());
+        }
+        start = comma + 1;
+      }
     } else if (arg == "--blend-test-from") {
       o.blendTestFrom = number();
     } else if (arg == "--motion-log") {

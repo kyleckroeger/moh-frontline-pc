@@ -42,7 +42,7 @@ target_include_directories(moh_game PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/includ
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
 add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp frame_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
-  focus_pause.cpp
+  object_blend.cpp blend_math.cpp focus_pause.cpp
   draw_tags.cpp
   fingerprint.cpp crash.cpp profiler.cpp
   game_memory.cpp game_data.cpp moh_frontline.rc)

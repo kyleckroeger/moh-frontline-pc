@@ -15,6 +15,7 @@
 #include "options.hpp"
 #include "profiler.hpp"
 #include "restart.hpp"
+#include "object_blend.hpp"
 #include "smooth_view.hpp"
 #include "start_level.hpp"
 
@@ -273,8 +274,13 @@ int main(int argc, char** argv) {
     motion.testDir = g_options.blendTest.empty() ? std::string() : g_options.dumpDir;
     motion.testEvery = g_options.dumpEvery;
     motion.testFrom = g_options.blendTestFrom;
+    motion.blendCamera = g_options.blendCamera;
+    motion.testObjects = g_options.blendTestObjects;
+    motion.testCamera = g_options.blendTestCamera;
+    motion.testTurn = g_options.blendTestTurn;
     if (g_options.smoothMotion) {
-      pc::initDrawTags(g_options.blockLog, g_options.latency);  // which object each draw is, to move objects too
+      pc::initDrawTags(g_options.blockLog, g_options.latency);  // which object each draw is
+      pc::initObjectBlend(!g_options.blendTest.empty());       // to move objects between updates
     }
     pc::initSmoothView(presentRate(info.window), g_options.latency, motion);
   }
