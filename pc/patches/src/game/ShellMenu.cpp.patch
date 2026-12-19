@@ -1,6 +1,54 @@
 --- a/src/game/ShellMenu.cpp
 +++ b/src/game/ShellMenu.cpp
-@@ -3145,7 +3145,14 @@
+@@ -70,6 +70,7 @@
+ #include "game/ScreenExport.h"
+ 
+ #include "game/ObjectiveList.h"
++#include <pc/parity.h>  // PC
+ extern CInputManager g_inputMgr;
+ extern CScreenFieldMode g_screen;
+ extern CScene g_scene;
+@@ -945,11 +946,39 @@
+     return m_currentDifficulty;
+ }
+ 
++// PC: --route-level, what the decomp's level probes (research/probes/levels) do in both getters: the new
++// game the menus start is the route's level, a two-player match, or 1_3 with 1_2 won before it.
++static void PCRouteLevel(CShellMenu* shell) {
++    int mission, stage;
++    const int kind = pcParityRouteLevel(&mission, &stage);
++    if (kind == 0)
++        return;
++    if (kind == 3) {
++        MPSettingsView* mp = &shell->m_mp;
++        mp->multiplayer = 1;
++        mp->activeWindowCount = 2;
++        mp->mission = mission;
++        mp->stage = stage;
++        for (int i = 0; i < 4; i++)
++            mp->activePlayers[i] = i < 2 ? i : -1;
++    } else if (kind == 2) {
++        FinishedLevelView* finished = &shell->m_finished[0][1];
++        finished->health = 100.0f;
++        for (int i = 0; i < 45; i++)
++            finished->ammo[i] = 20;
++        finished->successful = true;
++    }
++    shell->m_currentMission = mission;
++    shell->m_currentStage = stage;
++}
++
+ unsigned int CShellMenu::Get_currentMission() {
++    PCRouteLevel(this);
+     return m_currentMission;
+ }
+ 
+ unsigned int CShellMenu::Get_currentStage() {
++    PCRouteLevel(this);
+     return m_currentStage;
+ }
+ 
+@@ -3145,7 +3174,14 @@
      m_value19a5 = 1;
  }
  
@@ -16,7 +64,7 @@
      int status[24];
      int i;
  
-@@ -3154,27 +3161,27 @@
+@@ -3154,27 +3190,27 @@
          if (status[i] > 0)
              status[i] = 1;
      }
@@ -50,7 +98,7 @@
      int status[10];
      int values[20];
      int i;
-@@ -3189,11 +3196,11 @@
+@@ -3189,11 +3225,11 @@
              values[i * 2 + 1] = 0;
          }
      }
@@ -64,7 +112,7 @@
      m_audio.Store(0, settings[0]);
      m_audio.Store(1, settings[1]);
      m_audio.Store(2, settings[2]);
-@@ -3230,18 +3237,18 @@
+@@ -3230,18 +3266,18 @@
  }
  
  void CShellMenu::ResetAudio() {
@@ -86,7 +134,7 @@
      return 3;
  }
  
-@@ -3260,7 +3267,7 @@
+@@ -3260,7 +3296,7 @@
      count = m_journalSpriteCounts[entry];
      for (i = 0; i < count; i++) {
          if (LibraryInfo[11].objects[first + i]) {
@@ -95,7 +143,7 @@
              LibraryInfo[11].objects[first + i] = 0;
          }
      }
-@@ -3268,7 +3275,7 @@
+@@ -3268,7 +3304,7 @@
      m_journalEntry = -1;
  }
  
@@ -104,7 +152,7 @@
      m_options.Set(0, settings[0]);
      m_options.Set(1, settings[1]);
      m_options.Set(2, settings[2]);
-@@ -3276,14 +3283,14 @@
+@@ -3276,14 +3312,14 @@
      m_difficultyLocked = 1;
  }
  
@@ -121,7 +169,7 @@
      return 4;
  }
  
-@@ -3320,7 +3327,7 @@
+@@ -3320,7 +3356,7 @@
      }
  }
  
@@ -130,7 +178,7 @@
      int movieFlags[12];
      int extraFlags[5];
  
-@@ -3336,13 +3343,13 @@
+@@ -3336,13 +3372,13 @@
      movieFlags[9] = m_moviesUnlocked[9];
      movieFlags[10] = m_moviesUnlocked[10];
      movieFlags[11] = m_moviesUnlocked[11];
@@ -146,7 +194,7 @@
      return 12;
  }
  
-@@ -3436,7 +3443,7 @@
+@@ -3436,7 +3472,7 @@
      }
  }
  
@@ -155,7 +203,7 @@
      m_mp.players[player].invertLook = in[0];
      m_mp.players[player].crosshair = in[1];
      m_mp.players[player].cookGrenades = in[2];
-@@ -3445,7 +3452,7 @@
+@@ -3445,7 +3481,7 @@
      m_mp.handicaps[player] = in[5];
  }
  
@@ -164,7 +212,7 @@
      int values[6];
      values[0] = m_mp.players[player].invertLook;
      values[1] = m_mp.players[player].crosshair;
-@@ -3453,7 +3460,7 @@
+@@ -3453,7 +3489,7 @@
      values[3] = m_mp.players[player].rumble;
      values[4] = m_mp.players[player].radar;
      values[5] = m_mp.handicaps[player];
@@ -173,7 +221,7 @@
      return 6;
  }
  
-@@ -3466,16 +3473,16 @@
+@@ -3466,16 +3502,16 @@
      strcpy(out, m_mp.players[player].name);
  }
  
@@ -193,7 +241,7 @@
      return 2;
  }
  
-@@ -3487,7 +3494,7 @@
+@@ -3487,7 +3523,7 @@
      return m_mp.players[player].controller;
  }
  
@@ -202,7 +250,7 @@
      m_mp.weaponSetID = in[0];
      m_mp.stage = in[1];
      m_mp.timeLimit = in[2];
-@@ -3504,7 +3511,7 @@
+@@ -3504,7 +3540,7 @@
          m_mp.useScoreLimit = 0;
  }
  
@@ -211,7 +259,7 @@
      int values[6];
      values[0] = m_mp.weaponSetID;
      values[1] = m_mp.stage;
-@@ -3512,10 +3519,10 @@
+@@ -3512,10 +3548,10 @@
      values[3] = m_mp.scoreLimit;
      values[4] = m_mp.friendlyFire;
      values[5] = m_mp.musicTrack;
@@ -224,7 +272,7 @@
      for (int i = 0; i < 4; i++) {
          if (g_inputMgr.m_deviceMgr.IsReady(i) && windows[i] != 0)
              m_mp.activePlayers[i] = i;
-@@ -3524,7 +3531,7 @@
+@@ -3524,7 +3560,7 @@
      }
  }
  
@@ -233,7 +281,7 @@
      int count = 0;
      m_activeWindows[0] = windows[0];
      m_activeWindows[1] = windows[1];
-@@ -3541,7 +3548,7 @@
+@@ -3541,7 +3577,7 @@
      m_mp.activeWindowCount = count;
  }
  
@@ -242,7 +290,7 @@
      int windows[4];
  
      memset(windows, 0, sizeof(windows));
-@@ -3553,7 +3560,7 @@
+@@ -3553,7 +3589,7 @@
          windows[2] = m_activeWindows[2];
      if (m_activeWindows[3] > 0)
          windows[3] = m_activeWindows[3];
@@ -251,7 +299,7 @@
  }
  
  int CShellMenu::Get_NumPlayers() {
-@@ -3570,7 +3577,7 @@
+@@ -3570,7 +3606,7 @@
      return count;
  }
  
@@ -260,7 +308,7 @@
      int stats[6];
      stats[0] = m_mpStats[player].kills;
      stats[1] = m_mpStats[player].teamKills;
-@@ -3587,7 +3594,7 @@
+@@ -3587,7 +3623,7 @@
              accuracy = 1.0f;
      }
      stats[5] = 100.0f * accuracy;

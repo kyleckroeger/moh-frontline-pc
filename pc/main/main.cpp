@@ -13,6 +13,7 @@
 #include "keyboard.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
+#include "parity.hpp"
 #include "profiler.hpp"
 #include "restart.hpp"
 #include "object_blend.hpp"
@@ -253,6 +254,9 @@ int main(int argc, char** argv) {
   pc::loadRestartState(g_options);
   pcOSSetResetHook(pc::resetGame);
   pc::initStartLevel(g_options);
+  if (!pc::initParity(g_options, !g_options.restartState.empty())) {
+    quit(2);
+  }
   pc::initFrameLog(g_options.frameLog);
   if (g_options.blendTest.empty()) {
     pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
@@ -284,16 +288,18 @@ int main(int argc, char** argv) {
     }
     pc::initSmoothView(presentRate(info.window), g_options.latency, motion);
   }
+  // A route script is all the input: no keyboard or mouse.
+  const bool scripted = pc::scriptedInput() || pc::parityInput();
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse,
-                pc::scriptedInput());
+                scripted);
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
-  if (!g_options.headless && !pc::scriptedInput()) {
+  if (!g_options.headless && !scripted) {
     pc::initBindings();
   }
   if (g_options.pauseOnFocusLoss < 0) {
     g_options.pauseOnFocusLoss = settingsPauseOnFocusLoss(info.userPath) ? 1 : 0;
   }
-  if (g_options.pauseOnFocusLoss != 0 && !g_options.headless && !g_options.lockstep && !pc::scriptedInput()) {
+  if (g_options.pauseOnFocusLoss != 0 && !g_options.headless && !g_options.lockstep && !scripted) {
     pc::initFocusPause(info.window);
   }
   pcOSSetHostIdle(hostIdle);

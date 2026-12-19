@@ -1,6 +1,14 @@
 --- a/src/ea/ipad.cpp
 +++ b/src/ea/ipad.cpp
-@@ -45,6 +45,7 @@
+@@ -11,6 +11,7 @@
+ // its stores in order).
+ #define GAME_SDK_NO_LIBC
+ #include <dolphin/pad.h>
++#include <pc/parity.h>  // PC
+ 
+ typedef void (*PADSamplingCallback)(void);
+ 
+@@ -45,6 +46,7 @@
  int iPAD_init(void) {
      if (!giPADStarted) {
          giPADStarted = 1;
@@ -8,3 +16,12 @@
          MEM_fill((PADStatus*)vgPadStatus, 0, sizeof(vgPadStatus));
          MEM_fill(gPadStatus, 0, sizeof(gPadStatus));
          for (int i = 0; i < 4; i++) {
+@@ -63,6 +65,8 @@
+     unsigned int reset;
+     int level;
+ 
++    if (pcParityPad(gPadStatus))  // PC: --input-script plays the controllers, as the decomp's input probe does
++        return;
+     level = OSDisableInterrupts();
+     MEM_copy(gPadStatus, (PADStatus*)vgPadStatus, sizeof(gPadStatus));
+     OSRestoreInterrupts(level);

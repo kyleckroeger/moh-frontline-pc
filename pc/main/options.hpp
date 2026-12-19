@@ -45,6 +45,12 @@ struct Options {
   int endLevel = 0;         // end that level as completed after this many game updates
   int retryLevel = 0;       // or play it again
   std::string frameLog;     // write each frame's time, CPU time and memory here (frame_log.hpp)
+  std::string inputScript;  // play this route script on the pad, one step per pad update (parity.hpp)
+  std::string trace;        // write the parity trace here (parity.hpp)
+  int traceEvery = 0;       // a state record every N updates; 0: the script's, or 30
+  int frameVsyncs = -1;     // every frame N retraces long; -1: 3 with --input-script, else as the game runs
+  long long seed = -1;      // srand's seed and MSL's rand; -1: 0x1234 with --input-script, else the game's
+  std::string routeLevel;   // the decomp's level probe: the new game starts this level (parity.hpp)
 };
 
 constexpr int kOriginalHeight = 448;  // the game's EFB: 640x448 (NTSC 480 lines less 16 each side)

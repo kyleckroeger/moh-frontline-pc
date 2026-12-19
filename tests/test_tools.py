@@ -16,6 +16,7 @@ import level_smoke  # noqa: E402
 import make_icon  # noqa: E402
 import proto_check  # noqa: E402
 import sdk_surface  # noqa: E402
+import trace_compare  # noqa: E402
 
 
 class GenSources(unittest.TestCase):
@@ -217,6 +218,63 @@ class Release(unittest.TestCase):
         for kept in (ROOT / "pc/licenses").iterdir():
             self.assertIn("`%s`" % kept.name, notices)
             self.assertIn(kept.stem, cmake)
+
+
+class TraceCompare(unittest.TestCase):
+    TRACE = """PT 0 B
+PT 0 E level mission=6 stage=1
+PT 30 S pad=0x0000 gs=0x0
+PT 40 E level mission=1 stage=2
+PT 60 P x=~3f800000 y=~40000000 hp=100
+PT 61 E health from=100 to=99
+"""
+
+    def run_compare(self, a, b, **tol):
+        with tempfile.TemporaryDirectory() as tmp:
+            pa, pb = Path(tmp) / "a.txt", Path(tmp) / "b.txt"
+            pa.write_text(a)
+            pb.write_text(b)
+            import contextlib, io
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                status = trace_compare.compare(str(pa), str(pb), tol, 0.0, 2, False)
+            return status, out.getvalue()
+
+    def test_equal_traces(self):
+        self.assertEqual(self.run_compare(self.TRACE, self.TRACE)[0], 0)
+
+    def test_dolphin_log_prefixes_are_skipped(self):
+        log = "".join("12:00:01:000 Core/EXI_DeviceIPL.cpp:306 N[OSREPORT]: " + l + "\n" for l in self.TRACE.splitlines())
+        self.assertEqual(self.run_compare(self.TRACE, log)[0], 0)
+
+    def test_float_within_tolerance_and_beyond(self):
+        moved = self.TRACE.replace("x=~3f800000", "x=~3f800001")
+        status, out = self.run_compare(self.TRACE, moved)
+        self.assertEqual(status, 1)
+        self.assertIn("P.x", out)
+        self.assertEqual(self.run_compare(self.TRACE, moved, x=1e-6)[0], 0)
+
+    def test_a_marker_late_shifts_the_segment(self):
+        late = self.TRACE.replace("PT 40 E", "PT 45 E").replace("PT 60 P", "PT 65 P").replace("PT 61 E", "PT 66 E")
+        status, out = self.run_compare(self.TRACE, late)
+        self.assertEqual(status, 0)
+        self.assertIn("shift +5", out)
+
+    def test_integers_are_exact(self):
+        status, out = self.run_compare(self.TRACE, self.TRACE.replace("to=99", "to=98"))
+        self.assertEqual(status, 1)
+        self.assertIn("update 61", out)
+
+
+class ParityTraceCopy(unittest.TestCase):
+    def test_the_copy_matches_the_decomp_once_it_has_the_file(self):
+        # pc/parity/parity_trace.cpp is the decomp's research/probes/parity_trace.cpp, kept here until the pin
+        # moves past the commit that adds it; then the two must be the same.
+        ours = ROOT / "pc/parity/parity_trace.cpp"
+        theirs = ROOT / "extern/decomp/research/probes/parity_trace.cpp"
+        if not theirs.exists():
+            self.skipTest("the pinned decomp has no parity_trace.cpp yet")
+        self.assertEqual(ours.read_text(), theirs.read_text())
 
 
 if __name__ == "__main__":

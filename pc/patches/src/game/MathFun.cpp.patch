@@ -1,15 +1,23 @@
 --- a/src/game/MathFun.cpp
 +++ b/src/game/MathFun.cpp
-@@ -14,7 +14,7 @@
+@@ -13,8 +13,9 @@
+ // inlined by the two angle differences, which the image places first, so the
  // unit is compiled with deferred inlining and the functions are written in
  // reverse image order.
++#include <pc/parity.h>  // PC
  extern "C" {
 -int random(void);
 +int pcGameRandom(void);
  void srand(unsigned int);
  }
  
-@@ -102,26 +102,26 @@
+@@ -97,31 +98,32 @@
+ }
+ 
+ void MathFunSRandom(unsigned int seed) {
++    pcParitySeed(&seed);  // PC: --seed, as the decomp's clock probe (InitCORE passes OSGetTick())
+     srand(seed);
+     g_bMathFunRandomSeeded = true;
  }
  
  unsigned int MathFunRandomUI32Raw() {

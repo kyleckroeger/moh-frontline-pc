@@ -66,6 +66,18 @@ static constexpr unsigned int pcBusClock() { return 162000000u; }
 static constexpr unsigned int pcCoreClock() { return 486000000u; }
 #endif
 
+/* The C library's rand and srand: the game's calls go to pc/parity.h's, which give the
+ * numbers the GameCube's C library (MSL) gives when --seed or --input-script asks for them,
+ * and the host's otherwise. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+int rand(void) __asm__("pcGameRand");
+void srand(unsigned int) __asm__("pcGameSRand");
+#ifdef __cplusplus
+}
+#endif
+
 /* Addresses passed as integers (the decomp's include/game/GameAddr.h, e.g.
  * ARQPostRequest's source and destination) are `unsigned long` on the
  * GameCube, too small for a pointer here. This is uintptr_t, which Aurora takes. */

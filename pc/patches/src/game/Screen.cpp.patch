@@ -1,18 +1,30 @@
 --- a/src/game/Screen.cpp
 +++ b/src/game/Screen.cpp
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,8 @@
  
  #include <dolphin/gx.h>
  #include <dolphin/vi.h>
 +#include <pc/os.h>
++#include <pc/parity.h>
  
  #include "game/CScreen.h"
  
-@@ -192,6 +193,7 @@
+@@ -192,8 +194,18 @@
  
  int CScreen::Wait() {
      while (g_bSwap == 1) {
 +        pcOSWaitForInterrupt();  // PC: the retrace handler clears it
      }
      unsigned int frames = g_FrameNum - g_WaitFrameNum;
++    if (const unsigned int pcFixed = pcParityFrameVsyncs()) {  // PC: --frame-vsyncs, as the decomp's clock probe
++        static unsigned int pcFrame;
++        if (frames > pcFixed && pcFrame > 0)
++            pcParitySlip(pcFrame, frames);
++        pcFrame++;
++        while (g_FrameNum - g_WaitFrameNum < pcFixed)
++            pcOSWaitForInterrupt();
++        frames = pcFixed;
++    }
      g_WaitFrameNum = g_FrameNum;
+     CFader::Update(frames);
+     if (m_copyBuffer == m_frameBuffer0)

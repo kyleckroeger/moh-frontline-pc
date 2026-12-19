@@ -10,6 +10,7 @@
 // runs stay reproducible.
 
 #include "bindings.hpp"
+#include "parity.hpp"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keyboard.h>
@@ -481,6 +482,9 @@ u8 analogByte(const PADStatus& pad, unsigned input) {
 
 extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   using namespace pc;
+  if (parityInput()) {
+    return FALSE;  // --input-script plays the controllers alone
+  }
   bool now[kInputs];
   sample(now, true);
   std::memset(out, 0, sizeof(*out));

@@ -139,6 +139,7 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/proto_check.py` | Finds calls whose declaration doesn't match the function in a way that breaks on 64-bit |
 | `tools/sdk_surface.py` | Lists every GameCube SDK function and global the game uses, and what provides each one on PC |
 | `tools/level_smoke.py` | Plays every campaign level for a few thousand frames in lockstep with a simple input script and reports, per level, whether it started, crashes, hangs, warnings, CPU time per frame and memory, with frame dumps as PNG |
+| `tools/trace_compare.py` | Compares two parity traces (`--trace`, or the original's in Dolphin's log), lined up at level starts: integers and events exactly, floats within tolerances, with the first difference in context. `--legacy` compares the decomp's older TRACE logs |
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |
 | `tools/make_icon.py` | Draws the placeholder icon, `pc/main/moh_frontline.ico`: a plain star, no game artwork. Replace the `.ico` to use your own |
@@ -189,6 +190,7 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 - `--end-level N` ends that level as completed after N game updates, as its script does when you finish it, and `--retry-level N` ends it and plays it again, as after dying. They test the way between levels.
 - `--frame-log FILE` writes a CSV line per frame: the time, the CPU time the process has used (all threads), its memory, and how many game updates it has played in levels.
 - `python3 tools/level_smoke.py` runs every level that way, four at a time, headless (`--help` for its options).
+- Parity runs, to compare the port with the original in Dolphin, replay the decomp's route scripts as its test probes do there. `--input-script FILE` plays a route (`extern/decomp/research/movies/route_*.txt`) on the controllers, one step per game update, with every frame 3 retraces long and the game's `rand` seeded as on the GameCube (`--frame-vsyncs N` and `--seed S` change them). `--route-level L` makes the menus' new game start level L, as the decomp's level probes do (`1_2` to `6_2`, `7_1` to `7_8` for a two-player match, `1_3_carry`). `--trace FILE` writes the decomp's parity trace: the player, AI, objectives, random generators and level events. `python3 tools/trace_compare.py A B` lines two traces up at level starts and reports the first difference; floats are exact unless `--tol` says otherwise.
 - `FRAME:key=NAME` holds a key or mouse button through its binding (`bindings.ini`'s names: `key=R`, `key=Left Ctrl`, `key=Mouse1`, `key=Wheel Up`), for as long as a button press lasts. The script replaces the real keyboard and mouse.
 
 ### Profiling

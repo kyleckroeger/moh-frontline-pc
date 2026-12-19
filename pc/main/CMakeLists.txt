@@ -24,8 +24,11 @@ set(DECOMP_DIR "${DECOMP_DIR_REAL}")
 # Debug-style checks (32-bit pointers outside game memory) stay on in optimised builds.
 option(PC_GAME_CHECKS "Check every pointer stored in a 32-bit field" ON)
 
-add_library(moh_game OBJECT ${DECOMP_SOURCES})
-set_source_files_properties(${DECOMP_SOURCES} PROPERTIES LANGUAGE CXX)
+# The decomp's parity trace (research/probes/parity_trace.cpp), compiled as game code: a copy until the
+# decomp pin moves past the commit that adds it.
+set(PC_PARITY_TRACE "${PROJECT_SOURCE_DIR}/pc/parity/parity_trace.cpp")
+add_library(moh_game OBJECT ${DECOMP_SOURCES} "${PC_PARITY_TRACE}")
+set_source_files_properties(${DECOMP_SOURCES} "${PC_PARITY_TRACE}" PROPERTIES LANGUAGE CXX)
 target_compile_options(moh_game PRIVATE -x c++ ${DECOMP_GAME_CXX_STD} ${DECOMP_GAME_FLAGS} -w
   "SHELL:-include \"${DECOMP_GAME_PRELUDE}\"")
 # Local variables the game leaves unset start as zero. On the GameCube they held whatever the stack had, the same every
@@ -41,7 +44,7 @@ target_include_directories(moh_game PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/includ
 # The host's main() calls it.
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
-add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp frame_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
+add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp parity.cpp frame_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
   object_blend.cpp blend_math.cpp focus_pause.cpp
   draw_tags.cpp
   fingerprint.cpp crash.cpp profiler.cpp

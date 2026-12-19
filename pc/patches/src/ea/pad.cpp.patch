@@ -1,0 +1,17 @@
+--- a/src/ea/pad.cpp
++++ b/src/ea/pad.cpp
+@@ -2,6 +2,7 @@
+ // status record per controller (the size of Dolphin's PADStatus).
+ #define GAME_SDK_NO_LIBC
+ #include <dolphin/pad.h>
++#include <pc/parity.h>  // PC
+ 
+ extern PADStatus gPadStatus[];
+ void iPAD_init(void);
+@@ -18,5 +19,6 @@
+ 
+ void PAD_update(void) {
+     iPAD_update();
++    pcParityUpdate();  // PC: --trace, after the pad as the decomp's parity trace does
+ }
+ }

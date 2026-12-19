@@ -1,5 +1,6 @@
 #include "options.hpp"
 
+#include "parity.hpp"
 #include "start_level.hpp"
 
 #include <algorithm>
@@ -90,6 +91,17 @@ first run (README: Controls).
                      after dying
   --frame-log FILE   for tests: write each presented frame's time, the process's CPU time and memory, and
                      the game updates into a --level level, to FILE as CSV
+  --input-script FILE  for parity tests: play the decomp's route script FILE (research/movies/route_*.txt)
+                     on the controllers, one step per game update, as its input probe does in Dolphin.
+                     It also sets --frame-vsyncs 3 and --seed 0x1234, as its clock probe does
+  --trace FILE       for parity tests: write the decomp's parity trace (player, AI, objectives, random
+                     generators, level events) to FILE (tools/trace_compare.py compares two)
+  --trace-every N    a state record every N updates (default: the script's trace N, or 30)
+  --frame-vsyncs N   for parity tests: every game frame lasts exactly N retraces and the game is told N
+  --seed S           for parity tests: seed the game's rand with S, computed as the GameCube's C library
+                     does (decimal or 0x hex)
+  --route-level L    for parity tests: the decomp's level probe: the new game the menus start is level L
+                     (MISSION_STAGE, 7_1 to 7_8 a two-player match, or 1_3_carry)
   --profile FILE     sample every thread's stack about every millisecond and write where they spend
                      CPU time to FILE at exit (tools/profile_report.py reads it)
   --profile-from N   start sampling at frame N, past loading
@@ -255,6 +267,30 @@ Options parseOptions(int argc, char** argv) {
       o.endLevel = number();
     } else if (arg == "--retry-level") {
       o.retryLevel = number();
+    } else if (arg == "--input-script") {
+      o.inputScript = value();
+    } else if (arg == "--trace") {
+      o.trace = value();
+    } else if (arg == "--trace-every") {
+      o.traceEvery = number();
+    } else if (arg == "--frame-vsyncs") {
+      o.frameVsyncs = number();
+    } else if (arg == "--seed") {
+      const char* text = value();
+      char* end = nullptr;
+      const long long n = std::strtoll(text, &end, 0);
+      if (*text == '\0' || *end != '\0' || n < 0 || n > 0xffffffffLL) {
+        fail("--seed: not a number from 0 to 0xffffffff: %s", text);
+      }
+      o.seed = n;
+    } else if (arg == "--route-level") {
+      o.routeLevel = value();
+      int kind = 0;
+      int mission = 0;
+      int stage = 0;
+      if (!parseRouteLevel(o.routeLevel, &kind, &mission, &stage)) {
+        fail("--route-level: not MISSION_STAGE (1_2 ... 7_8) or 1_3_carry: %s", o.routeLevel.c_str());
+      }
     } else if (arg == "--verbose") {
       o.verbose = true;
     } else if (arg == "--help" || arg == "-h") {
