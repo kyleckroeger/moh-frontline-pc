@@ -1,5 +1,7 @@
 #include "options.hpp"
 
+#include "start_level.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -67,6 +69,16 @@ first run (README: Controls).
                      forward back strafeleft straferight on the main stick), keys and mouse buttons
                      through their bindings: FRAME:key=NAME (R, Left Ctrl, Mouse1, Wheel Up...), and
                      move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down)
+  --level L          for tests: skip the intro movies and menus and start campaign level L: 1 to 19 in
+                     the order the campaign is played, or MISSION_STAGE as the game numbers them (6_1,
+                     D-Day, is first). --level list prints them and exits. A level the game goes on to
+                     afterwards (it starts itself again) starts as the game says
+  --end-level N      for tests, with --level: end the level as completed after N game updates, as its
+                     script does, and go on to the results screen
+  --retry-level N    for tests, with --level: end the level after N game updates and play it again, as
+                     after dying
+  --frame-log FILE   for tests: write each presented frame's time, the process's CPU time and memory, and
+                     the game updates into a --level level, to FILE as CSV
   --profile FILE     sample every thread's stack about every millisecond and write where they spend
                      CPU time to FILE at exit (tools/profile_report.py reads it)
   --profile-from N   start sampling at frame N, past loading
@@ -194,6 +206,19 @@ Options parseOptions(int argc, char** argv) {
       o.profile = value();
     } else if (arg == "--profile-from") {
       o.profileFrom = number();
+    } else if (arg == "--level") {
+      o.level = value();
+      int mission = 0;
+      int stage = 0;
+      if (!parseLevel(o.level, &mission, &stage)) {
+        fail("--level: not list, 1 to 19 or MISSION_STAGE (6_1...): %s", o.level.c_str());
+      }
+    } else if (arg == "--frame-log") {
+      o.frameLog = value();
+    } else if (arg == "--end-level") {
+      o.endLevel = number();
+    } else if (arg == "--retry-level") {
+      o.retryLevel = number();
     } else if (arg == "--verbose") {
       o.verbose = true;
     } else if (arg == "--help" || arg == "-h") {
@@ -214,6 +239,9 @@ Options parseOptions(int argc, char** argv) {
   }
   if (o.disc.empty()) {
     fail("%s", "no disc image given");
+  }
+  if ((o.endLevel != 0 || o.retryLevel != 0) && o.level.empty()) {
+    fail("%s", "--end-level and --retry-level need --level");
   }
   if (!o.blendTest.empty() && (o.dumpDir.empty() || o.headless)) {
     fail("%s", "--blend-test needs --dump-frames DIR, and a window");

@@ -5,6 +5,7 @@
 #include "audio_output.hpp"
 #include "draw_tags.hpp"
 #include "frame_dump.hpp"
+#include "frame_log.hpp"
 #include "game_memory.hpp"
 #include "fingerprint.hpp"
 #include "bindings.hpp"
@@ -14,6 +15,7 @@
 #include "profiler.hpp"
 #include "restart.hpp"
 #include "smooth_view.hpp"
+#include "start_level.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/gfx.h>
@@ -101,6 +103,7 @@ void onFrame(void*, BOOL black) {
     pc::startProfiler(g_options.profile);
   }
   pc::writeFingerprint(g_frames);
+  pc::logFrame(g_frames);
   pc::attachFrameView();
   pc::endMouseFrame();
   aurora_end_frame();
@@ -220,6 +223,8 @@ int main(int argc, char** argv) {
 
   pc::setRestartArguments(argc, argv, info.userPath);
   pc::loadRestartState(g_options);
+  pc::initStartLevel(g_options);
+  pc::initFrameLog(g_options.frameLog);
   if (g_options.blendTest.empty()) {
     pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
   }

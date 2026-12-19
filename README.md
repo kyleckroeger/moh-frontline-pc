@@ -136,6 +136,7 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/layout_check.py` | Checks that structs read straight from game files keep the GameCube's layout on 64-bit Windows |
 | `tools/proto_check.py` | Finds calls whose declaration doesn't match the function in a way that breaks on 64-bit |
 | `tools/sdk_surface.py` | Lists every GameCube SDK function and global the game uses, and what provides each one on PC |
+| `tools/level_smoke.py` | Plays every campaign level for a few thousand frames in lockstep with a simple input script and reports, per level, whether it started, crashes, hangs, warnings, CPU time per frame and memory, with frame dumps as PNG |
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |
 
@@ -175,6 +176,10 @@ The game draws a 640x448 picture. The port draws it sharper, by default as high 
 - `--motion-log FILE` writes each game frame's camera position, how far it moved since the frame before, and any cut the game reported.
 - `--block-log FILE`, with `--smooth-motion`, checks that each draw knows which object it is, for moving objects between updates later: a line per game frame counts its draws by kind (props, soldiers, the weapon in hand, sky, particles, tracers, the world, decals, other), how many carry their object's tag and how many match a draw of the frame before. At exit it adds how far matched objects moved and turned per update. `--latency` prints the same counts every 5 seconds.
 - `--press` also moves the player: `forward`, `back`, `strafeleft` and `straferight` push the main stick. And the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
+- `--level L` skips the intro movies and the menus and starts campaign level L, as the mission menu does: 1 to 19 in the order the campaign is played, or `MISSION_STAGE` as the game numbers them (`6_1`, D-Day, comes first, then `1_1` to `5_4`). `--level list` prints the levels and their files. When the level ends, the game goes on as it would: the results screen, saving, the next briefing.
+- `--end-level N` ends that level as completed after N game updates, as its script does when you finish it, and `--retry-level N` ends it and plays it again, as after dying. They test the way between levels.
+- `--frame-log FILE` writes a CSV line per frame: the time, the CPU time the process has used (all threads), its memory, and how many game updates it has played in levels.
+- `python3 tools/level_smoke.py` runs every level that way, four at a time, headless (`--help` for its options).
 - `FRAME:key=NAME` holds a key or mouse button through its binding (`bindings.ini`'s names: `key=R`, `key=Left Ctrl`, `key=Mouse1`, `key=Wheel Up`), for as long as a button press lasts. The script replaces the real keyboard and mouse.
 
 ### Profiling

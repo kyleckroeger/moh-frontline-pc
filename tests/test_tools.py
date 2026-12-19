@@ -12,6 +12,7 @@ import game_flags  # noqa: E402
 import game_src  # noqa: E402
 import gen_sources  # noqa: E402
 import layout_check  # noqa: E402
+import level_smoke  # noqa: E402
 import proto_check  # noqa: E402
 import sdk_surface  # noqa: E402
 
@@ -179,6 +180,29 @@ class LayoutCheck(unittest.TestCase):
         self.assertTrue(field("class pc::Ptr32<const char *> m_name"))
         self.assertFalse(field("pc::BE<int> * envelope"))
         self.assertFalse(field("pc::GxTexture * m_gx"))
+
+class LevelSmoke(unittest.TestCase):
+    def test_levels_by_number_or_name(self):
+        self.assertEqual(level_smoke.level_id("1"), "6_1")
+        self.assertEqual(level_smoke.level_id("19"), "5_4")
+        self.assertEqual(level_smoke.level_id("2_3"), "2_3")
+        with self.assertRaises(Exception):
+            level_smoke.level_id("2_4")
+        self.assertEqual(len(level_smoke.CAMPAIGN), 19)
+
+    def test_press_script_is_in_frame_order(self):
+        frames = [int(p.split(":")[0]) for p in level_smoke.press_script(2000).split(",")]
+        self.assertEqual(frames, sorted(frames))
+        self.assertLess(frames[-1], 2000)
+
+    def test_png_and_picture_stats(self):
+        with tempfile.TemporaryDirectory() as d:
+            ppm = Path(d, "f.ppm")
+            ppm.write_bytes(b"P6\n4 2\n255\n" + bytes([255, 0, 255]) * 4 + bytes(3 * 4))
+            stats = level_smoke.write_png(str(ppm), str(Path(d, "f.png")))
+            self.assertTrue(Path(d, "f.png").read_bytes().startswith(b"\x89PNG"))
+            self.assertGreater(stats["magenta"], 0)
+            self.assertGreater(stats["black"], 0)
 
 
 if __name__ == "__main__":

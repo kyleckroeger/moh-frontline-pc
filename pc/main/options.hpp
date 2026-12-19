@@ -35,6 +35,10 @@ struct Options {
   std::string dumpMemory;   // FRAME+FRAME...,PREFIX: write those frames' game memory (fingerprint.hpp)
   std::string profile;      // sample the threads' stacks and write them here (profiler.hpp)
   int profileFrom = 0;      // start sampling at this frame
+  std::string level;        // start this campaign level, skipping the menus (start_level.hpp)
+  int endLevel = 0;         // end that level as completed after this many game updates
+  int retryLevel = 0;       // or play it again
+  std::string frameLog;     // write each frame's time, CPU time and memory here (frame_log.hpp)
 };
 
 constexpr int kOriginalHeight = 448;  // the game's EFB: 640x448 (NTSC 480 lines less 16 each side)

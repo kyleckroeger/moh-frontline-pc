@@ -1,14 +1,15 @@
 --- a/src/game/Moh2.cpp
 +++ b/src/game/Moh2.cpp
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  
  // Header-defined hash-table primes; every unit that includes the header carries a copy.
  #include "game/CScreen.h"
 +#include <pc/view.h>  // PC
++#include <pc/level.h>  // PC
  #include "game/DwiHashMap.h"
  
  extern "C" unsigned int OSGetTick();
-@@ -325,6 +326,7 @@
+@@ -325,6 +327,7 @@
      g_flipWait -= OSGetTick();
      g_screen.Flip();
      g_frameDel = g_screen.Wait();
@@ -16,7 +17,7 @@
      g_flipWait += OSGetTick();
      g_ProfileBins[20].m_time += OSGetTick();
      g_ProfileBins[20].m_count++;
-@@ -371,7 +373,13 @@
+@@ -371,7 +374,13 @@
  }
  #pragma dont_inline reset
  
@@ -30,7 +31,7 @@
      float width = g_screen.GetWidth();
      float height = g_screen.GetHeight();
      if (background) {
-@@ -442,14 +450,16 @@
+@@ -442,14 +451,16 @@
      DrawStatusScreen(&screen, &bar, 0.0f);
      DrawStatusScreen(&screen, &bar, 0.0f);
      MohDVDErrorTask(0, 0);
@@ -48,3 +49,59 @@
      WaitRenderList();
      SendRenderList();
  }
+@@ -644,6 +655,13 @@
+         DebugProfTimerDumpAll();
+ }
+ 
++// PC: a level's name for --level, the HUD's landmark line (LoadLevelSettings).
++static const char* PCLevelName(int mission, int stage) {
++    return g_Shell.m_messages.GetText((stage - 1) + (mission - 1) * 4 + 452);
++}
++extern int g_FinalSinglePlayerController;
++void DestroyBuddyDataStructures();
++
+ int main() {
+     char name[40];
+     InitCORE(0);
+@@ -655,7 +673,9 @@
+     g_Shell.LoadData();
+     g_Shell.ShellInit(delta);
+     g_inputMgr.SetKeymap(0, g_config_keymap);
+-    if (!g_Shell.m_dataLoaded) {
++    int pcMission, pcStage;  // PC: --level skips the movies and the menus
++    const bool pcLevel = pcStartLevel(PCLevelName, &pcMission, &pcStage);
++    if (!g_Shell.m_dataLoaded && !pcLevel) {
+         RCMP_Initialize();
+         sprintf(name, "data\\Movies\\ealogo%s.mpc", g_Shell.Get_LanguageSuffix());
+         RCMP_PlayMovie(name, false);
+@@ -668,6 +688,17 @@
+     g_Shell.TurnShellOn();
+     g_inputMgr.SetKeymap(0, g_config_keymap);
+     g_uiGameState |= 2;
++    if (pcLevel) {  // PC: what the mission menu's GM_LOAD_MISSION and GM_KILL_SHELL do (GameMessage.cpp)
++        g_Shell.ChangeNewGameSignStatus();
++        g_Shell.m_mp.multiplayer = 0;
++        g_Shell.Set_currentMission(pcMission);
++        g_Shell.Set_currentStage(pcStage);
++        g_Shell.m_flag218_20 = 1;
++        g_Shell.m_flag218_40 = 1;
++        g_Shell.m_difficultyLocked = 1;
++        g_FinalSinglePlayerController = 0;
++        g_Shell.TurnShellOff();
++    }
+     while (true) {
+         float delta = GetFrameDelta();
+         g_frameNum++;
+@@ -715,6 +746,12 @@
+             g_ProfileBins[0].m_time += OSGetTick();
+             g_ProfileBins[0].m_count++;
+             PROFILE_UPDATE();
++            const int pcEnd = pcEndLevel();  // PC: --end-level and --retry-level, as the script's EndLevel does
++            if (pcEnd >= 0 && !(g_uiGameState & 1)) {
++                g_Shell.m_complete = pcEnd;
++                DestroyBuddyDataStructures();
++                g_uiGameState |= 1;
++            }
+         }
+         g_uiGameState &= ~4;
+         g_inputMgr.ResetActuatorState(0);

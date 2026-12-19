@@ -1,0 +1,112 @@
+#include "start_level.hpp"
+
+#include <pc/level.h>
+
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+
+struct Level {
+  int mission;
+  int stage;
+};
+
+// The campaign in the order it's played (CShellMenu::GetNextLevel): D-Day (mission 6) first.
+constexpr Level kCampaign[] = {
+    {6, 1}, {6, 2}, {1, 1}, {1, 2}, {1, 3}, {1, 4}, {2, 1}, {2, 2}, {2, 3}, {3, 1},
+    {3, 2}, {3, 3}, {4, 1}, {4, 2}, {4, 3}, {5, 1}, {5, 2}, {5, 3}, {5, 4},
+};
+constexpr int kStages[7] = {0, 4, 3, 3, 3, 4, 2};  // CShellMenu::CheckIfThisIsTheLastLevelForTheMission
+
+int g_mission = -1;  // -1: no --level; 0: list
+int g_stage = 0;
+int g_endAfter = 0;    // --end-level: game updates into the level
+int g_retryAfter = 0;  // --retry-level
+int g_updates = 0;
+bool g_started = false;  // --level started this process's level
+
+}  // namespace
+
+namespace pc {
+
+bool parseLevel(const std::string& text, int* mission, int* stage) {
+  if (text == "list") {
+    *mission = 0;
+    *stage = 0;
+    return true;
+  }
+  char* end = nullptr;
+  const long n = std::strtol(text.c_str(), &end, 10);
+  if (!text.empty() && *end == '\0' && n >= 1 && n <= 19) {
+    *mission = kCampaign[n - 1].mission;
+    *stage = kCampaign[n - 1].stage;
+    return true;
+  }
+  if (!text.empty() && (*end == '_' || *end == '-') && n >= 1 && n <= 6) {
+    char* end2 = nullptr;
+    const long s = std::strtol(end + 1, &end2, 10);
+    if (end[1] != '\0' && *end2 == '\0' && s >= 1 && s <= kStages[n]) {
+      *mission = static_cast<int>(n);
+      *stage = static_cast<int>(s);
+      return true;
+    }
+  }
+  return false;
+}
+
+void initStartLevel(const Options& options) {
+  // A process the game started again (a level ended) goes on as the game says.
+  if (options.level.empty() || !options.restartState.empty()) {
+    return;
+  }
+  parseLevel(options.level, &g_mission, &g_stage);
+  g_endAfter = options.endLevel;
+  g_retryAfter = options.retryLevel;
+}
+
+int levelUpdates() { return g_updates; }
+
+}  // namespace pc
+
+extern "C" {
+
+BOOL pcStartLevel(PCLevelNameFn name, int* mission, int* stage) {
+  if (g_mission == 0) {
+    for (int i = 0; i < 19; ++i) {
+      const Level& l = kCampaign[i];
+      const char* text = name(l.mission, l.stage);
+      std::printf("%2d  %d_%d  data/%d/%d_%d/level.viv  %s\n", i + 1, l.mission, l.stage, l.mission, l.mission,
+                  l.stage, text != nullptr ? text : "");
+    }
+    std::fflush(nullptr);
+    std::_Exit(0);
+  }
+  if (g_mission < 0) {
+    return FALSE;
+  }
+  const char* text = name(g_mission, g_stage);
+  std::fprintf(stderr, "--level: starting %d_%d %s\n", g_mission, g_stage, text != nullptr ? text : "");
+  *mission = g_mission;
+  *stage = g_stage;
+  g_started = true;
+  return TRUE;
+}
+
+int pcEndLevel(void) {
+  ++g_updates;
+  if (!g_started) {
+    return -1;
+  }
+  if (g_endAfter != 0 && g_updates == g_endAfter) {
+    std::fprintf(stderr, "--end-level: ending the level as completed after %d updates\n", g_updates);
+    return 1;
+  }
+  if (g_retryAfter != 0 && g_updates == g_retryAfter) {
+    std::fprintf(stderr, "--retry-level: playing the level again after %d updates\n", g_updates);
+    return 0;
+  }
+  return -1;
+}
+
+}  // extern "C"

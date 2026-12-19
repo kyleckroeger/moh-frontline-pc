@@ -41,13 +41,13 @@ target_include_directories(moh_game PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/includ
 # The host's main() calls it.
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
-add_executable(moh_frontline main.cpp options.cpp restart.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
+add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp frame_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
   draw_tags.cpp
   fingerprint.cpp crash.cpp profiler.cpp
   game_memory.cpp game_data.cpp moh_frontline.rc)
 set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest")
 target_link_libraries(moh_frontline PRIVATE moh_game pc_sdk
-  aurora::core aurora::os aurora::gx aurora::vi aurora::dvd aurora::card aurora::pad aurora::si aurora::mtx)
+  aurora::core aurora::os aurora::gx aurora::vi aurora::dvd aurora::card aurora::pad aurora::si aurora::mtx psapi)
 
 # The .exe and the DLLs it needs, alone in a folder that runs from anywhere.
 set(_dist "${PROJECT_BINARY_DIR}/moh-frontline")
