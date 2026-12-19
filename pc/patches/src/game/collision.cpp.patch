@@ -1,6 +1,18 @@
 --- a/src/game/collision.cpp
 +++ b/src/game/collision.cpp
-@@ -196,6 +196,9 @@
+@@ -101,6 +101,11 @@
+ static SClsnContact g_aClsnContacts[300];
+ static dwi::CFactory<SClsnContact, SClsnContact*> g_contactPool("Collision Contact Pool", g_aClsnContacts, 300);
+ 
++// PC: the end of the contact pool, for CSoldierObject::OnCollision's walk through it (Soldier_object.cpp).
++const SClsnContact* pcClsnContactsEnd() {
++    return g_aClsnContacts + 300;
++}
++
+ extern "C" int sprintf(char*, const char*, ...);
+ 
+ class CCollision;
+@@ -196,6 +201,9 @@
          float start = m_time;
          float lo = 0.0f;
          float hi = start;
@@ -10,7 +22,7 @@
          static const int MAX_NUM_LOOPS = (int)(1.0f / TIME_STEP_EPSILON) + 1;
          int i;
          for (i = 1; i <= MAX_NUM_LOOPS; i++) {
-@@ -232,7 +235,7 @@
+@@ -232,7 +240,7 @@
              sprintf(message, "\n\tContact search failed (inner loop): %d of %d iterations", i, MAX_NUM_LOOPS);
              isCSFWarningEnabled = false;
          }
@@ -19,7 +31,7 @@
          if (controller)
              controller->Halt();
          m_first->AttemptUpdate(0.0f);
-@@ -243,8 +246,8 @@
+@@ -243,8 +251,8 @@
          m_second->AttemptUpdate(0.0f);
          m_second->CommitUpdate();
          g_scene.ExcludeCollision(*m_first, *m_second, 10);
