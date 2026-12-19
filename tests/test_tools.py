@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import game_flags  # noqa: E402
 import game_src  # noqa: E402
 import gen_sources  # noqa: E402
+import golden  # noqa: E402
 import layout_check  # noqa: E402
 import level_smoke  # noqa: E402
 import make_icon  # noqa: E402
@@ -205,6 +206,54 @@ class LevelSmoke(unittest.TestCase):
             self.assertTrue(Path(d, "f.png").read_bytes().startswith(b"\x89PNG"))
             self.assertGreater(stats["magenta"], 0)
             self.assertGreater(stats["black"], 0)
+
+
+class Golden(unittest.TestCase):
+    def fingerprints(self, frames, change_at=None, what=1):
+        """Made-up fp.txt contents; from change_at on, game memory (what=1) or the globals (what=2) differ."""
+        out = {}
+        for f in range(1, frames + 1):
+            changed = change_at is not None and f >= change_at
+            memory = f * 7919 + (1 if changed and what == 1 else 0)
+            globals_ = f * 104729 + (1 if changed and what == 2 else 0)
+            out[f] = (golden.combine(memory, globals_), memory, globals_,
+                      ["%04x" % ((memory + g) & 0xFFFF if g == 3 else g) for g in range(16)])
+        return out
+
+    def test_script_is_fixed_in_frame_order_and_fits_a_command_line(self):
+        for level in level_smoke.CAMPAIGN:
+            script = golden.golden_script(level)
+            self.assertEqual(script, golden.golden_script(level))
+            frames = [int(p.split(":")[0].split("-")[0]) for p in script.split(",")]
+            self.assertEqual(frames, sorted(frames))
+            self.assertLess(frames[-1], golden.level_frames(level))
+            self.assertLess(len(script), 16000)
+        self.assertNotEqual(golden.golden_script("1_1"), golden.golden_script("1_2"))
+
+    def test_same_run_matches_and_a_change_is_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "1_1.txt")
+            path.write_text(golden.golden_text("1_1", 1200, self.fingerprints(1200)))
+            g = golden.read_golden(str(path))
+            self.assertEqual(int(g["frames"]), 1200)
+            self.assertIsNone(golden.compare(g, self.fingerprints(1200)))
+            d1 = golden.compare(g, self.fingerprints(1200, change_at=700, what=1))
+            self.assertEqual((d1["first"], d1["checkpoint"]), (700, 1000))
+            self.assertIn("game memory (12-16 MB)", d1["differs"])
+            d2 = golden.compare(g, self.fingerprints(1200, change_at=1100, what=2))
+            self.assertEqual((d2["first"], d2["checkpoint"]), (1100, 1200))
+            self.assertEqual(d2["differs"], ["the game's globals"])
+            self.assertEqual(golden.compare(g, self.fingerprints(800))["missing"], 801)
+
+    def test_pointers_decode_by_name(self):
+        image = golden.Image.__new__(golden.Image)
+        image.by_hash = {golden.fnv1a("g_scene") & 0xFFFFFF: "g_scene"}
+        image.globals, image.offsets = [(0x40, "g_camera")], [0x40]
+        self.assertEqual(image.decode(0xA5A5000000001234), "mem+0x1234")
+        self.assertEqual(image.decode((golden.fnv1a("g_scene") & 0xFFFFFF) << 24 | 0xE0 | 0x5A5A << 48),
+                         "&g_scene+0xe0")
+        self.assertEqual(image.decode(0x5A5C << 48 | 0x48), "&g_camera+0x8")
+        self.assertEqual(image.decode(0xC3C3 << 48 | 2), "host#2")
 
 
 class Release(unittest.TestCase):

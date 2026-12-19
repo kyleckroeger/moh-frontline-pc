@@ -140,6 +140,8 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/sdk_surface.py` | Lists every GameCube SDK function and global the game uses, and what provides each one on PC |
 | `tools/level_smoke.py` | Plays every campaign level for a few thousand frames in lockstep with a simple input script and reports, per level, whether it started, crashes, hangs, warnings, CPU time per frame and memory, with frame dumps as PNG |
 | `tools/trace_compare.py` | Compares two parity traces (`--trace`, or the original's in Dolphin's log), lined up at level starts: integers and events exactly, floats within tolerances, with the first difference in context. `--legacy` compares the decomp's older TRACE logs |
+| `tools/golden.py` | Plays every campaign level with a fixed script and checks that game state stays the same, frame by frame, against `tests/golden` (see below) |
+| `tests/golden` | The golden fingerprints: per level, hashes of game state from a lockstep run (no game data) |
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |
 | `tools/make_icon.py` | Draws the placeholder icon, `pc/main/moh_frontline.ico`: a plain star, no game artwork. Replace the `.ico` to use your own |
@@ -178,8 +180,8 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 
 `--lockstep` makes a run repeatable. Game time stands still while game code runs, and moves only when the game waits, straight to the next retrace, sound frame or alarm, so the same `--press` script gives the same game every run, as fast as the PC can go. It plays no sound.
 
-- `--fingerprint FILE` writes a hash of game state every frame: all of game memory and the game's globals, which the game's source files keep in sections of their own (`.gdata`, `.gbss`). Compare two runs' files to check they match, for example with extra frames on and off. Pointers count as what they point to: a place in game memory or in the game's globals, a symbol in the `.exe`'s symbol table, or a string literal's text. So two builds that play the same give the same fingerprints. Only memory written since the frame before is hashed again; `--fingerprint-full` hashes all of it every frame, which must give the same file.
-- `--dump-memory F+F...,PREFIX` writes game state at those frames as the fingerprint sees it (`PREFIX<F>.bin`, `.gdata.bin`, `.gbss.bin`), to find where two runs differ.
+- `--fingerprint FILE` writes a hash of all of game memory every frame. Compare two runs' files to check they match, for example with extra frames on and off.
+- `--dump-memory F+F...,PREFIX` writes game memory at those frames, to find where two runs differ.
 - If a lockstep run stops making progress, it prints where the game is stuck.
 - `--blend-test A,B,...` checks blending between updates: every game frame is presented as it is, then drawn again with objects and the camera at each alpha (0: where they were an update earlier, 1: the frame's own) and read back. Results go to `blend_test.csv` in the `--dump-frames` folder, the worst 64-pixel tiles at alpha 0 to `blend_tiles.csv`, with the pictures every `--dump-every` frames. At alpha 1 the picture must be identical to the game's; at alpha 0 it should be close to the frame before. `--blend-test-what` picks what moves: `objects`, `camera` (its position), `turn` (its rotation), or `none`, as a list (all three by default). `--blend-test-from N` starts at frame N. At exit it checks every blended matrix: its translation on the segment between the two updates, its rotation orthonormal, its normals the inverse transpose.
 - `--motion-log FILE` writes each game frame's camera position, how far it moved since the frame before, and any cut the game reported.
@@ -192,6 +194,21 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 - `python3 tools/level_smoke.py` runs every level that way, four at a time, headless (`--help` for its options).
 - Parity runs, to compare the port with the original in Dolphin, replay the decomp's route scripts as its test probes do there. `--input-script FILE` plays a route (`extern/decomp/research/movies/route_*.txt`) on the controllers, one step per game update, with every frame 3 retraces long and the game's `rand` seeded as on the GameCube (`--frame-vsyncs N` and `--seed S` change them). `--route-level L` makes the menus' new game start level L, as the decomp's level probes do (`1_2` to `6_2`, `7_1` to `7_8` for a two-player match, `1_3_carry`). `--trace FILE` writes the decomp's parity trace: the player, AI, objectives, random generators and level events. `python3 tools/trace_compare.py A B` lines two traces up at level starts and reports the first difference; floats are exact unless `--tol` says otherwise.
 - `FRAME:key=NAME` holds a key or mouse button through its binding (`bindings.ini`'s names: `key=R`, `key=Left Ctrl`, `key=Mouse1`, `key=Wheel Up`), for as long as a button press lasts. The script replaces the real keyboard and mouse.
+
+#### Golden fingerprints
+
+`python3 tools/golden.py check` proves that a change leaves the game playing exactly as before. It plays each of the 19 campaign levels for 6000 frames (10,000 for 6_1, whose landing craft takes that long to reach the beach) in lockstep, headless and four at a time (about 3 minutes in all), with a fixed input script that dismisses the briefing screens, then walks, stops, strafes, turns and looks with the mouse, fires bursts, reloads, uses, crouches, jumps, throws a grenade, hits with the weapon, switches weapons and aims (`python3 tools/golden.py script` prints it). Each frame's fingerprint is compared with the level's file in `tests/golden`. Per level it reports `identical`, or the first frame that differs and, at the next checkpoint (every 500 frames), whether game memory (which 4 MB of it) or the game's globals differ.
+
+```sh
+python3 tools/golden.py check --exe /mnt/c/.../moh_frontline.exe --disc 'C:\path\to\disc image.iso' \
+    --runs /mnt/c/.../golden-runs [--template /mnt/c/.../user-folder] [--levels 1,2,6_1...]
+```
+
+- Builds that only change the port's code or data give the same fingerprints (see `--fingerprint` above), so the files stay valid until something changes what the game does.
+- When a change is meant to change the game (a decomp fix, say), check first, explain every difference, then `python3 tools/golden.py record` (the same options) writes new files to commit with it.
+- `--reference-exe` names what differs: give it a build of the commit the golden files come from, and for each level that differs it plays both builds to the first differing frame, dumps their state and lists the game's globals that differ by symbol, and the regions of game memory that differ, with pointers decoded (`&g_scene+0xe0`, `mem+0x1234`).
+- The run folder (`--runs`, on a Windows drive) keeps each level's output and fingerprints. Each level gets a fresh user folder: empty, or a copy of `--template`.
+- A golden file holds only hashes: the low 8 bits of each frame's fingerprint, and at each checkpoint the full hashes and a hash of every frame's full hash so far, so a difference between checkpoints is never missed.
 
 ### Profiling
 

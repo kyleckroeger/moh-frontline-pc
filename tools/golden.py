@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+"""Golden fingerprints: play every campaign level in lockstep with a fixed script, and check game state is unchanged.
+
+    python3 tools/golden.py record --exe /mnt/c/.../moh_frontline.exe --disc 'C:\\...\\disc.iso' \\
+        --runs /mnt/c/.../golden-runs [--template /mnt/c/.../user-template] [--levels 1,2,6_1...]
+    python3 tools/golden.py check  (the same options) [--reference-exe /mnt/c/.../old/moh_frontline.exe]
+
+Each level starts with --level, plays its script (golden_script) for a fixed number of frames with --lockstep and
+--fingerprint, four games at a time, headless. `record` writes tests/golden/<level>.txt; `check` plays again and
+compares, per level: identical, or the first frame that differs, whether game memory or the game's globals differ
+(and which 4 MB of game memory) at the next checkpoint. With --reference-exe (a build of the commit the golden files
+come from) it also plays that build to the first differing frame, dumps both states and names what differs: the
+game's globals by symbol, game memory by region, with pointers decoded.
+
+Fingerprints count pointers by what they point to (pc/main/fingerprint.cpp), so a build that plays the same as the
+one recorded gives the same files. A golden file holds hashes only: per frame the low 8 bits of the hash of all game
+state; every CHECKPOINT frames and at the end the full hashes, of game memory, the globals and each 4 MB of game
+memory, and a hash of every frame's full hash so far. Run folders (--runs, on a Windows drive) keep each level's
+output (out.txt) and fingerprints (fp.txt).
+"""
+
+import argparse
+import bisect
+import concurrent.futures
+import hashlib
+import os
+import random
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import level_smoke  # noqa: E402
+from level_smoke import CAMPAIGN, level_id, windows_path, kill_leftovers  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GOLDEN = os.path.join(ROOT, "tests", "golden")
+FORMAT = 1
+FRAMES = 6000
+# Levels that need longer to reach play: in 6_1 the landing craft reaches the beach near frame 7000. (6_2 started
+# with --level has an empty rifle, 0/0, so its script never fires a shot: Plan to version 1, Milestone 2.)
+LEVEL_FRAMES = {"6_1": 10000}
+CHECKPOINT = 500
+PER_LINE = 64  # per-frame hashes on a line
+
+# Where a level's script starts: past loading (the first update in a level is near frame 105, level_smoke).
+START = 150
+
+
+def level_frames(level):
+    return LEVEL_FRAMES.get(level, FRAMES)
+
+
+def golden_script(level, frames=None):
+    """The level's input script: --press items. Fixed per level (its own seed for turns), played from START.
+
+    Briefing and objective screens: A every 100 frames for 1200 frames. Then it walks forward with pauses, turns
+    with the mouse every 120 frames, looks up and down a little, strafes, fires bursts, reloads, uses, crouches and
+    stands, jumps, throws a grenade, hits with the weapon, switches weapons and back, and aims.
+    """
+    frames = frames or level_frames(level)
+    rng = random.Random("golden:" + level)
+    items = []
+
+    def add(frame, what, to=None):
+        if frame < frames:
+            items.append((frame, "%d-%d:%s" % (frame, min(to, frames), what) if to is not None else "%d:%s" % (frame, what)))
+
+    for f in range(START, START + 1200, 100):
+        add(f, "a")
+    play = START + 300
+    f = play
+    while f < frames:  # walk, stop a moment, walk on
+        add(f, "forward", f + 700)
+        f += 800
+    side = rng.choice(("strafeleft", "straferight"))
+    for f in range(play + 200, frames, 400):
+        add(f, side, f + 59)
+        side = "straferight" if side == "strafeleft" else "strafeleft"
+    for f in range(play + 100, frames, 120):
+        add(f, "mousex=%d" % (rng.choice((-1, 1)) * rng.randrange(150, 900)))
+    for f in range(play + 160, frames, 600):  # look up or down, and back
+        pitch = rng.choice((-120, -60, 60, 120))
+        add(f, "mousey=%d" % pitch)
+        add(f + 240, "mousey=%d" % -pitch)
+    for f in range(play + 50, frames, 90):
+        add(f, "key=Mouse1", f + 19)
+    for f in range(play + 400, frames, 600):
+        add(f, "key=R")
+    for f in range(play + 30, frames, 250):
+        add(f, "key=E")
+    for f in range(play + 900, frames, 1500):
+        add(f, "key=Left Ctrl")
+        add(f + 300, "key=Left Ctrl")
+    for f in range(play + 500, frames, 700):
+        add(f, "key=Space")
+    for f in range(play + 1300, frames, 2500):
+        add(f, "key=F", f + 40)
+    for f in range(play + 650, frames, 800):
+        add(f, "key=Q")
+    for f in range(play + 2000, frames, 3000):
+        add(f, "key=Wheel Down")
+        add(f + 500, "key=Wheel Up")
+    for f in range(play + 2800, frames, 3000):
+        add(f, "key=Mouse2", f + 90)
+    return ",".join(text for _, text in sorted(items))
+
+
+def script_id(level, frames):
+    return hashlib.sha1(golden_script(level, frames).encode()).hexdigest()[:16]
+
+
+def combine(h, v):
+    return ((h ^ v) * 0x9E3779B97F4A7C15 + 0x632BE59BD9B4E019) & 0xFFFFFFFFFFFFFFFF
+
+
+def read_fingerprints(path):
+    """fp.txt: {frame: (all, memory, globals, [16 per 4 MB])}."""
+    out = {}
+    with open(path) as f:
+        for line in f:
+            p = line.split()
+            if len(p) < 4:
+                continue
+            out[int(p[0])] = (int(p[1], 16), int(p[2], 16), int(p[3], 16), p[4:])
+    return out
+
+
+def golden_text(level, frames, fps):
+    lines = ["# Golden fingerprints (tools/golden.py): hashes of game state, no game data.",
+             "format %d" % FORMAT, "level %s" % level, "frames %d" % frames, "script %s" % script_id(level, frames)]
+    chain = 0
+    row = []
+    for frame in range(1, frames + 1):
+        h = fps.get(frame)
+        if h is None:
+            raise ValueError("%s: no fingerprint for frame %d" % (level, frame))
+        chain = combine(chain, h[0])
+        row.append("%02x" % (h[0] & 0xFF))
+        if len(row) == PER_LINE or frame == frames:
+            lines.append("f %d %s" % (frame - len(row) + 1, "".join(row)))
+            row = []
+        if frame % CHECKPOINT == 0 or frame == frames:
+            lines.append("c %d %016x %016x %016x %016x %s" % (frame, chain, h[0], h[1], h[2], " ".join(h[3])))
+    return "\n".join(lines) + "\n"
+
+
+def read_golden(path):
+    g = {"short": {}, "checks": {}}
+    with open(path) as f:
+        for line in f:
+            p = line.split()
+            if not p or p[0].startswith("#"):
+                continue
+            if p[0] == "f":
+                first = int(p[1])
+                for i in range(0, len(p[2]), 2):
+                    g["short"][first + i // 2] = int(p[2][i:i + 2], 16)
+            elif p[0] == "c":
+                g["checks"][int(p[1])] = {"chain": int(p[2], 16), "all": int(p[3], 16), "memory": int(p[4], 16),
+                                          "globals": int(p[5], 16), "groups": p[6:]}
+            else:
+                g[p[0]] = p[1]
+    return g
+
+
+def compare(golden, fps):
+    """Where a run's fingerprints differ from a golden file's: None if they don't."""
+    frames = int(golden["frames"])
+    chain = 0
+    first = None
+    for frame in range(1, frames + 1):
+        h = fps.get(frame)
+        if h is None:
+            return {"missing": frame, "first": first}
+        chain = combine(chain, h[0])
+        if first is None and (h[0] & 0xFF) != golden["short"].get(frame):
+            first = frame
+        check = golden["checks"].get(frame)
+        if check is not None and (chain != check["chain"] or first is not None):
+            what = []
+            if h[1] != check["memory"]:
+                groups = [i for i, (a, b) in enumerate(zip(h[3], check["groups"])) if a != b]
+                what.append("game memory (%s)" % ", ".join("%d-%d MB" % (4 * i, 4 * i + 4) for i in groups))
+            if h[2] != check["globals"]:
+                what.append("the game's globals")
+            return {"first": first, "checkpoint": frame, "differs": what or ["nothing at the checkpoint"],
+                    "short_hashes_matched": first is None}
+    return None
+
+
+def run_level(args, exe, level, run, frames, extra=(), stop=None):
+    """Plays the level's script for frames (stopping at stop, if given) and reads its fingerprints."""
+    shutil.rmtree(run, ignore_errors=True)
+    os.makedirs(run)
+    if args.template:
+        shutil.copytree(args.template, os.path.join(run, "user"))
+    else:
+        os.makedirs(os.path.join(run, "user"))
+    run_win = windows_path(run)
+    cmd = [exe, "--headless", "--lockstep", "--user", run_win + "\\user", "--level", level, "--exit-after",
+           str(stop or frames), "--fingerprint", run_win + "\\fp.txt", "--press", golden_script(level, frames)]
+    cmd += list(extra)
+    cmd.append(args.disc)
+    start = time.monotonic()
+    result = {"level": level}
+    lines = []
+    stalled_at = None
+    with open(os.path.join(run, "out.txt"), "w") as out:
+        proc = subprocess.Popen(cmd, cwd=run, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                errors="replace", bufsize=1)
+
+        def pump():
+            for line in proc.stdout:
+                out.write(line)
+                lines.append(line.rstrip("\n"))
+        reader = threading.Thread(target=pump, daemon=True)
+        reader.start()
+        while proc.poll() is None:
+            time.sleep(0.5)
+            elapsed = time.monotonic() - start
+            if stalled_at is None and any(level_smoke.STALL in l for l in lines[-50:]):
+                stalled_at = elapsed
+            if (stalled_at is not None and elapsed - stalled_at > 10) or elapsed > args.timeout:
+                kill_leftovers(run_win)
+                result["killed"] = "hang" if stalled_at is not None else "timeout"
+                proc.wait(30)
+                break
+        reader.join(5)
+    result["exit_code"] = proc.returncode
+    result["wall_s"] = round(time.monotonic() - start, 1)
+    result["crash"] = next((l.strip() for l in lines if level_smoke.CRASH.match(l.strip())), None)
+    try:
+        result["fps"] = read_fingerprints(os.path.join(run, "fp.txt"))
+    except OSError:
+        result["fps"] = {}
+    return result
+
+
+# Symbol-aware differences between two dumps (--reference-exe).
+
+def nm(exe):
+    out = subprocess.run([level_smoke.find_tool("llvm-nm") or "llvm-nm", "-n", exe], capture_output=True,
+                         text=True).stdout
+    syms = []
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) == 3 and p[1] in "tTdDbBrR" and p[2][0] not in "$.":
+            syms.append((int(p[0], 16), p[2]))
+    return syms
+
+
+def sections(exe):
+    out = subprocess.run([level_smoke.find_tool("llvm-objdump") or "llvm-objdump", "-h", exe], capture_output=True,
+                         text=True).stdout
+    found = {}
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) >= 4 and p[1].startswith("."):
+            found[p[1]] = (int(p[3], 16), int(p[2], 16))
+    return found
+
+
+def fnv1a(name):
+    h = 2166136261
+    for c in name.encode():
+        h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+class Image:
+    """An .exe's symbols, to name places in the game's globals and decode normalized pointers."""
+
+    def __init__(self, exe):
+        self.syms = nm(exe)
+        secs = sections(exe)
+        self.data = secs.get(".gdata", (0, 0))
+        self.bss = secs.get(".gbss", (0, 0))
+        self.by_hash = {}
+        for _, name in self.syms:
+            self.by_hash.setdefault(fnv1a(name) & 0xFFFFFF, name)
+        self.globals = []  # (offset in the globals as the fingerprint counts them, name)
+        for addr, name in self.syms:
+            if self.data[0] <= addr < self.data[0] + self.data[1]:
+                self.globals.append((addr - self.data[0], name))
+            elif self.bss[0] <= addr < self.bss[0] + self.bss[1]:
+                self.globals.append((self.data[1] + addr - self.bss[0], name))
+        self.globals.sort()
+        self.offsets = [o for o, _ in self.globals]
+
+    def global_at(self, offset):
+        i = bisect.bisect_right(self.offsets, offset) - 1
+        if i < 0:
+            return "?", offset
+        return self.globals[i][1], offset - self.globals[i][0]
+
+    def global_extent(self, name):
+        """Where a global's bytes are: from its offset to the next global's."""
+        if not hasattr(self, "extents"):
+            ends = self.offsets[1:] + [self.data[1] + self.bss[1]]
+            self.extents = {n: (o, e) for (o, n), e in zip(self.globals, ends)}
+        return self.extents.get(name)
+
+    def decode(self, v):
+        tag = v >> 48
+        low = v & 0xFFFFFFFFFFFF
+        if tag == 0xA5A5:
+            return "mem+0x%x" % low
+        if tag == 0x5A5C:
+            name, off = self.global_at(low)
+            return "&%s+0x%x" % (name, off)
+        if tag == 0x5A5A:
+            return "&%s+0x%x" % (self.by_hash.get(low >> 24, "?%06x" % (low >> 24)), low & 0xFFFFFF)
+        if tag == 0x5A5B:
+            return "string#%08x" % (low & 0xFFFFFFFF)
+        if tag == 0xC3C3:
+            return "host#%d" % low
+        return "%08x %08x" % (v & 0xFFFFFFFF, v >> 32)  # two 32-bit words, in memory order
+
+
+def words(data):
+    n = len(data) // 8
+    return struct.unpack("<%dQ" % n, data[:n * 8])
+
+
+def diff_memory(a, b, img_a, img_b, limit=12):
+    wa, wb = words(a), words(b)
+    runs = []
+    start = last = None
+    for i in range(len(wa)):
+        if wa[i] != wb[i]:
+            if start is None or i > last + 4:
+                if start is not None:
+                    runs.append((start, last))
+                start = i
+            last = i
+    if start is not None:
+        runs.append((start, last))
+    out = ["game memory: %d differing regions" % len(runs)]
+    for s, e in runs[:limit]:
+        out.append("  mem+0x%07x..0x%07x (%d bytes): %s" % (
+            s * 8, e * 8 + 8, (e - s + 1) * 8,
+            "; ".join("%s -> %s" % (img_a.decode(wa[i]), img_b.decode(wb[i])) for i in range(s, min(e + 1, s + 3))
+                      if wa[i] != wb[i])))
+    return out
+
+
+def diff_globals(a, b, img_a, img_b, limit=30):
+    """Globals by symbol: each name's bytes in one build against its bytes in the other."""
+    out = []
+    names = [n for _, n in img_a.globals]
+    differing = []
+    for name in names:
+        ea, eb = img_a.global_extent(name), img_b.global_extent(name)
+        if eb is None:
+            differing.append((name, "only in the golden build"))
+            continue
+        ba, bb = a[ea[0]:ea[1]], b[eb[0]:eb[1]]
+        if ba != bb:
+            k = next((i for i in range(min(len(ba), len(bb))) if ba[i] != bb[i]), min(len(ba), len(bb)))
+            k &= ~7
+            va = img_a.decode(struct.unpack_from("<Q", ba, k)[0]) if k + 8 <= len(ba) else "-"
+            vb = img_b.decode(struct.unpack_from("<Q", bb, k)[0]) if k + 8 <= len(bb) else "-"
+            differing.append((name, "+0x%x: %s -> %s" % (k, va, vb)))
+    for _, name in img_b.globals:
+        if img_a.global_extent(name) is None:
+            differing.append((name, "only in the build checked"))
+    out.append("the game's globals: %d symbols differ" % len(differing))
+    out += ["  %s %s" % d for d in differing[:limit]]
+    return out
+
+
+def explain(args, level, frames, frame):
+    """Plays the reference build and the checked one to frame, and names what differs there."""
+    base = os.path.join(args.runs, "explain-" + level)
+    dumps = {}
+    for which, exe in (("golden", args.reference_exe), ("checked", args.exe)):
+        run = os.path.join(base, which)
+        prefix = windows_path(base) + "\\" + which + "\\m"
+        os.makedirs(base, exist_ok=True)
+        run_level(args, exe, level, run, frames, extra=["--dump-memory", "%d,%s" % (frame, prefix)], stop=frame)
+        dumps[which] = [open(os.path.join(run, "m%d%s" % (frame, ext)), "rb").read()
+                        for ext in (".bin", ".gdata.bin", ".gbss.bin")]
+    img_a, img_b = Image(args.reference_exe), Image(args.exe)
+    ga = dumps["golden"][1] + dumps["golden"][2]
+    gb = dumps["checked"][1] + dumps["checked"][2]
+    return diff_globals(ga, gb, img_a, img_b) + diff_memory(dumps["golden"][0], dumps["checked"][0], img_a, img_b)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("action", choices=("record", "check", "script"))
+    ap.add_argument("--exe", help="moh_frontline.exe, a WSL path on a Windows drive")
+    ap.add_argument("--disc", help="the disc image, as a Windows path")
+    ap.add_argument("--runs", help="folder for the runs, on a Windows drive (WSL path)")
+    ap.add_argument("--template", help="user folder to copy into each run (WSL path)")
+    ap.add_argument("--levels", default=",".join(CAMPAIGN), help="levels: 1-19 or MISSION_STAGE, comma-separated")
+    ap.add_argument("--frames", type=int, help="frames to record (default %d, more for %s; check uses the file's)"
+                    % (FRAMES, ", ".join(LEVEL_FRAMES)))
+    ap.add_argument("--golden", default=GOLDEN, help="folder of golden files (default tests/golden)")
+    ap.add_argument("--jobs", type=int, default=4, help="games at once (at most 4)")
+    ap.add_argument("--timeout", type=float, default=900, help="seconds before a run is ended")
+    ap.add_argument("--reference-exe", help="check: a build of the golden files' commit, to name what differs")
+    args = ap.parse_args()
+    levels = [level_id(t.strip()) for t in args.levels.split(",") if t.strip()]
+    if args.action == "script":
+        for level in levels:
+            print("%s: %s" % (level, golden_script(level, args.frames or level_frames(level))))
+        return 0
+    for need in ("exe", "disc", "runs"):
+        if getattr(args, need) is None:
+            ap.error("%s needs --%s" % (args.action, need))
+    args.exe = os.path.abspath(args.exe)
+    args.runs = os.path.abspath(args.runs)
+    if args.reference_exe:
+        args.reference_exe = os.path.abspath(args.reference_exe)
+    os.makedirs(args.runs, exist_ok=True)
+    os.makedirs(args.golden, exist_ok=True)
+    start = time.monotonic()
+
+    def one(level):
+        if args.action == "record":
+            frames = args.frames or level_frames(level)
+        else:
+            path = os.path.join(args.golden, level + ".txt")
+            if not os.path.exists(path):
+                return level, None, "no golden file (%s)" % path
+            golden = read_golden(path)
+            frames = int(golden["frames"])
+            if golden.get("script") != script_id(level, frames):
+                return level, None, "the golden file was recorded with another script: record it again"
+        r = run_level(args, args.exe, level, os.path.join(args.runs, level), frames)
+        r["frames"] = frames
+        problem = r.get("crash") or r.get("killed")
+        if problem:
+            return level, r, "%s (after %d frames)" % (problem, len(r["fps"]))
+        if args.action == "record":
+            if len(r["fps"]) < frames:
+                return level, r, "only %d frames" % len(r["fps"])
+            with open(os.path.join(args.golden, level + ".txt"), "w", newline="\n") as f:
+                f.write(golden_text(level, frames, r["fps"]))
+            return level, r, "recorded"
+        d = compare(golden, r["fps"])
+        if d is None:
+            return level, r, "identical"
+        if "missing" in d:
+            return level, r, "the run stopped at frame %d" % d["missing"]
+        text = "differs from frame %s; at frame %d: %s" % (
+            d["first"] if d["first"] is not None else "? (short hashes all match)", d["checkpoint"],
+            "; ".join(d["differs"]))
+        r["first"] = d["first"] or d["checkpoint"]
+        return level, r, text
+
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(args.jobs, 4))) as pool:
+        for level, r, text in pool.map(one, levels):
+            results[level] = (r, text)
+            print("%s: %s%s" % (level, text, " (%.0f s)" % r["wall_s"] if r else ""), flush=True)
+    failed = [l for l in levels if results[l][1] not in ("identical", "recorded")]
+    if args.action == "check" and args.reference_exe:
+        for level in failed:
+            r = results[level][0]
+            if r and r.get("first"):
+                print("\n%s, frame %d, golden build -> checked build:" % (level, r["first"]), flush=True)
+                for line in explain(args, level, r["frames"], r["first"]):
+                    print(line, flush=True)
+    print("\n%d of %d levels %s in %.0f s" % (len(levels) - len(failed), len(levels),
+                                             "recorded" if args.action == "record" else "identical",
+                                             time.monotonic() - start))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
