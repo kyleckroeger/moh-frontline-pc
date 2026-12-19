@@ -27,20 +27,26 @@ option(PC_GAME_CHECKS "Check every pointer stored in a 32-bit field" ON)
 # The decomp's parity trace (research/probes/parity_trace.cpp), compiled as game code: a copy until the
 # decomp pin moves past the commit that adds it.
 set(PC_PARITY_TRACE "${PROJECT_SOURCE_DIR}/pc/parity/parity_trace.cpp")
-add_library(moh_game OBJECT ${DECOMP_SOURCES} "${PC_PARITY_TRACE}")
+add_library(moh_game OBJECT ${DECOMP_SOURCES})
+# The trace is test code built like the game's, but in a library of its own, linked after it, and with its globals
+# outside the game's sections (PC_NOT_GAME_STATE): adding to it never moves the game's globals or constants, so the
+# golden fingerprints stay valid.
+add_library(moh_parity OBJECT "${PC_PARITY_TRACE}")
+target_compile_definitions(moh_parity PRIVATE PC_NOT_GAME_STATE)
 set_source_files_properties(${DECOMP_SOURCES} "${PC_PARITY_TRACE}" PROPERTIES LANGUAGE CXX)
-target_compile_options(moh_game PRIVATE -x c++ ${DECOMP_GAME_CXX_STD} ${DECOMP_GAME_FLAGS} -w
-  "SHELL:-include \"${DECOMP_GAME_PRELUDE}\"")
-# Local variables the game leaves unset start as zero. On the GameCube they held whatever the stack had, the same every
-# run; here that can be halves of host addresses, which differ each run and end up in game memory when such a value
-# is copied (CVector3's unused fourth float, say).
-target_compile_options(moh_game PRIVATE -ftrivial-auto-var-init=zero)
-if (PC_GAME_CHECKS)
-  target_compile_options(moh_game PRIVATE -UNDEBUG)
-endif ()
-# The port's headers, Aurora's, the game's, then the decomp's (tools/game_flags.py).
-target_include_directories(moh_game PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/include" "${AURORA_DIR}/include"
-  "${PC_GAME_DIR}/include" "${DECOMP_DIR}/include")
+foreach (lib moh_game moh_parity)
+  # -ftrivial-auto-var-init=zero: local variables the game leaves unset start as zero. On the GameCube they held
+  # whatever the stack had, the same every run; here that can be halves of host addresses, which differ each run and
+  # end up in game memory when such a value is copied (CVector3's unused fourth float, say).
+  target_compile_options(${lib} PRIVATE -x c++ ${DECOMP_GAME_CXX_STD} ${DECOMP_GAME_FLAGS} -w
+    "SHELL:-include \"${DECOMP_GAME_PRELUDE}\"" -ftrivial-auto-var-init=zero)
+  if (PC_GAME_CHECKS)
+    target_compile_options(${lib} PRIVATE -UNDEBUG)
+  endif ()
+  # The port's headers, Aurora's, the game's, then the decomp's (tools/game_flags.py).
+  target_include_directories(${lib} PRIVATE "${PROJECT_SOURCE_DIR}/pc/sdk/include" "${AURORA_DIR}/include"
+    "${PC_GAME_DIR}/include" "${DECOMP_DIR}/include")
+endforeach ()
 # The host's main() calls it.
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
@@ -51,7 +57,7 @@ add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp pa
   game_memory.cpp game_data.cpp moh_frontline.rc)
 set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest;${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.ico;${CMAKE_CURRENT_SOURCE_DIR}/version.h")
-target_link_libraries(moh_frontline PRIVATE moh_game pc_sdk
+target_link_libraries(moh_frontline PRIVATE moh_game moh_parity pc_sdk
   aurora::core aurora::os aurora::gx aurora::vi aurora::dvd aurora::card aurora::pad aurora::si aurora::mtx psapi)
 
 # The .exe and the DLLs it needs, alone in a folder that runs from anywhere.

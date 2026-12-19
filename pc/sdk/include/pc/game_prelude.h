@@ -95,8 +95,14 @@ void operator delete[](void*) noexcept __asm__("pcGameDeleteArray");
 
 /* The game's globals go in sections of their own, .gdata and .gbss, where only game code adds to them: a global's
  * place there changes only when game code does (pc::stableAddr32), and a fingerprint of game state can cover them
- * without the port's (pc/main/fingerprint.cpp). Constants and string literals stay in .rdata. */
+ * without the port's (pc/main/fingerprint.cpp). Constants and string literals stay in .rdata. Test code built
+ * like the game's (the parity trace) defines PC_NOT_GAME_STATE to keep its globals out. */
+#ifndef PC_NOT_GAME_STATE
 #pragma clang section data=".gdata" bss=".gbss"
+#endif
+/* A static the port adds to game code (a PC patch's counter, say) is the port's, not the game's: PC_HOST_STATIC keeps
+ * it out of .gdata and .gbss, so adding one never moves the game's globals. */
+#define PC_HOST_STATIC static __attribute__((section(".data")))
 
 /* 32-bit pointer fields in loaded game data, as offsets from game memory, and the
  * byte order of loaded files (pc/game_types.h). */

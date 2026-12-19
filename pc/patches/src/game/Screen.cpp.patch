@@ -17,7 +17,7 @@
      }
      unsigned int frames = g_FrameNum - g_WaitFrameNum;
 +    if (const unsigned int pcFixed = pcParityFrameVsyncs()) {  // PC: --frame-vsyncs, as the decomp's clock probe
-+        static unsigned int pcFrame;
++        PC_HOST_STATIC unsigned int pcFrame;
 +        if (frames > pcFixed && pcFrame > 0)
 +            pcParitySlip(pcFrame, frames);
 +        pcFrame++;

@@ -138,9 +138,11 @@ void loadSymbols(const IMAGE_NT_HEADERS* nt) {
   }
 }
 
-// A string literal at p: printable text up to a NUL, with a NUL (or nothing) before it.
+// A string literal at p: printable text up to a NUL. What comes before it doesn't matter: a literal can follow other
+// constants directly (ShellMenu's " " follows a table), and a pointer into a string's tail is named by that tail, which
+// is as stable.
 bool stringAt(uintptr_t p, size_t& length) {
-  if (p < g_rdata || p >= g_rdataEnd || (p > g_rdata && reinterpret_cast<const char*>(p)[-1] != '\0')) {
+  if (p < g_rdata || p >= g_rdataEnd) {
     return false;
   }
   const char* s = reinterpret_cast<const char*>(p);
