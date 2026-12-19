@@ -67,5 +67,41 @@ add_custom_command(TARGET moh_frontline POST_BUILD
   COMMENT "Moving moh_frontline.exe's debug info to moh_frontline.debug"
   VERBATIM)
 
+# THIRD_PARTY_NOTICES.md and the license texts it names, in the release folder.
+include(FetchContent)
+set(_licenses
+  "${AURORA_DIR}/LICENSE" Aurora.txt
+  "${LLVM_MINGW}/LICENSE.TXT" LLVM.txt
+  "${LLVM_MINGW}/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" mingw-w64-runtime.txt
+  "${LLVM_MINGW}/x86_64-w64-mingw32/share/mingw32/COPYING.winpthreads.txt" winpthreads.txt)
+foreach (_kept IN ITEMS Dawn DirectXShaderCompiler nod magic_enum mssg-mpeg2decode libogc)
+  list(APPEND _licenses "${PROJECT_SOURCE_DIR}/pc/licenses/${_kept}.txt" ${_kept}.txt)
+endforeach ()
+foreach (_dep IN ITEMS sdl3_prebuilt:licenses/SDL3/LICENSE.txt:SDL3 abseil-cpp:LICENSE:abseil imgui:LICENSE.txt:imgui
+    freetype:docs/FTL.TXT:FreeType-FTL fmt:LICENSE:fmt xxhash:LICENSE:xxHash zstd:LICENSE:zstd tracy:LICENSE:Tracy
+    nlohmann_json:LICENSE.MIT:nlohmann_json png:LICENSE:libpng zlib:LICENSE.md:zlib-ng)
+  string(REPLACE ":" ";" _dep "${_dep}")
+  list(GET _dep 0 _name)
+  list(GET _dep 1 _file)
+  list(GET _dep 2 _as)
+  FetchContent_GetProperties(${_name} SOURCE_DIR _source)
+  list(APPEND _licenses "${_source}/${_file}" ${_as}.txt)
+endforeach ()
+set(_copies COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dist}/licenses"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" "${_dist}")
+set(_outputs "${_dist}/THIRD_PARTY_NOTICES.md")
+set(_inputs "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md")
+while (_licenses)
+  list(POP_FRONT _licenses _from _as)
+  if (NOT EXISTS "${_from}")
+    message(FATAL_ERROR "license text not found: ${_from}")
+  endif ()
+  list(APPEND _copies COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_from}" "${_dist}/licenses/${_as}")
+  list(APPEND _outputs "${_dist}/licenses/${_as}")
+  list(APPEND _inputs "${_from}")
+endwhile ()
+add_custom_command(OUTPUT ${_outputs} ${_copies} DEPENDS ${_inputs} COMMENT "Copying third-party notices" VERBATIM)
+add_custom_target(third_party_notices ALL DEPENDS ${_outputs})
+
 # cmake --install build/windows --prefix FOLDER
 install(DIRECTORY "${_dist}/" DESTINATION .)

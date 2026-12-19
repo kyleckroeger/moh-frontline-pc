@@ -211,6 +211,13 @@ class Release(unittest.TestCase):
         self.assertEqual((ROOT / "pc/main/moh_frontline.ico").read_bytes(), make_icon.build(),
                          "pc/main/moh_frontline.ico isn't tools/make_icon.py's: run it, or drop this test for your own icon")
 
+    def test_notices_name_every_license_text(self):
+        notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
+        cmake = (ROOT / "pc/main/CMakeLists.txt").read_text()
+        for kept in (ROOT / "pc/licenses").iterdir():
+            self.assertIn("`%s`" % kept.name, notices)
+            self.assertIn(kept.stem, cmake)
+
 
 if __name__ == "__main__":
     unittest.main()
