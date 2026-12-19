@@ -10,10 +10,12 @@
 //
 // Here a host thread keeps time, by the sound device if there is one, and posts
 // each frame as an interrupt, as vi.cpp does for retraces. The interrupt mixes
-// the voices (mixer.cpp), calls the callback and writes the result out. On the
-// console the effect buses come back two frames late and the DSP works one frame
-// ahead; here it all happens in the frame. Voice allocation and the setters
-// follow the SDK's CPU-side code (AXAlloc.c, AXVPB.c).
+// the voices (mixer.cpp), writes the result out and calls the callback. The
+// effect buses go round three buffers as on the console (AXAux.c): the callback
+// gets each send a frame after it is mixed, and what it leaves comes back a frame
+// after that. The DSP works one frame ahead of the sound being played on the
+// console; here a frame is played as soon as it is mixed. Voice allocation and
+// the setters follow the SDK's CPU-side code (AXAlloc.c, AXVPB.c).
 
 #include <dolphin/ai.h>
 #include <dolphin/ar.h>
@@ -23,6 +25,7 @@
 #include <pc/os.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -50,6 +53,15 @@ void* auxContext;
 pc::ax::Mixer mixer;
 u32 outputMode;  // 0 stereo, 1 Dolby Surround
 bool running;
+
+// The effect buses' buffers (AXAux.c): the DSP writes each frame's sends to one,
+// takes the returns from the next, and the callback works on the third.
+using AuxBuffer = std::array<pc::ax::Samples, 3>;  // left, right, surround
+std::array<AuxBuffer, 3> auxA;
+std::array<AuxBuffer, 3> auxB;
+u32 auxWrite;
+u32 auxRead;
+u32 auxCpu;
 
 const pcAXOutput* output;
 
@@ -125,24 +137,34 @@ void resetVoices() {
   }
 }
 
+void resetAux() {
+  auxA = {};
+  auxB = {};
+  auxWrite = 0;
+  auxRead = 1;
+  auxCpu = 2;
+}
+
+// The DSP's output command saturates the 32-bit left and right to 16 bits; the
+// surround is folded in at the start of the next frame (Mixer::beginFrame).
 void writeOut() {
   using namespace pc::ax;
   s16 samples[kFrameSamples * 2];
   for (u32 i = 0; i < kFrameSamples; ++i) {
-    // Dolby Surround carries the rear channel in opposite phases.
-    const s32 surround = mixer.bus(kSurround)[i] * 181 / 256;  // -3 dB
-    const s32 left = mixer.bus(kLeft)[i] + surround;
-    const s32 right = mixer.bus(kRight)[i] + (outputMode == 1 ? -surround : surround);
-    samples[i * 2] = static_cast<s16>(std::clamp(left, -32768, 32767));
-    samples[i * 2 + 1] = static_cast<s16>(std::clamp(right, -32768, 32767));
+    samples[i * 2] = static_cast<s16>(std::clamp(mixer.bus(kLeft)[i], -32768, 32767));
+    samples[i * 2 + 1] = static_cast<s16>(std::clamp(mixer.bus(kRight)[i], -32768, 32767));
   }
   output->write(samples, kFrameSamples);
 }
 
-void addBuses(int from) {
+// One effect bus's turn in the DSP: its sends go out, and the returns from two
+// frames ago are added to the main buses at full level.
+void sendAndReturn(std::array<AuxBuffer, 3>& buffers, int from) {
   for (int b = 0; b < 3; ++b) {
-    for (u32 i = 0; i < kFrameSamples; ++i) {
-      mixer.bus(b)[i] += mixer.bus(from + b)[i];
+    buffers[auxWrite][b] = mixer.bus(from + b);
+    const pc::ax::Samples& back = buffers[auxRead][b];
+    for (u32 i = 0; i < pc::ax::kFrameSamples; ++i) {
+      mixer.bus(b)[i] += back[i];
     }
   }
 }
@@ -152,23 +174,31 @@ void frameHandler(void*) {
   if (running) {
     const auto* aram = static_cast<const u8*>(ARGetStorageAddress());
     const u32 aramSize = aram != nullptr ? ARGetSize() : 0;
-    mixer.beginFrame();
+    mixer.beginFrame(outputMode);
     for (AXVPB& v : voices) {
       if (v.pb.state == 1) {
         mixer.addVoice(v, aram, aramSize);
       }
     }
-    // Without a callback the SDK drops both effect sends. With one, aux B, which
-    // has none of its own, comes back as it was sent.
-    if (auxCallback != nullptr) {
-      s32* buses[3] = {mixer.bus(kAuxALeft).data(), mixer.bus(kAuxARight).data(), mixer.bus(kAuxASurround).data()};
-      auxCallback(buses, auxContext);
-      addBuses(kAuxALeft);
-      addBuses(kAuxBLeft);
+    // Without a callback the SDK drops both effect sends; this SDK tests the aux
+    // A callback for aux B too. Aux B, which has no callback, comes back as sent.
+    const bool effects = auxCallback != nullptr;
+    if (effects) {
+      sendAndReturn(auxA, kAuxALeft);
+      sendAndReturn(auxB, kAuxBLeft);
     }
     if (output != nullptr) {
       writeOut();
     }
+    mixer.endFrame();
+    if (effects) {
+      AuxBuffer& work = auxA[auxCpu];
+      s32* buses[3] = {work[0].data(), work[1].data(), work[2].data()};
+      auxCallback(buses, auxContext);
+    }
+    auxWrite = (auxWrite + 1) % 3;
+    auxRead = (auxRead + 1) % 3;
+    auxCpu = (auxCpu + 1) % 3;
   }
   const std::lock_guard lock(clockLock);
   if (running && driverReports) {
@@ -264,6 +294,7 @@ void AXInit(void) {
     NoInterrupts off;
     resetVoices();
     mixer = {};
+    resetAux();
     auxCallback = nullptr;
     auxContext = nullptr;
     running = true;
@@ -341,7 +372,9 @@ AXVPB* AXAcquireVoice(u32 priority, void (*callback)(void*), u32 userContext) {
       return nullptr;
     }
     removeFromStack(p);
-    mixer.cutOff(*p);
+    if (p->pb.state == 1) {
+      mixer.cutOff(*p);
+    }
     if (p->callback != nullptr) {
       p->callback(p);
     }
@@ -358,7 +391,9 @@ void AXFreeVoice(AXVPB* p) {
   if (p->priority == 0) {
     return;  // already free: the SDK's debug build asserts, its release build corrupts its lists
   }
-  mixer.cutOff(*p);
+  if (p->pb.state == 1) {
+    mixer.cutOff(*p);
+  }
   removeFromStack(p);
   setDefaults(p);
   pushStack(p, 0);

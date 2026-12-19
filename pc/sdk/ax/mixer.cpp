@@ -108,22 +108,39 @@ void ramp(u16& volume, u16 delta) {
 
 }  // namespace
 
-void Mixer::beginFrame() {
+// The GameCube's DSP microcode (axDspSlave, the decomp's DSPCode.c) shows the
+// arithmetic: command 0 fills each bus from the studio's start and step, command
+// 7 (or 0x11 in Dolby Surround mode) then overwrites left and right with the
+// surround that command 14 kept from the frame before, at full level, and clears
+// surround. So on the console the depop fade survives only on the effect buses.
+void Mixer::beginFrame(u32 mode) {
   for (int b = 0; b < kBuses; ++b) {
-    s32 level = fading_[b];
-    // 20 a sample at most, as the SDK does it.
-    const s32 step = std::clamp(level / static_cast<s32>(kFrameSamples), -20, 20);
+    // __AXDepopFade: at most 20 a sample, and less than 160 left is dropped.
+    s32 level = 0;
+    s32 step = 0;
+    if (depop_[b] / static_cast<s32>(kFrameSamples) != 0) {
+      level = depop_[b];
+      step = std::clamp(depop_[b] / static_cast<s32>(kFrameSamples), -20, 20);
+      depop_[b] -= step * static_cast<s32>(kFrameSamples);
+    } else {
+      depop_[b] = 0;
+    }
     for (s32& sample : buses_[b]) {
       sample = level;
-      level = step != 0 ? level - step : level - (level > 0) + (level < 0);
+      level -= step;
     }
-    fading_[b] = level;
+  }
+  for (u32 i = 0; i < kFrameSamples; ++i) {
+    const s32 surround = surround_[i];
+    buses_[kLeft][i] = mode == 0 ? surround : -surround;
+    buses_[kRight][i] = surround;
+    buses_[kSurround][i] = 0;
   }
 }
 
 void Mixer::cutOff(const AXVPB& voice) {
   for (int b = 0; b < kBuses; ++b) {
-    fading_[b] += last_[voice.index][b];
+    depop_[b] += last_[voice.index][b];
     last_[voice.index][b] = 0;
   }
 }
@@ -191,9 +208,9 @@ void Mixer::addVoice(AXVPB& voice, const u8* aram, u32 aramSize) {
   pb.src.currentAddressFrac = static_cast<u16>(position);
   pb.src.last_samples[2] = static_cast<u16>(previous);
   pb.src.last_samples[3] = static_cast<u16>(latest);
-  if (pb.state != 1) {
-    cutOff(voice);
-  }
+  // A voice that plays to its end gets no depop fade on the console; its last
+  // level stays for AXSetVoiceState(0) or AXFreeVoice to fade, as the DSP's
+  // dpop fields do (AXVPB.c, AXAlloc.c).
 }
 
 }  // namespace pc::ax

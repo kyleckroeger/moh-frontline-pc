@@ -351,17 +351,20 @@ TEST(ax, ramps_volume) {
   CHECK(v->pb.mix.vR == 0);
 }
 
+// The callback gets each frame's send a frame late, and what it leaves is added
+// to the next frame (AXAux.c's three buffers): two frames from send to return.
+static std::vector<s32> g_sent;
 static void addToLeft(void* buses, void*) {
   s32* left = static_cast<s32**>(buses)[0];
-  CHECK(left[100] == 1000);  // the voice's send
+  g_sent.push_back(left[100]);
   for (int i = 0; i < 160; ++i) {
-    left[i] = 7;
+    left[i] = 7 * static_cast<s32>(g_sent.size());
   }
   ++g_frames;
   OSWakeupThread(&g_queue);
 }
 
-TEST(ax, effect_send_returns) {
+TEST(ax, effect_send_returns_two_frames_late) {
   fillPcm(0x1000, 1600, 4000);
   startRecording();
   AXRegisterAuxACallback(addToLeft, nullptr);
@@ -369,23 +372,64 @@ TEST(ax, effect_send_returns) {
   setVolume(v, 0x8000, 0x8000, 0x8000);
   v->pb.mix.vAuxAL = 0x2000;
   v->pb.mixerCtrl = 1;
-  waitFrames(1);
-  CHECK(g_left[100] == 4007);
-  CHECK(g_right[100] == 4000);
+  waitFrames(3);
+  CHECK((g_sent == std::vector<s32>{0, 1000, 1000}));
+  CHECK(g_left[100] == 4000);
+  CHECK(g_left[260] == 4007);  // the first callback's
+  CHECK(g_left[420] == 4014);
+  CHECK(g_right[420] == 4000);
 }
 
-TEST(ax, cut_off_voice_fades) {
+// The voice's last level on aux A, as the callback sees it.
+static std::vector<s32> g_auxLeft;
+static void recordAuxLeft(void* buses, void*) {
+  const s32* left = static_cast<s32**>(buses)[0];
+  g_auxLeft.insert(g_auxLeft.end(), left, left + 160);
+  ++g_frames;
+  OSWakeupThread(&g_queue);
+}
+
+// On the console the depop fade only reaches the effect buses: the surround fold
+// overwrites left and right after it (Mixer::beginFrame).
+TEST(ax, cut_off_voice_fades_on_the_effect_buses) {
   fillPcm(0x1000, 1600, 8000);
   startRecording();
+  AXRegisterAuxACallback(recordAuxLeft, nullptr);
   AXVPB* v = play(10, true, 0x1000, 0x1000, 0x1000 + 1599, 1.0f);
   setVolume(v, 0x8000, 0x8000, 0x8000);
+  v->pb.mix.vAuxAL = 0x8000;
+  v->pb.mixerCtrl = 1;
   waitFrames(1);
   AXSetVoiceState(v, 0);
   waitFrames(5);
-  for (size_t i = 2; i < g_left.size(); ++i) {
-    CHECK(std::abs(g_left[i] - g_left[i - 1]) <= 20);
+  CHECK(g_left[159] == 8000);
+  CHECK(g_left[160] == 0);
+  CHECK(g_auxLeft[319] == 8000);  // the send, a frame late
+  CHECK(g_auxLeft[320] == 8000);  // the fade: 20 a sample
+  CHECK(g_auxLeft[321] == 7980);
+  for (size_t i = 321; i < g_auxLeft.size(); ++i) {
+    CHECK(std::abs(g_auxLeft[i] - g_auxLeft[i - 1]) <= 20);
   }
-  CHECK(g_left.back() == 0);
+  CHECK(g_auxLeft.back() == 0);  // under 160 left is dropped
+}
+
+// The surround comes back on both sides a frame later, at its full level, and
+// on the left inverted in Dolby Surround mode (the DSP's commands 7 and 0x11).
+TEST(ax, surround_folds_into_the_next_frame) {
+  fillPcm(0x1000, 1600, 6000);
+  startRecording();
+  AXVPB* v = play(10, true, 0x1000, 0x1000, 0x1000 + 1599, 1.0f);
+  setVolume(v, 0x8000, 0, 0);
+  v->pb.mix.vS = 0x4000;
+  v->pb.mixerCtrl = 4;
+  waitFrames(2);
+  CHECK(g_left[100] == 0);
+  CHECK(g_left[260] == 3000);
+  CHECK(g_right[260] == 3000);
+  AXSetMode(1);
+  waitFrames(2);
+  CHECK(g_left[580] == -3000);
+  CHECK(g_right[580] == 3000);
 }
 
 // A device that plays 80 samples whenever it is asked how many are left.

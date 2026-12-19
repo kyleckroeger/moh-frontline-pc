@@ -49,7 +49,8 @@ if (PC_BUILD_TESTS)
     card.init_takes_codes_from_disc
     ax.aux_callback_every_5_ms ax.late_frames_are_made_up ax.quit_and_init_again ax.voices_end
     ax.plays_pcm_at_its_volume ax.resamples_linearly ax.plays_adpcm ax.adpcm_loops_with_its_context
-    ax.ramps_volume ax.effect_send_returns ax.cut_off_voice_fades ax.device_paces_the_frames
+    ax.ramps_volume ax.effect_send_returns_two_frames_late ax.cut_off_voice_fades_on_the_effect_buses
+    ax.surround_folds_into_the_next_frame ax.device_paces_the_frames
     ax.late_frames_come_at_one_safe_point
     ax.looping_voice_goes_round ax.higher_priority_takes_the_oldest_voice
     ptr32.layout_matches_the_file ptr32.round_trip_and_null ptr32.relocates_a_loaded_file
