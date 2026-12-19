@@ -64,7 +64,8 @@ first run (README: Controls).
   --dump-every N     write every Nth frame (default 60)
   --dump-audio FILE  write the sound to FILE as a .wav
   --exit-after N     stop after N frames
-  --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,...
+  --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,..., or hold them
+                     from one frame through another: FROM-TO:BUTTON (a press lasts 6 frames)
                      (start a b x y z l r up down left right lookleft lookright lookup lookdown, and
                      forward back strafeleft straferight on the main stick), keys and mouse buttons
                      through their bindings: FRAME:key=NAME (R, Left Ctrl, Mouse1, Wheel Up...), and

@@ -8,6 +8,7 @@ namespace pc {
 void updateKeyboardPad(int frame);
 
 // Buttons to press at given frames, as FRAME:BUTTON,... (the --press option),
+// or held through a range of frames as FROM-TO:BUTTON,
 // keys and mouse buttons as FRAME:key=NAME (bindings.ini's names), and mouse
 // motion, as FRAME:mousex=N or FRAME:mousey=N: N counts, all of it at that
 // frame (x right, y down). False if the list is malformed. Replaces the

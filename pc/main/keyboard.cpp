@@ -18,6 +18,7 @@ constexpr s8 kStick = 127;
 
 struct Press {
   int frame;
+  int frames;  // how long it's held
   u16 button;
   s8 lookX;
   s8 lookY;
@@ -85,19 +86,32 @@ bool setScriptedPresses(const std::string& list) {
     at = end + 1;
     char* rest = nullptr;
     const long frame = std::strtol(item.c_str(), &rest, 10);
-    if (rest == item.c_str() || *rest != ':' || frame < 0) {
+    if (rest == item.c_str() || frame < 0) {
+      return false;
+    }
+    int frames = kPressFrames;
+    if (*rest == '-') {  // FROM-TO: held from FROM through TO
+      char* to = nullptr;
+      const long last = std::strtol(rest + 1, &to, 10);
+      if (to == rest + 1 || last < frame) {
+        return false;
+      }
+      frames = static_cast<int>(last - frame + 1);
+      rest = to;
+    }
+    if (*rest != ':') {
       return false;
     }
     if (parseMouseMove(rest + 1, static_cast<int>(frame))) {
-      g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0});  // scripted from here on: the keyboard is replaced
+      g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0, 0});  // scripted from here on: the keyboard is replaced
       continue;
     }
     const std::string what = rest + 1;
     if (what.rfind("key=", 0) == 0) {
-      if (!addScriptedKey(static_cast<int>(frame), kPressFrames, what.substr(4))) {
+      if (!addScriptedKey(static_cast<int>(frame), frames, what.substr(4))) {
         return false;
       }
-      g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0});
+      g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0, 0});
       continue;
     }
     const Name* found = nullptr;
@@ -109,7 +123,8 @@ bool setScriptedPresses(const std::string& list) {
     if (found == nullptr) {
       return false;
     }
-    g_presses.push_back({static_cast<int>(frame), found->button, found->lookX, found->lookY, found->moveX, found->moveY});
+    g_presses.push_back(
+        {static_cast<int>(frame), frames, found->button, found->lookX, found->lookY, found->moveX, found->moveY});
   }
   return true;
 }
@@ -127,7 +142,7 @@ void updateKeyboardPad(int frame) {
   if (!g_presses.empty()) {
     PADStatus pad{};
     for (const Press& press : g_presses) {
-      if (frame >= press.frame && frame < press.frame + kPressFrames) {
+      if (frame >= press.frame && frame < press.frame + press.frames) {
         pad.button |= press.button;
         pad.substickX = static_cast<s8>(std::clamp(pad.substickX + press.lookX, -128, 127));  // presses can overlap
         pad.substickY = static_cast<s8>(std::clamp(pad.substickY + press.lookY, -128, 127));

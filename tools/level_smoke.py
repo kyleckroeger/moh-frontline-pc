@@ -59,22 +59,19 @@ def windows_path(path):
 
 
 def press_script(frames, start=150):
-    """The scripted input, from `start` (frames are presented frames; a press lasts 6)."""
+    """The scripted input, from `start`: presented frames; a press lasts 6, FROM-TO holds."""
     p = []
     for f in range(start, min(frames, start + 1200), 100):
-        p.append("%d:a" % f)
+        p.append((f, "%d:a" % f))
     walk = start + 300
-    for f in range(walk, frames, 6):
-        p.append("%d:forward" % f)
+    p.append((walk, "%d-%d:forward" % (walk, frames)))
     for f in range(walk + 100, frames, 150):
-        p.append("%d:lookleft" % f)
+        p.append((f, "%d:lookleft" % f))
     for f in range(walk + 200, frames, 400):
-        for g in range(f, min(f + 60, frames), 6):
-            p.append("%d:strafeleft" % g)
+        p.append((f, "%d-%d:strafeleft" % (f, min(f + 59, frames))))
     for f in range(walk + 50, frames, 45):
-        p.append("%d:key=Mouse1" % f)
-    p.sort(key=lambda s: int(s.split(":")[0]))
-    return ",".join(p)
+        p.append((f, "%d:key=Mouse1" % f))
+    return ",".join(text for _, text in sorted(p))
 
 
 def find_tool(name):

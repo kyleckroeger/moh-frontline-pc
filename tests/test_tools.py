@@ -191,7 +191,7 @@ class LevelSmoke(unittest.TestCase):
         self.assertEqual(len(level_smoke.CAMPAIGN), 19)
 
     def test_press_script_is_in_frame_order(self):
-        frames = [int(p.split(":")[0]) for p in level_smoke.press_script(2000).split(",")]
+        frames = [int(p.split(":")[0].split("-")[0]) for p in level_smoke.press_script(2000).split(",")]
         self.assertEqual(frames, sorted(frames))
         self.assertLess(frames[-1], 2000)
 
