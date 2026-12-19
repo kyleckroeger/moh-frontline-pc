@@ -145,13 +145,14 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |
 | `tools/make_icon.py` | Draws the placeholder icon, `pc/main/moh_frontline.ico`: a plain star, no game artwork. Replace the `.ico` to use your own |
+| `.github/workflows/build.yml` | The automatic build on GitHub (see Automatic builds) |
 | `THIRD_PARTY_NOTICES.md` | The third-party software in a release, its licenses and what they ask of a release |
 
 `sdk_surface.py` reads the original executable, so it needs your own copy of the game: pass `--elf` with the path to `Moh2RelGC.elf`, which the decomp's `tools/import_disc.py` extracts.
 
 ## Building
 
-The port is a 64-bit Windows program, cross-compiled from WSL with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw). Clone with submodules (`git clone --recursive`, or `git submodule update --init` in an existing clone). You need CMake 3.25+, Ninja and Python 3 in WSL, and llvm-mingw unpacked as `build/tools/llvm-mingw` (or set `LLVM_MINGW` to its folder).
+The port is a 64-bit Windows program, cross-compiled from WSL with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw). Clone with submodules (`git clone --recursive`, or `git submodule update --init` in an existing clone). You need CMake 3.25+, Ninja and Python 3 in WSL, and llvm-mingw unpacked as `build/tools/llvm-mingw` (or set `LLVM_MINGW` to its folder): release [20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215), `llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz`.
 
 ```sh
 cmake -S . -B build/windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/windows-x64.cmake
@@ -167,6 +168,10 @@ The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_
 ```
 
 It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the GameCube's fused multiply-add rounds as FMA3 does, and the game's movement and collision need the same results. The `.exe` isn't signed, so Windows' Smart App Control may block it.
+
+### Automatic builds
+
+GitHub Actions builds every push and pull request the same way (`.github/workflows/build.yml`): the `.exe` is cross-compiled on Linux with the same llvm-mingw, checked against its SHA-256, and the Python tests run there. The test programs it builds are Windows programs, so `ctest` runs them on a Windows runner. Each run keeps the release folder and, separately, `moh_frontline.debug` as downloadable artifacts for 7 days. No game data is involved. If the decomp submodule's repository is ever made private, add a repository secret `DECOMP_TOKEN` holding a token that can read it.
 
 ### Resolution
 
