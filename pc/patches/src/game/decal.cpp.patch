@@ -1,6 +1,16 @@
 --- a/src/game/decal.cpp
 +++ b/src/game/decal.cpp
-@@ -99,6 +99,7 @@
+@@ -76,7 +76,9 @@
+ #include "game/SClsnContact.h"
+ 
+ #undef fabs
++#ifndef TARGET_PC  // PC: the host's math.h (pc/game_prelude.h) has it
+ inline double fabs(double x) { return __fabs(x); }
++#endif
+ 
+ float MathFunRandomReal(float, float);
+ float MathFunRandomRealSigned(float, float);
+@@ -99,6 +101,7 @@
  #include "game/CBulletDecalManager.h"
  
  #include "game/DwiHashMap.h"
@@ -8,7 +18,7 @@
  
  static BulletDecal g_DecalList[512];
  static CMatrix g_Ident(true);
-@@ -316,6 +317,7 @@
+@@ -316,6 +319,7 @@
  }
  
  void CBulletDecalTextureBin::Link(CDmaTag*, CDmaPacket& packet) {
@@ -16,7 +26,7 @@
      m_texture.Load(packet, 0);
      GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
      BulletDecal* decal = m_decals;
-@@ -329,7 +331,9 @@
+@@ -329,7 +333,9 @@
          SendVertex(decal->m_vertices[2]);
          SendVertex(decal->m_vertices[3]);
      }

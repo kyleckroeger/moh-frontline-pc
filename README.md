@@ -194,7 +194,7 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `extern/decomp` | The decompilation, pinned as a submodule |
 | `extern/aurora` | Aurora, pinned as a submodule |
 | `pc/main` | The executable: window, disc (finding, choosing and checking it), sound output, keyboard and mouse, `settings.ini`, the log file, crash reports and dumps, and options for scripted test runs |
-| `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, and the audio mixer (AX). For memory cards it only passes the disc's game and maker codes to Aurora, which does the rest |
+| `pc/sdk` | GameCube SDK code Aurora doesn't provide: OS threads, mutexes, message queues and alarms, video timing, disc reads, controller sampling, and the audio mixer (AX). For memory cards it only passes the disc's game and maker codes to Aurora, which does the rest. Also the GameCube C library's maths (`sin`, `pow`, `sqrt` and the rest), so game code gets the original's results to the last bit |
 | `pc/patches` | Changes to game source that only the PC needs, one patch per file. A static a patch adds is `PC_HOST_STATIC` (see Golden fingerprints) |
 | `pc/licenses` | License texts for third-party code whose sources don't carry one in the form the release needs; the build copies them, and the others, into the release folder |
 | `pc/aurora/aurora.patch` | The port's changes to Aurora, such as redrawing a frame from a turned view. CMake applies it to `extern/aurora`; after editing there, save it with `git -C extern/aurora diff > pc/aurora/aurora.patch` |
@@ -208,6 +208,7 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/sdk_surface.py` | Lists every GameCube SDK function and global the game uses, and what provides each one on PC |
 | `tools/level_smoke.py` | Plays every campaign level for a few thousand frames in lockstep with a simple input script and reports, per level, whether it started, crashes, hangs, warnings, CPU time per frame and memory, with frame dumps as PNG |
 | `tools/trace_compare.py` | Compares two parity traces (`--trace`, or the original's in Dolphin's log), lined up at level starts: integers and events exactly, floats within tolerances, with the first difference in context. `--legacy` compares the decomp's older TRACE logs |
+| `tools/msl_math_vectors.py` | Runs the original executable's maths functions in a small Gekko interpreter and writes their results as test values for the port's (`pc/sdk/tests/msl_math_vectors.inc`) |
 | `tools/golden.py` | Plays every campaign level with a fixed script and checks that game state stays the same, frame by frame, against `tests/golden` (see below) |
 | `tests/golden` | The golden fingerprints: per level, hashes of game state from a lockstep run (no game data) |
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
@@ -235,7 +236,7 @@ The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_
 .\moh_frontline.exe "C:\path\to\disc image.iso"
 ```
 
-It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the GameCube's fused multiply-add rounds as FMA3 does, and the game's movement and collision need the same results. The `.exe` isn't signed, so Windows' Smart App Control may block it.
+It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the GameCube's fused multiply-add rounds as FMA3 does, and the game's movement and collision need the same results. For the same reason the game's `sin`, `atan2`, `pow`, `sqrtf` and so on are the GameCube C library's, not Windows'. The `.exe` isn't signed, so Windows' Smart App Control may block it.
 
 ### Automatic builds
 

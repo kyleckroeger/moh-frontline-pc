@@ -1,0 +1,12 @@
+fdlibm 5.3, Sun Microsystems' freely distributable maths library, as Metrowerks' MSL C library builds it for the
+GameCube. The port's maths functions (pc/sdk/msl/math.cpp: sin, cos, tan, atan, atan2, acos, asin, pow, fmod,
+floor) are ported from the decompilation's sources of it. Its notice:
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================

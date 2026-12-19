@@ -87,7 +87,7 @@ set(_licenses
   "${LLVM_MINGW}/LICENSE.TXT" LLVM.txt
   "${LLVM_MINGW}/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" mingw-w64-runtime.txt
   "${LLVM_MINGW}/x86_64-w64-mingw32/share/mingw32/COPYING.winpthreads.txt" winpthreads.txt)
-foreach (_kept IN ITEMS Dawn DirectXShaderCompiler nod magic_enum mssg-mpeg2decode libogc)
+foreach (_kept IN ITEMS Dawn DirectXShaderCompiler nod magic_enum mssg-mpeg2decode libogc fdlibm)
   list(APPEND _licenses "${PROJECT_SOURCE_DIR}/pc/licenses/${_kept}.txt" ${_kept}.txt)
 endforeach ()
 foreach (_dep IN ITEMS sdl3_prebuilt:licenses/SDL3/LICENSE.txt:SDL3 abseil-cpp:LICENSE:abseil imgui:LICENSE.txt:imgui

@@ -1,0 +1,12 @@
+--- a/src/game/hearingvolume.cpp
++++ b/src/game/hearingvolume.cpp
+@@ -23,7 +23,9 @@
+ class CProjectileBullet;
+ class BPDLightVolume;
+ 
++#ifndef TARGET_PC  // PC: the host's math.h (pc/game_prelude.h) has it
+ inline double fabs(double x) { return __fabs(x); }
++#endif
+ 
+ #include "game/CVector3.h"
+ #include "game/CMatrix.h"

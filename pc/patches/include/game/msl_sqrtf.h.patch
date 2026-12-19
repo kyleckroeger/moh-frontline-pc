@@ -5,7 +5,7 @@
  #define GAME_MSL_SQRTF_H
  
 -#ifndef _MATH_H_ // the SDK's math.h (include/dolphin-sdk/libc) has the same definition
-+#if !defined(_MATH_H_) && !defined(TARGET_PC) // the PC's is in pc/game_prelude.h; the SDK's math.h (include/dolphin-sdk/libc) has the same definition
++#if !defined(_MATH_H_) || defined(TARGET_PC) // the SDK's math.h (include/dolphin-sdk/libc) has the same definition; on PC the host's math.h, which defines _MATH_H_ too, doesn't, and pc/game_prelude.h names this pcSqrtf
  
  extern inline float sqrtf(float x) {
      const double _half = .5;

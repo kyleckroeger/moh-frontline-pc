@@ -1,6 +1,16 @@
 --- a/src/game/devicemgr.cpp
 +++ b/src/game/devicemgr.cpp
-@@ -268,10 +268,12 @@
+@@ -52,7 +52,9 @@
+ int PADReset(unsigned int);
+ }
+ 
++#ifndef TARGET_PC  // PC: the host's math.h (pc/game_prelude.h) has it
+ inline double fabs(double x) { return __fabs(x); }
++#endif
+ 
+ // The file's statics (.sdata, .sbss): the button pairs folded into the two
+ // extra axes (values from the original) and the connected-pad bits.
+@@ -268,10 +270,12 @@
          scale = 0.8 * ratio + 1.0;
          sx *= scale;
          sy *= scale;

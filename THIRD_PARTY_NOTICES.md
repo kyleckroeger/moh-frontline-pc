@@ -40,6 +40,7 @@ game.
 | [Tracy](https://github.com/wolfpld/tracy) client, built with profiling off | 0.14.1 | BSD-3-Clause | `Tracy.txt` |
 | [JSON for Modern C++](https://github.com/nlohmann/json) | 3.12.0 | MIT | `nlohmann_json.txt` |
 | mpeg2decode, the MPEG Software Simulation Group's MPEG-2 decoder, which the game's movie decoder is adapted from | | MSSG notice (see below) | `mssg-mpeg2decode.txt` |
+| fdlibm, Sun's maths library as the GameCube's C library (MSL) builds it, which the port's maths functions are ported from | 5.3 | Sun's notice: keep it | `fdlibm.txt` |
 | LLVM's libc++, libc++abi, libunwind and compiler-rt, from [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | LLVM 23.1.8 | Apache-2.0 with LLVM Exceptions | `LLVM.txt` |
 | The MinGW-w64 runtime and winpthreads, from llvm-mingw | | Mostly public domain; parts need their notices kept | `mingw-w64-runtime.txt`, `winpthreads.txt` |
 
@@ -62,6 +63,7 @@ decompilation, which is dedicated to the public domain under CC0 1.0, except the
   promote the port.
 - **MSSG notice:** keep the disclaimer. It also warns that MPEG-2 implementations were subject to patent royalties;
   the MPEG-2 video patents have since expired.
+- **fdlibm:** keep Sun's notice, which `fdlibm.txt` and `pc/sdk/msl/math.cpp` carry.
 - **Dawn's third-party parts.** `webgpu_dawn.dll` also contains code from Dawn's `third_party` folder (among
   them Abseil, SPIRV-Tools, SPIRV-Headers and the Vulkan headers and utility libraries, under Apache-2.0 and MIT)
   and Tint. The prebuilt package ships no license files for them, so `Dawn.txt` has only Dawn's own license.

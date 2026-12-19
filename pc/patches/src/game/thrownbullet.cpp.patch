@@ -11,3 +11,13 @@
      int m_count;
  };
  
+@@ -233,7 +233,9 @@
+     }
+ }
+ 
++#ifndef TARGET_PC  // PC: the host's math.h (pc/game_prelude.h) has it
+ inline double fabs(double x) { return __fabs(x); }
++#endif
+ #define RANDF ((float)rand() / 32767.0f)
+ 
+ void CThrownBullet::Init(EThrownBulletTypes type, ThrownBulletProperties_struct* properties, const CVector3& position,

@@ -1,0 +1,14 @@
+--- a/src/game/line.cpp
++++ b/src/game/line.cpp
+@@ -19,9 +19,11 @@
+ #include "game/CLine3.h"
+ 
+ 
++#ifndef TARGET_PC  // PC: the host's math.h (pc/game_prelude.h) has it
+ inline double fabs(double x) {
+     return __fabs(x);
+ }
++#endif
+ 
+ bool CLine3::IsDegenerate() const {
+     return GetLengthSq() < 1e-12f;

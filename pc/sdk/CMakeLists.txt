@@ -19,7 +19,10 @@ add_library(pc_sdk STATIC
   gx/gx.cpp
   gx/gx_data.cpp
   os/script_ptr.cpp
+  msl/math.cpp
 )
+# MSL's maths rounds a*b+c once where MWCC fused it, as FMA3 does (msl/math.cpp).
+set_source_files_properties(msl/math.cpp PROPERTIES COMPILE_OPTIONS "-mfma;-ffp-contract=on")
 target_include_directories(pc_sdk PUBLIC include "${AURORA_DIR}/include")
 target_compile_definitions(pc_sdk PUBLIC TARGET_PC)
 target_compile_options(pc_sdk PRIVATE -Wall -Wextra)
@@ -29,7 +32,7 @@ if (PC_BUILD_TESTS)
   add_executable(pc_sdk_tests tests/main.cpp tests/os_tests.cpp tests/vi_tests.cpp tests/dvd_tests.cpp
     tests/system_tests.cpp tests/card_tests.cpp tests/game_types_tests.cpp tests/ax_tests.cpp tests/gfx_tests.cpp
     tests/lockstep_tests.cpp tests/fake_dvd.cpp tests/fake_card.cpp tests/fake_game_heap.cpp tests/fake_aram.cpp
-    tests/blend_tests.cpp ../main/blend_math.cpp)
+    tests/blend_tests.cpp ../main/blend_math.cpp tests/msl_math_tests.cpp)
   target_link_libraries(pc_sdk_tests PRIVATE pc_sdk)
   target_compile_options(pc_sdk_tests PRIVATE -UNDEBUG)  # the 32-bit pointer checks
   set(PC_SDK_TESTS
@@ -66,7 +69,8 @@ if (PC_BUILD_TESTS)
     blend.alpha_0_and_1_give_back_the_two_matrices blend.alpha_comes_from_time_and_stays_between_0_and_1
     blend.inverse_transpose blend.normals_follow_as_the_inverse_transpose
     blend.compose_with_normal_matches_compose_and_blended_normal blend.limits_reject_long_moves_and_turns
-    blend.eye_change_moves_the_frame_befores_eye_space_into_this_ones)
+    blend.eye_change_moves_the_frame_befores_eye_space_into_this_ones
+    msl.matches_the_original_machine_code msl.known_fdlibm_values msl.nan_is_msls msl.sqrt_is_newtons)
   foreach (name IN LISTS PC_SDK_TESTS)
     add_test(NAME ${name} COMMAND pc_sdk_tests ${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 10)

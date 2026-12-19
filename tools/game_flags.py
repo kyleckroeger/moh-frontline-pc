@@ -38,7 +38,8 @@ the decomp's include/dolsdk2001 and include/dolphin-sdk, which are GameCube
 layouts), then the game's headers and last the decomp's include/. The game's sources and
 headers are the generated copy in build/gen/game (tools/game_src.py), where `long` is
 32 bits and the port's patches are applied. The C library is the
-host's; the decomp's include/dolphin-sdk/libc is not used.
+host's, but for its maths, which is MSL's (pc/sdk/msl/math.cpp, named in
+game_prelude.h); the decomp's include/dolphin-sdk/libc is not used.
 """
 import os
 from pathlib import Path
