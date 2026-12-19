@@ -79,6 +79,7 @@ struct Options {
   int frameVsyncs = -1;     // every frame N retraces long; -1: 3 with --input-script, else as the game runs
   long long seed = -1;      // rand's seed; -1: 0x1234 with --input-script, else the game's (the clock at boot)
   std::string routeLevel;   // the decomp's level probe: the new game starts this level (parity.hpp)
+  std::string dvdSchedule;  // a reference trace whose disc reads' ends the lockstep run repeats (parity.hpp)
 };
 
 constexpr int kOriginalHeight = 448;  // the game's EFB: 640x448 (NTSC 480 lines less 16 each side)

@@ -14,6 +14,8 @@
  *   The game's rand is MSL's, as on the GameCube, with or without it.
  * - --route-level: the level probes' CShellMenu::Get_currentMission and
  *   Get_currentStage.
+ * - --dvd-schedule: each disc read ends at the update it ended at in Dolphin
+ *   (pc/dvd.h), where it takes time; lockstep's reads take none.
  * - --trace: the decomp's parity trace (research/probes/parity_trace.cpp, a copy in
  *   pc/parity), called after every pad update.
  *
@@ -30,6 +32,10 @@ struct PADStatus;
 /* From iPAD_update: TRUE if --input-script filled the four controllers' status
  * for this update, so the real pad is skipped. */
 BOOL pcParityPad(struct PADStatus* status);
+
+/* From PAD_update, before iPAD_update: with --dvd-schedule, ends the disc reads that
+ * had ended before this pad read in Dolphin. */
+void pcParityBeforePad(void);
 
 /* From PAD_update, after iPAD_update: writes the trace for this update and counts it. */
 void pcParityUpdate(void);
@@ -64,6 +70,10 @@ void pcParityTrace(const char* format, ...);
  * game's state every `every` updates, and events as they happen. */
 void ParityTraceSetEvery(unsigned int every);
 void ParityTraceUpdate(unsigned int update);
+/* A disc read has ended (its callback is about to run), and the retraces since the
+ * last pad read, for --dvd-schedule. */
+void ParityTraceDvd(unsigned int update);
+unsigned int ParityTraceVsyncsSincePad(void);
 
 #ifdef __cplusplus
 }

@@ -1,5 +1,7 @@
 #include "parity.hpp"
 
+#include <pc/dvd.h>
+#include <pc/os.h>
 #include <pc/parity.h>
 
 #include <dolphin/pad.h>
@@ -45,6 +47,15 @@ int g_routeMission = 0;
 int g_routeStage = 0;
 
 std::FILE* g_trace = nullptr;
+
+// --dvd-schedule: when each disc read ended in the reference, as the update and the
+// retraces since that update's pad read (the trace's D lines), for this start of the program.
+struct DvdEnd {
+  unsigned update;
+  unsigned vi;
+};
+std::vector<DvdEnd> g_dvdEnds;
+bool g_dvdScheduled = false;
 
 // The buttons' bits in PADStatus (input_script.py's BUTTONS).
 u16 buttonBit(const std::string& name) {
@@ -195,6 +206,89 @@ bool parseScript(const std::string& path, int* traceEvery) {
   return true;
 }
 
+// The D lines of the boot-th start of the program (its "PT u B" line) in a trace or Dolphin log.
+bool parseDvdSchedule(const std::string& path, unsigned boot) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file) {
+    std::fprintf(stderr, "--dvd-schedule: can't read %s\n", path.c_str());
+    return false;
+  }
+  // The D lines of a start come before its B line (they are printed first in update 0).
+  std::vector<std::vector<DvdEnd>> boots(1);
+  bool sawB = false;
+  std::string line;
+  while (std::getline(file, line)) {
+    const size_t at = line.find("PT ");
+    if (at == std::string::npos) {
+      continue;
+    }
+    unsigned update = 0;
+    unsigned n = 0;
+    unsigned vi = 0;
+    char kind = 0;
+    if (std::sscanf(line.c_str() + at, "PT %u %c", &update, &kind) != 2) {
+      continue;
+    }
+    if (kind == 'B') {
+      if (sawB) {
+        boots.emplace_back();
+      }
+      sawB = true;
+    } else if (kind == 'D' && std::sscanf(line.c_str() + at, "PT %u D n=%u vi=%u", &update, &n, &vi) == 3) {
+      if (sawB && update == 0 && !boots.back().empty() && boots.back().back().update > 0) {
+        boots.emplace_back();  // the next start's reads, before its B line
+        sawB = false;
+      }
+      boots.back().push_back({update, vi});
+    }
+  }
+  if (boot >= boots.size()) {
+    std::fprintf(stderr, "--dvd-schedule: %s has no start %u\n", path.c_str(), boot);
+    return false;
+  }
+  g_dvdEnds = boots[boot];
+  return true;
+}
+
+// Whether the read-th disc read may end now: the game has reached the update and retrace
+// it ended at in the reference. Reads past the schedule's end, or while the game has
+// stopped reading the pad for 10 s (it never does in the reference), end at once.
+bool g_atPad = false;  // in pcParityBeforePad: every read that ended before this pad read may end
+
+BOOL dvdReady(u32 read) {
+  if (read >= g_dvdEnds.size()) {
+    return TRUE;
+  }
+  const DvdEnd& end = g_dvdEnds[read];
+  if (g_update > end.update || (g_atPad && g_update == end.update)) {
+    return TRUE;
+  }
+  const unsigned vi = ParityTraceVsyncsSincePad();
+  return (g_update == end.update && vi >= end.vi) || vi > 600 ? TRUE : FALSE;
+}
+
+void dvdEnded() {
+  if (g_trace != nullptr) {
+    ParityTraceDvd(g_update);
+  }
+}
+
+// How many times the program has started before this one: the B lines the trace has so far.
+unsigned bootsSoFar(const std::string& trace) {
+  std::ifstream file(trace, std::ios::binary);
+  unsigned boots = 0;
+  std::string line;
+  while (std::getline(file, line)) {
+    unsigned update = 0;
+    char kind = 0;
+    const size_t at = line.find("PT ");
+    if (at != std::string::npos && std::sscanf(line.c_str() + at, "PT %u %c", &update, &kind) == 2 && kind == 'B') {
+      ++boots;
+    }
+  }
+  return boots;
+}
+
 }  // namespace
 
 namespace pc {
@@ -247,6 +341,19 @@ bool initParity(const Options& options, bool restarted) {
                  options.routeLevel.c_str());
     return false;
   }
+  if (!options.dvdSchedule.empty()) {
+    if (options.trace.empty()) {
+      // The trace keeps the retrace count of the last pad read, and counts the program's starts.
+      std::fprintf(stderr, "--dvd-schedule needs --trace\n");
+      return false;
+    }
+    const unsigned boot = restarted ? bootsSoFar(options.trace) : 0;  // before this start's B line
+    if (!parseDvdSchedule(options.dvdSchedule, boot)) {
+      return false;
+    }
+    g_dvdScheduled = true;
+  }
+  pcDVDSetParityHooks(g_dvdScheduled ? dvdReady : nullptr, options.trace.empty() ? nullptr : dvdEnded);
   if (!options.trace.empty()) {
     // A level's end starts the process again, as the GameCube loads the program again: the trace goes on.
     g_trace = std::fopen(options.trace.c_str(), restarted ? "ab" : "wb");
@@ -302,6 +409,18 @@ BOOL pcParityPad(PADStatus* status) {
     }
   }
   return TRUE;
+}
+
+void pcParityBeforePad(void) {
+  if (!g_dvdScheduled || !pcOSIsLockstep()) {
+    return;
+  }
+  // The game spent no time here that Dolphin spent: the reads that ended meanwhile there end now,
+  // and their interrupts run before the pad is read.
+  g_atPad = true;
+  pcDVDReleaseHeld();
+  g_atPad = false;
+  pcOSSafePoint();
 }
 
 void pcParityUpdate(void) {

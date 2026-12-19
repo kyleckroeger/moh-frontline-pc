@@ -31,6 +31,7 @@ records at the same updates. It prints how far the position and angles are apart
 and where each first exceeds the printed precision.
 """
 import argparse
+import collections
 import json
 import re
 import struct
@@ -39,6 +40,10 @@ import sys
 LINE = re.compile(r"PT (\d+) (\w+)(.*)$")
 SLIP = re.compile(r"\bSLIP (\d+) (\d+)")
 MARKERS = ("level", "gamestate")
+PERIODIC = ("S", "P", "W", "A")  # written every N updates, at updates that are multiples of N
+# Fields that differ by design: when a disc read ended in retraces after the pad read (the port
+# ends a read Dolphin ended late in an update at that update's pad read instead).
+IGNORED = {("D", "vi")}
 
 
 def float_of(bits):
@@ -65,12 +70,14 @@ class Record:
         return (self.kind, d.get("event"), d.get("i"), d.get("slot"))
 
 
-def parse(path):
+def parse(path, skip=()):
     records, slips = [], []
     with open(path, errors="replace") as f:
         for number, line in enumerate(f, 1):
             m = LINE.search(line)
             if m:
+                if m.group(2) in skip:
+                    continue
                 records.append(Record(int(m.group(1)), m.group(2), m.group(3), m.group(0).strip(), number))
                 continue
             s = SLIP.search(line)
@@ -121,29 +128,70 @@ def show(value):
     return value
 
 
-def compare(a_path, b_path, tol, tol_default, context, as_json):
-    ra, slips_a = parse(a_path)
-    rb, slips_b = parse(b_path)
+def period(records):
+    """The updates between two state records (S): the trace's N."""
+    updates = sorted({r.update for r in records if r.kind == "S"})
+    gaps = collections.Counter(b - a for a, b in zip(updates, updates[1:]) if b > a)
+    return gaps.most_common(1)[0][0] if gaps else 30
+
+
+def compare(a_path, b_path, tol, tol_default, context, as_json, skip=()):
+    report, lines = compare_files(a_path, b_path, tol, tol_default, context, skip)
+    if as_json:
+        print(json.dumps(report, indent=1, default=str))
+    else:
+        print("\n".join(lines))
+    return 0 if report["ok"] else 1
+
+
+def compare_files(a_path, b_path, tol, tol_default, context, skip=()):
+    ra, slips_a = parse(a_path, skip)
+    rb, slips_b = parse(b_path, skip)
+    return compare_records(ra, rb, slips_a, slips_b, tol, tol_default, context, a_path, b_path)
+
+
+def compare_records(ra, rb, slips_a, slips_b, tol, tol_default, context, a_name="A", b_name="B"):
+    """(report, lines): the comparison of two parsed traces."""
     sa, sb = segments(ra), segments(rb)
-    report = dict(a=a_path, b=b_path, records_a=len(ra), records_b=len(rb), slips_a=len(slips_a),
+    every = period(ra)
+    report = dict(a=a_name, b=b_name, records_a=len(ra), records_b=len(rb), slips_a=len(slips_a),
                   slips_b=len(slips_b), segments=[], first_float_drift=None, first_divergence=None,
-                  first_fields={}, ok=True)
+                  first_fields={}, shifts=[], max_float_diff={}, ok=True)
     lines = []
     out = lines.append
-    out(f"A: {a_path}: {len(ra)} records, {len(sa)} segments, {len(slips_a)} SLIP")
-    out(f"B: {b_path}: {len(rb)} records, {len(sb)} segments, {len(slips_b)} SLIP")
+    out(f"A: {a_name}: {len(ra)} records, {len(sa)} segments, {len(slips_a)} SLIP")
+    out(f"B: {b_name}: {len(rb)} records, {len(sb)} segments, {len(slips_b)} SLIP")
     for i in range(max(len(sa), len(sb))):
         if i >= len(sa) or i >= len(sb):
             extra = sa[i] if i < len(sa) else sb[i]
-            out(f"segment {i}: only in {'A' if i < len(sa) else 'B'}: {extra[0]} at update {extra[1]}")
-            report["ok"] = False
+            out(f"segment {i}: only in {'A' if i < len(sa) else 'B'}: {extra[0]} at update {extra[1]}"
+                " (the other trace ends first)")
             report["segments"].append(dict(index=i, marker=extra[0], only=("A" if i < len(sa) else "B")))
             break
         (ma, ua, xa), (mb, ub, xb) = sa[i], sb[i]
+        last = i == len(sa) - 1 or i == len(sb) - 1
         seg = dict(index=i, marker_a=ma, marker_b=mb, update_a=ua, update_b=ub, shift=ub - ua, compared=0,
                    float_drift=None, divergence=None)
         report["segments"].append(seg)
         head = f"segment {i}: {ma} at update {ua} (B: {ub}, shift {ub - ua:+d})"
+        if ub - ua:
+            report["shifts"].append(dict(segment=i, marker=ma, update_a=ua, shift=ub - ua))
+        # Where the next marker comes later on one side, compare only as far as the earlier one.
+        span = None
+        if i + 1 < len(sa) and i + 1 < len(sb):
+            span = min(sa[i + 1][1] - ua, sb[i + 1][1] - ub)
+            if sa[i + 1][1] - ua != sb[i + 1][1] - ub:
+                xa = [r for r in xa if r.update - ua < span or r.kind == "E" or r is xa[0]]
+                xb = [r for r in xb if r.update - ub < span or r.kind == "E" or r is xb[0]]
+        by_order = False
+        if (ub - ua) % every:
+            # The state records fall at other distances from the marker: compare the events only,
+            # in order (what waits for the script's input happens at the same update on both).
+            xa = [r for r in xa if r.kind not in PERIODIC]
+            xb = [r for r in xb if r.kind not in PERIODIC]
+            seg["periodic"] = "skipped"
+            by_order = True
+            head += ", events only"
         if ma != mb:
             out(head + f"\n  markers differ: A {ma} / B {mb}")
             seg["divergence"] = dict(reason="marker", a=ma, b=mb)
@@ -155,7 +203,10 @@ def compare(a_path, b_path, tol, tol_default, context, as_json):
         for j in range(min(len(xa), len(xb))):
             x, y = xa[j], xb[j]
             seg["compared"] = j + 1
-            if x.update - ua != y.update - ub or x.ident() != y.ident():
+            # Events at the end of a segment whose next marker comes later on one side go with
+            # that marker: compare them in order too.
+            at_end = span is not None and x.update - ua >= span and y.update - ub >= span
+            if (not by_order and not at_end and x.update - ua != y.update - ub) or x.ident() != y.ident():
                 found = (j, "record", f"A has {x.text!r}, B has {y.text!r}")
                 break
             fa, fb = dict(x.fields), dict(y.fields)
@@ -164,12 +215,15 @@ def compare(a_path, b_path, tol, tol_default, context, as_json):
                 break
             bad = []
             for key in fa:
-                if key == "event":
+                if key == "event" or (x.kind, key) in IGNORED:
                     continue
                 c = compare_value(key, fa[key], fb[key], tol, tol_default)
                 if c is None:
                     continue
                 if c[0] == "float":
+                    k = f"{x.kind}.{key}"
+                    if c[1] > report["max_float_diff"].get(k, (0,))[0]:
+                        report["max_float_diff"][k] = (c[1], x.update)
                     if seg["float_drift"] is None:
                         seg["float_drift"] = dict(update_a=x.update, kind=x.kind, field=key, a=show(fa[key]),
                                                   b=show(fb[key]), diff=c[1])
@@ -191,10 +245,15 @@ def compare(a_path, b_path, tol, tol_default, context, as_json):
                 j = min(len(xa), len(xb))
                 longer = "A" if len(xa) > len(xb) else "B"
                 rest = (xa if longer == "A" else xb)[j]
-                found = (j, "length", f"{longer} goes on: {rest.text!r}")
+                shorter = sb if longer == "A" else sa
+                if last and i == len(shorter) - 1:
+                    # One trace ends here (the run stopped): that's no difference.
+                    seg["ended"] = "B" if longer == "A" else "A"
+                else:
+                    found = (j, "length", f"{longer} goes on: {rest.text!r}")
         drift = seg["float_drift"]
         if found is None:
-            out(head + f": {seg['compared']} records equal"
+            out(head + f": {seg['compared']} records equal" + (f", then {seg['ended']} ends" if seg.get("ended") else "")
                 + (f"; floats first differ at update {drift['update_a']} ({drift['kind']}.{drift['field']}: "
                    f"{drift['a']} / {drift['b']})" if drift else "; floats exact"))
             continue
@@ -215,12 +274,13 @@ def compare(a_path, b_path, tol, tol_default, context, as_json):
                 out(f"  {side} {r.line:6d}: {r.text}")
     if report["first_fields"]:
         out("first differing fields: " + ", ".join(f"{k} ({n})" for k, n in sorted(report["first_fields"].items())))
+    if report["max_float_diff"]:
+        out("largest float differences compared: " + ", ".join(
+            f"{k} {d:.3g} (update {u})" for k, (d, u) in sorted(report["max_float_diff"].items(), key=lambda x: -x[1][0])))
+    if report["shifts"]:
+        out("markers shifted: " + ", ".join(f"segment {x['segment']} {x['shift']:+d}" for x in report["shifts"]))
     out("result: " + ("equal within tolerances" if report["ok"] else "DIFFERENT"))
-    if as_json:
-        print(json.dumps(report, indent=1, default=str))
-    else:
-        print("\n".join(lines))
-    return 0 if report["ok"] else 1
+    return report, lines
 
 
 LEGACY = re.compile(r"TRACE (\d+) step \d+ pad ([0-9a-f]{4}) (-?\d+) (-?\d+) (-?\d+) (-?\d+) pos (\S+) (\S+) (\S+) "
@@ -299,12 +359,13 @@ def main():
     ap.add_argument("--tol-default", type=float, default=0.0, help="tolerance for other floats (default 0: exact)")
     ap.add_argument("--context", type=int, default=4, help="records shown before a difference")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
+    ap.add_argument("--skip", default="", help="record kinds to leave out, e.g. D (disc reads' ends)")
     args = ap.parse_args()
     tol = {}
     for t in args.tol:
         key, _, value = t.partition("=")
         tol[key] = float(value)
-    sys.exit(compare(args.a, args.b, tol, args.tol_default, args.context, args.json))
+    sys.exit(compare(args.a, args.b, tol, args.tol_default, args.context, args.json, tuple(args.skip)))
 
 
 if __name__ == "__main__":

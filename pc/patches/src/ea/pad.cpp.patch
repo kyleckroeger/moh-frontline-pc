@@ -8,9 +8,11 @@
  
  extern PADStatus gPadStatus[];
  void iPAD_init(void);
-@@ -18,5 +19,6 @@
+@@ -17,6 +18,8 @@
+ }
  
  void PAD_update(void) {
++    pcParityBeforePad();  // PC: --dvd-schedule, the disc reads that ended before this pad read in Dolphin
      iPAD_update();
 +    pcParityUpdate();  // PC: --trace, after the pad as the decomp's parity trace does
  }
