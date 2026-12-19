@@ -16,4 +16,9 @@ void loadRestartState(const Options& options);
 
 void setRestartArguments(int argc, char** argv, const char* userPath);
 
+// OSResetSystem's hook: the game goes back to boot, as after the GameCube's
+// reset. The process starts itself again with an empty block, so nothing is
+// carried over and --level isn't applied again.
+[[noreturn]] void resetGame();
+
 }  // namespace pc

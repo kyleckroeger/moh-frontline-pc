@@ -1,4 +1,4 @@
-// OS calls with no PC hardware behind them: reset, the sound-mode setting in
+// OS calls with no PC hardware behind them: reset (a host hook), the sound-mode setting in
 // SRAM, the boot ROM's font, and the PowerPC sync instruction.
 
 #include "os_internal.hpp"
@@ -13,6 +13,7 @@
 
 namespace {
 std::atomic<u32> g_soundMode{OS_SOUND_MODE_STEREO};  // the GameCube's default
+void (*g_resetHook)(void) = nullptr;
 }  // namespace
 
 extern "C" {
@@ -25,9 +26,18 @@ BOOL OSGetResetButtonState(void) { return FALSE; }
 // The code a reset passed on; a PC run always starts cold.
 u32 OSGetResetCode(void) { return 0; }
 
+void pcOSSetResetHook(void (*reset)(void)) { g_resetHook = reset; }
+
+// The game is started again from boot. There is no IPL menu to go to, so
+// forceMenu (the memory card manager) starts the game too.
 void OSResetSystem(int reset, u32 resetCode, BOOL forceMenu) {
-  std::fprintf(stderr, "OSResetSystem(%d, %u, %d): exiting\n", reset, resetCode, forceMenu);
+  void (*hook)(void) = g_resetHook;
+  std::fprintf(stderr, "OSResetSystem(%d, %u, %d): %s\n", reset, resetCode, forceMenu,
+               hook != nullptr ? "starting the game again" : "exiting");
   std::fflush(nullptr);
+  if (hook != nullptr) {
+    hook();
+  }
   std::_Exit(0);  // game threads may be parked mid-call; nothing to unwind
 }
 

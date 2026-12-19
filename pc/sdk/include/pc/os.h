@@ -71,6 +71,12 @@ void pcOSAddLockstepClock(OSTime (*due)(void), void (*fire)(void));
  * that thread's host thread id, to print where it is. */
 void pcOSSetStallHook(void (*hook)(unsigned long hostThreadId));
 
+/* What OSResetSystem does: the GameCube goes back to boot (the reset button,
+ * B+X+START, the memory card screen's "manage the card" choice), so the host
+ * starts the game again from nothing. Without a hook, the process exits. The
+ * hook must not return. */
+void pcOSSetResetHook(void (*reset)(void));
+
 /* Names the calling host thread, for debuggers and --profile. */
 void pcNameHostThread(const char* name);
 

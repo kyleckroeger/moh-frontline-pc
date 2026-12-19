@@ -63,6 +63,11 @@ void setRestartArguments(int argc, char** argv, const char* userPath) {
   g_statePath = (std::filesystem::path(userPath) / "restart.bin").string();
 }
 
+void resetGame() {
+  std::memset(g_block, 0, sizeof g_block);
+  pcRestartGame();
+}
+
 }  // namespace pc
 
 extern "C" {

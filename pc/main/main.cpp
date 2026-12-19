@@ -223,6 +223,7 @@ int main(int argc, char** argv) {
 
   pc::setRestartArguments(argc, argv, info.userPath);
   pc::loadRestartState(g_options);
+  pcOSSetResetHook(pc::resetGame);
   pc::initStartLevel(g_options);
   pc::initFrameLog(g_options.frameLog);
   if (g_options.blendTest.empty()) {

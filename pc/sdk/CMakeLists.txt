@@ -68,6 +68,7 @@ if (PC_BUILD_TESTS)
     "os.foreign_call_aborts|isn't running game code"
     "os.wait_for_interrupt_disabled_aborts|interrupts disabled"
     "sys.font_aborts|boot ROM font"
+    "sys.reset_runs_the_hook|reset hook ran"
     "ptr32.outside_game_memory_aborts|outside game memory")
   set(abort_names "")
   foreach (entry IN LISTS PC_SDK_ABORT_TESTS)

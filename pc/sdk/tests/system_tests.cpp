@@ -10,6 +10,9 @@
 
 #include "test.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+
 using test::logIs;
 using test::note;
 
@@ -22,6 +25,15 @@ TEST(sys, sound_mode) {
 }
 
 TEST(sys, font_aborts) { OSInitFont(nullptr); }
+
+// The host's hook starts the game again; it never returns. Here it ends the test with a message.
+TEST(sys, reset_runs_the_hook) {
+  pcOSSetResetHook([] {
+    std::fputs("reset hook ran\n", stderr);
+    std::abort();
+  });
+  OSResetSystem(OS_RESET_HOTRESET, 0, FALSE);
+}
 
 TEST(sys, aram_base) { CHECK(ARGetBaseAddress() == 0x4000); }
 
