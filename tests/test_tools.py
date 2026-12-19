@@ -1,5 +1,6 @@
 """Tests for the Python tools. Run: python3 -m unittest discover -s tests"""
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -254,6 +255,25 @@ class Golden(unittest.TestCase):
                          "&g_scene+0xe0")
         self.assertEqual(image.decode(0x5A5C << 48 | 0x48), "&g_camera+0x8")
         self.assertEqual(image.decode(0xC3C3 << 48 | 2), "host#2")
+        image.constants = {golden.fnv1a(b""): '""'}
+        self.assertEqual(image.decode(0x5A5B << 48 | golden.fnv1a(b"")), '""')
+
+    def test_globals_differences_are_what_the_fingerprint_hashes(self):
+        """Byte for byte, place by place, each difference named by its global, a pointer at a 4-byte boundary too."""
+        image = golden.Image.__new__(golden.Image)
+        image.by_hash = {golden.fnv1a("g_scene") & 0xFFFFFF: "g_scene"}
+        image.data, image.bss = (0, 24), (0, 0)
+        image.globals, image.offsets = [(0, "g_a"), (4, "g_b"), (16, "g_c")], [0, 4, 16]
+        a = bytearray(24)
+        struct.pack_into("<Q", a, 4, 0x5A5A << 48 | (golden.fnv1a("g_scene") & 0xFFFFFF) << 24 | 0x10)
+        b = bytearray(a)
+        struct.pack_into("<Q", b, 4, 0x5A5A << 48 | (golden.fnv1a("g_scene") & 0xFFFFFF) << 24 | 0x18)
+        b[20] = 1
+        out = golden.diff_globals(bytes(a), bytes(b), image, image)
+        self.assertEqual(out[0], "the game's globals: 2 symbols differ")
+        self.assertIn("  g_b +0x0: &g_scene+0x10 -> &g_scene+0x18 (1 bytes)", out)
+        self.assertIn("  g_c +0x0: 00000000 00000000 -> 00000000 00000001 (1 bytes)", out)
+        self.assertEqual(golden.diff_globals(bytes(a), bytes(a), image, image), ["the game's globals: 0 symbols differ"])
 
 
 class Release(unittest.TestCase):

@@ -27,9 +27,8 @@ namespace {
 // time. 8 bytes at any 4-byte boundary of a block whose upper half could be one count as a pointer:
 //  - into game memory: its offset there;
 //  - into the game's globals: its offset there, which only game code changes;
-//  - into the rest of the program: the name of the symbol it points into (the .exe's symbol table) and the offset
-//    from it, or the text of a string literal it points to, so that a build that moves code and data around, but
-//    plays the same, gives the same fingerprint;
+//  - into the rest of the program, by what it points to, so that a build that moves code and data around, but plays
+//    the same, gives the same fingerprint (imagePointer): a symbol's name, or a constant's bytes;
 //  - anything else, at an 8-byte boundary (above 4 GB, below the top of user space, 8-byte aligned): the order in
 //    which that value first appears in the block.
 // Data can pass for a pointer too. Game memory is at the same address every run (game_memory.cpp) and the program
@@ -53,6 +52,9 @@ GameGlobals g_globals{};
 // The program's symbols, by address: the address and a 24-bit hash of the name.
 std::vector<uintptr_t> g_symbolAddress;
 std::vector<uint32_t> g_symbolName;
+// The addresses in .rdata that hold a pointer (the .exe's base relocations): virtual tables, type records, tables of
+// pointers.
+std::vector<uintptr_t> g_rdataPointers;
 
 uint64_t g_blockHash[kBlocks];
 bool g_haveBlocks = false;
@@ -138,28 +140,44 @@ void loadSymbols(const IMAGE_NT_HEADERS* nt) {
   }
 }
 
-// A string literal at p: printable text up to a NUL. What comes before it doesn't matter: a literal can follow other
-// constants directly (ShellMenu's " " follows a table), and a pointer into a string's tail is named by that tail, which
-// is as stable.
-bool stringAt(uintptr_t p, size_t& length) {
-  if (p < g_rdata || p >= g_rdataEnd) {
-    return false;
-  }
-  const char* s = reinterpret_cast<const char*>(p);
-  const size_t limit = std::min<size_t>(1024, g_rdataEnd - p);
-  for (length = 0; length < limit; ++length) {
-    const unsigned char c = s[length];
-    if (c == '\0') {
-      return length > 0;
+// The .exe's base relocations, kept in memory with it: where it holds absolute addresses.
+void loadRdataPointers(const IMAGE_NT_HEADERS* nt) {
+  const IMAGE_DATA_DIRECTORY& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
+  const auto* at = reinterpret_cast<const unsigned char*>(g_imageBase + dir.VirtualAddress);
+  const unsigned char* end = at + dir.Size;
+  while (dir.VirtualAddress != 0 && at + sizeof(IMAGE_BASE_RELOCATION) <= end) {
+    const auto* block = reinterpret_cast<const IMAGE_BASE_RELOCATION*>(at);
+    if (block->SizeOfBlock < sizeof(IMAGE_BASE_RELOCATION)) {
+      break;
     }
-    if ((c < 0x20 && c != '\n' && c != '\t' && c != '\r') || c >= 0x7F) {
-      return false;
+    const auto* entry = reinterpret_cast<const uint16_t*>(block + 1);
+    const size_t entries = (block->SizeOfBlock - sizeof(IMAGE_BASE_RELOCATION)) / 2;
+    for (size_t i = 0; i < entries; ++i) {
+      const uintptr_t p = g_imageBase + block->VirtualAddress + (entry[i] & 0xFFF);
+      if ((entry[i] >> 12) == IMAGE_REL_BASED_DIR64 && p >= g_rdata && p < g_rdataEnd) {
+        g_rdataPointers.push_back(p);
+      }
     }
+    at += block->SizeOfBlock;
   }
-  return false;
+  std::sort(g_rdataPointers.begin(), g_rdataPointers.end());
 }
 
-// A pointer into the program as a value that only depends on what it points to.
+// The pointer in .rdata at or after p, or the end of .rdata.
+uintptr_t nextRdataPointer(uintptr_t p) {
+  const auto at = std::lower_bound(g_rdataPointers.begin(), g_rdataPointers.end(), p);
+  return at == g_rdataPointers.end() ? g_rdataEnd : *at;
+}
+
+// A pointer into the program as a value that only depends on what it points to. In order:
+//  - into the game's globals: its offset there, which only game code changes;
+//  - to a symbol: its name;
+//  - into .rdata, to anything but a pointer stored there: the bytes from there to a NUL (at most 1 KB, and never
+//    into a stored pointer, whose value is the build's). Most of .rdata has no symbols: string literals (named by
+//    their text, "" too) and other unnamed constants, so the nearest symbol before them, and the offset from it,
+//    change whenever a constant is added before them, anywhere in the file;
+//  - anything else (into a function, a virtual table or the port's data): the nearest symbol before it and the
+//    offset from it, which change only when that function or object does.
 uint64_t imagePointer(uint64_t v) {
   const uintptr_t data = reinterpret_cast<uintptr_t>(g_globals.data);
   const uintptr_t bss = reinterpret_cast<uintptr_t>(g_globals.bss);
@@ -171,9 +189,14 @@ uint64_t imagePointer(uint64_t v) {
   }
   const auto at = std::upper_bound(g_symbolAddress.begin(), g_symbolAddress.end(), v);
   const bool exact = at != g_symbolAddress.begin() && at[-1] == v;
-  size_t length;
-  if (!exact && stringAt(v, length)) {
-    return fnv1a(reinterpret_cast<const char*>(v), length) ^ 0x5A5B000000000000ull;
+  if (!exact && v >= g_rdata && v < g_rdataEnd) {
+    const uintptr_t pointer = nextRdataPointer(v > g_rdata + 7 ? v - 7 : g_rdata);
+    if (pointer > v || pointer + 8 <= v) {  // not inside a stored pointer
+      const uintptr_t limit = std::min<uintptr_t>({nextRdataPointer(v), v + 1024, g_rdataEnd});
+      const char* s = reinterpret_cast<const char*>(v);
+      const size_t length = strnlen(s, limit - v);
+      return fnv1a(s, length) ^ 0x5A5B000000000000ull;
+    }
   }
   if (at == g_symbolAddress.begin()) {
     return (v - g_imageBase) ^ 0x5A5A000000000000ull;
@@ -309,6 +332,7 @@ void initFingerprint(const std::string& path, bool append, const std::string& du
     }
   }
   loadSymbols(nt);
+  loadRdataPointers(nt);
   if (!path.empty()) {
     g_file = std::fopen(path.c_str(), append ? "a" : "w");
     if (g_file == nullptr) {

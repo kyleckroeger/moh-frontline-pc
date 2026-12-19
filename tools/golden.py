@@ -242,43 +242,76 @@ def run_level(args, exe, level, run, frames, extra=(), stop=None):
 
 # Symbol-aware differences between two dumps (--reference-exe).
 
-def nm(exe):
-    out = subprocess.run([level_smoke.find_tool("llvm-nm") or "llvm-nm", "-n", exe], capture_output=True,
-                         text=True).stdout
-    syms = []
-    for line in out.splitlines():
-        p = line.split()
-        if len(p) == 3 and p[1] in "tTdDbBrR" and p[2][0] not in "$.":
-            syms.append((int(p[0], 16), p[2]))
-    return syms
+class PE:
+    """An .exe's sections and its COFF symbol table, read as pc/main/fingerprint.cpp reads them."""
 
+    def __init__(self, exe):
+        with open(exe, "rb") as f:
+            self.bytes = f.read()
+        b = self.bytes
+        nt = struct.unpack_from("<I", b, 0x3C)[0]
+        nsec, _, table_at, count, opt_size = struct.unpack_from("<HIIIH", b, nt + 6)
+        self.base = struct.unpack_from("<Q", b, nt + 24 + 24)[0]
+        self.sections = {}  # name: (address, virtual size, file offset, size in the file)
+        order = []
+        for i in range(nsec):
+            o = nt + 24 + opt_size + 40 * i
+            name = b[o:o + 8].rstrip(b"\0").decode("latin-1")
+            vsize, va, rsize, raw = struct.unpack_from("<IIII", b, o + 8)
+            if name.startswith("/"):  # a long name, in the string table
+                name = self._string(table_at, count, int(name[1:]))
+            self.sections.setdefault(name, (self.base + va, vsize, raw, rsize))
+            order.append(self.base + va)
+        named = {}
+        i = 0
+        while i < count:
+            o = table_at + 18 * i
+            short = b[o:o + 8]
+            value, number, _, storage, aux = struct.unpack_from("<IhHBB", b, o + 8)
+            if (storage == 2 or (storage == 3 and aux == 0)) and 0 < number <= nsec:
+                if struct.unpack_from("<I", short)[0] != 0:
+                    name = short.split(b"\0")[0].decode("latin-1")
+                else:
+                    name = self._string(table_at, count, struct.unpack_from("<I", short, 4)[0])
+                # lld's names for unnamed data ($R...) are numbered in link order; section names aren't symbols.
+                if name and name[0] not in "$.":
+                    address = order[number - 1] + value
+                    if address not in named or name < named[address]:
+                        named[address] = name
+            i += 1 + aux
+        self.symbols = sorted(named.items())  # (address, name): the first name by name at each address
 
-def sections(exe):
-    out = subprocess.run([level_smoke.find_tool("llvm-objdump") or "llvm-objdump", "-h", exe], capture_output=True,
-                         text=True).stdout
-    found = {}
-    for line in out.splitlines():
-        p = line.split()
-        if len(p) >= 4 and p[1].startswith("."):
-            found[p[1]] = (int(p[3], 16), int(p[2], 16))
-    return found
+    def _string(self, table_at, count, offset):
+        start = table_at + 18 * count + offset
+        return self.bytes[start:self.bytes.index(b"\0", start)].decode("latin-1")
+
+    def read(self, address, size):
+        for va, vsize, raw, rsize in self.sections.values():
+            if va <= address < va + vsize:
+                o = address - va
+                return self.bytes[raw + o:raw + min(o + size, rsize, vsize)] if o < rsize else b""
+        return b""
 
 
 def fnv1a(name):
     h = 2166136261
-    for c in name.encode():
+    for c in name.encode("latin-1") if isinstance(name, str) else name:
         h = ((h ^ c) * 16777619) & 0xFFFFFFFF
     return h
 
 
+TAGS = (0xA5A5, 0x5A5C, 0x5A5A, 0x5A5B, 0xC3C3)
+
+
 class Image:
-    """An .exe's symbols, to name places in the game's globals and decode normalized pointers."""
+    """An .exe's symbols as the fingerprint names them, to name places in the game's globals and decode normalized
+    pointers."""
 
     def __init__(self, exe):
-        self.syms = nm(exe)
-        secs = sections(exe)
-        self.data = secs.get(".gdata", (0, 0))
-        self.bss = secs.get(".gbss", (0, 0))
+        self.pe = PE(exe)
+        self.syms = self.pe.symbols
+        self.data = self.pe.sections.get(".gdata", (0, 0))[:2]
+        self.bss = self.pe.sections.get(".gbss", (0, 0))[:2]
         self.by_hash = {}
         for _, name in self.syms:
             self.by_hash.setdefault(fnv1a(name) & 0xFFFFFF, name)
@@ -290,11 +323,12 @@ class Image:
                 self.globals.append((self.data[1] + addr - self.bss[0], name))
         self.globals.sort()
         self.offsets = [o for o, _ in self.globals]
+        self.constants = None
 
     def global_at(self, offset):
         i = bisect.bisect_right(self.offsets, offset) - 1
         if i < 0:
-            return "?", offset
+            return "(before the first global)", offset
         return self.globals[i][1], offset - self.globals[i][0]
 
     def global_extent(self, name):
@@ -303,6 +337,20 @@ class Image:
             ends = self.offsets[1:] + [self.data[1] + self.bss[1]]
             self.extents = {n: (o, e) for (o, n), e in zip(self.globals, ends)}
         return self.extents.get(name)
+
+    def constant(self, h):
+        """The text of a string literal in .rdata with that hash (the fingerprint's name for a constant), if any."""
+        if getattr(self, "constants", None) is None:
+            self.constants = {fnv1a(b""): '""'}
+            va, size, raw, rsize = self.pe.sections.get(".rdata", (0, 0, 0, 0))
+            rdata = self.pe.bytes[raw:raw + min(size, rsize)]
+            for start in range(len(rdata)):
+                if (start == 0 or rdata[start - 1] < 0x20 or rdata[start - 1] >= 0x7F) and 0x20 <= rdata[start] < 0x7F:
+                    end = rdata.find(b"\0", start, start + 1024)
+                    text = rdata[start:end] if end > 0 else b""
+                    if text and all(0x20 <= c < 0x7F or c in b"\t\n\r" for c in text):
+                        self.constants.setdefault(fnv1a(text), repr(text.decode())[1:-1].join('""'))
+        return self.constants.get(h)
 
     def decode(self, v):
         tag = v >> 48
@@ -315,7 +363,7 @@ class Image:
         if tag == 0x5A5A:
             return "&%s+0x%x" % (self.by_hash.get(low >> 24, "?%06x" % (low >> 24)), low & 0xFFFFFF)
         if tag == 0x5A5B:
-            return "string#%08x" % (low & 0xFFFFFFFF)
+            return self.constant(low & 0xFFFFFFFF) or "constant#%08x" % (low & 0xFFFFFFFF)
         if tag == 0xC3C3:
             return "host#%d" % low
         return "%08x %08x" % (v & 0xFFFFFFFF, v >> 32)  # two 32-bit words, in memory order
@@ -348,12 +396,42 @@ def diff_memory(a, b, img_a, img_b, limit=12):
     return out
 
 
+def value_at(data, k):
+    """The normalized value around byte k: the fingerprint writes a pointer's 8 bytes at any 4-byte boundary."""
+    for at in (k & ~3, (k & ~3) - 4, k & ~7):
+        if 0 <= at and at + 8 <= len(data) and struct.unpack_from("<Q", data, at)[0] >> 48 in TAGS:
+            return at
+    return k & ~7 if (k & ~7) + 8 <= len(data) else None
+
+
 def diff_globals(a, b, img_a, img_b, limit=30):
-    """Globals by symbol: each name's bytes in one build against its bytes in the other."""
+    """What the fingerprint hashes of the globals: the normalized bytes of .gdata then .gbss, place by place. Each
+    difference is named by the global it is in. If the globals moved (game code added or removed one), each name's
+    bytes in one build are compared with its bytes in the other."""
     out = []
-    names = [n for _, n in img_a.globals]
+    layout_a = [(o, n) for o, n in img_a.globals]
+    layout_b = [(o, n) for o, n in img_b.globals]
+    if len(a) == len(b) and layout_a == layout_b:
+        differing = {}  # name: (bytes that differ, first difference)
+        for k in range(len(a)):
+            if a[k] != b[k]:
+                name, off = img_b.global_at(k)
+                if name not in differing:
+                    at = value_at(a, k)
+                    at = at if at is not None else value_at(b, k)
+                    what = "+0x%x: %s -> %s" % (
+                        off - (k - at), img_a.decode(struct.unpack_from("<Q", a, at)[0]),
+                        img_b.decode(struct.unpack_from("<Q", b, at)[0])) if at is not None else "+0x%x" % off
+                    differing[name] = [0, what]
+                differing[name][0] += 1
+        out.append("the game's globals: %d symbols differ" % len(differing))
+        out += ["  %s %s (%d bytes)" % (n, w, c) for n, (c, w) in list(differing.items())[:limit]]
+        return out
+    moved = [n for (o, n) in layout_b if img_a.global_extent(n) is not None and img_a.global_extent(n)[0] != o]
+    out.append("the game's globals moved: %d bytes -> %d bytes, %d symbols at other offsets%s" % (
+        len(a), len(b), len(moved), " (first: %s)" % ", ".join(moved[:5]) if moved else ""))
     differing = []
-    for name in names:
+    for _, name in img_a.globals:
         ea, eb = img_a.global_extent(name), img_b.global_extent(name)
         if eb is None:
             differing.append((name, "only in the golden build"))
@@ -368,7 +446,7 @@ def diff_globals(a, b, img_a, img_b, limit=30):
     for _, name in img_b.globals:
         if img_a.global_extent(name) is None:
             differing.append((name, "only in the build checked"))
-    out.append("the game's globals: %d symbols differ" % len(differing))
+    out.append("the game's globals by symbol: %d symbols differ" % len(differing))
     out += ["  %s %s" % d for d in differing[:limit]]
     return out
 
