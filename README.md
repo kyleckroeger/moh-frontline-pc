@@ -103,7 +103,7 @@ Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the f
 
 ### Reporting a problem
 
-[Open an issue](https://github.com/kyleckroeger/moh-frontline-pc/issues/new/choose) and say what you were doing when it happened. Attach `logs\moh_frontline.log` from the user folder; if the game crashed, it says so in a message box that names the crash dump (`crash-DATE-TIME.dmp`, in the same folder): attach that too, zipped, since GitHub doesn't take `.dmp` files. The log names your Windows version, processor and graphics card, and the command line; the dump holds the game's state at the crash (thread stacks and the program's globals), not your files. If the game started again since, the log you want may be `moh_frontline.1.log`.
+[Open an issue](https://github.com/kyleckroeger/moh-frontline-pc/issues/new/choose) and say what you were doing when it happened. Attach `logs\moh_frontline.log` from the user folder; if the game crashed, it says so in a message box that names the crash dump (`crash-DATE-TIME.dmp`, in the same folder): attach that too, zipped, since GitHub doesn't take `.dmp` files. The log names the port's version and the commit it was built from, your Windows version, processor and graphics card, and the command line; the dump holds the game's state at the crash (thread stacks and the program's globals), not your files. If the game started again since, the log you want may be `moh_frontline.1.log`.
 
 ## Planned features
 
