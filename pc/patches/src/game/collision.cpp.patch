@@ -1,6 +1,47 @@
 --- a/src/game/collision.cpp
 +++ b/src/game/collision.cpp
-@@ -101,6 +101,11 @@
+@@ -57,19 +57,29 @@
+         m_owned = storage == 0;
+         Reset();
+     }
++    // PC: a free element's link to the next is 32 bits in its first word, as on the GameCube, where it overlays the
++    // contact's m_normal.x. CSoldierObject::OnCollision steps through the pool's elements, freed ones too, and reads
++    // their normals. A host pointer would also cover m_normal.y, and its low half, which ASLR changes every run, can
++    // read as a NaN that makes an upward contact not count. The link is pc::stableAddr32's number, which reads as a
++    // tiny float as the original's 0x80xxxxxx addresses do, and is decoded from m_memory's.
++    static unsigned int pcLink(P p) { return p ? pc::stableAddr32(p) : 0; }
++    P pcNext(P p) const {
++        const unsigned int link = *(unsigned int*)p;
++        return link ? (P)((char*)m_memory + (link - pc::stableAddr32(m_memory))) : 0;
++    }
+     void Reset() {
+         m_free = 0;
+         m_used = 0;
+         int j = m_capacity;
+         for (int i = m_capacity; i > 0;) {
+             --j;
+-            *(P*)&m_memory[--i] = m_free;
++            *(unsigned int*)&m_memory[--i] = pcLink(m_free);  // PC: 32 bits (pcLink)
+             m_free = &m_memory[j];
+         }
+     }
+     P Allocate() {
+         P p = m_free;
+-        P next = *(P*)p;
++        P next = pcNext(p);  // PC: 32 bits (pcLink)
+         T* t = new (p) T;
+         m_free = next;
+         m_used++;
+@@ -77,7 +87,7 @@
+     }
+     void Free(P p) {
+         m_used--;
+-        *(P*)p = m_free;
++        *(unsigned int*)p = pcLink(m_free);  // PC: 32 bits (pcLink)
+         m_free = p;
+     }
+ 
+@@ -101,6 +111,11 @@
  static SClsnContact g_aClsnContacts[300];
  static dwi::CFactory<SClsnContact, SClsnContact*> g_contactPool("Collision Contact Pool", g_aClsnContacts, 300);
  
@@ -12,7 +53,7 @@
  extern "C" int sprintf(char*, const char*, ...);
  
  class CCollision;
-@@ -196,6 +201,9 @@
+@@ -196,6 +211,9 @@
          float start = m_time;
          float lo = 0.0f;
          float hi = start;
@@ -22,7 +63,7 @@
          static const int MAX_NUM_LOOPS = (int)(1.0f / TIME_STEP_EPSILON) + 1;
          int i;
          for (i = 1; i <= MAX_NUM_LOOPS; i++) {
-@@ -232,7 +240,7 @@
+@@ -232,7 +250,7 @@
              sprintf(message, "\n\tContact search failed (inner loop): %d of %d iterations", i, MAX_NUM_LOOPS);
              isCSFWarningEnabled = false;
          }
@@ -31,7 +72,7 @@
          if (controller)
              controller->Halt();
          m_first->AttemptUpdate(0.0f);
-@@ -243,8 +251,8 @@
+@@ -243,8 +261,8 @@
          m_second->AttemptUpdate(0.0f);
          m_second->CommitUpdate();
          g_scene.ExcludeCollision(*m_first, *m_second, 10);
