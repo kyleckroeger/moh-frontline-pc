@@ -1,6 +1,6 @@
 --- a/src/game/bsutil.cpp
 +++ b/src/game/bsutil.cpp
-@@ -68,16 +68,29 @@
+@@ -68,16 +68,30 @@
  inline void BSUtilObjectInstanceMemoryAllocator::LinkElements(int elementWords, int strideWords) {
      unsigned int* link = m_base + elementWords;
      for (int i = 0; i < m_maxCount - 1; i++) {
@@ -13,7 +13,8 @@
  }
  
  static BSUtilObjectInstanceMemoryAllocator g_pMemAllocators[3];
- 
++extern BSUtilObjectInstanceMemoryAllocator g_pMemBlockAllocator;
++
 +// PC: the free link after each element is a native pointer, so elements are rounded up to 8 bytes.
 +static inline int AlignElement(int size) {
 +    return (size + (int)sizeof(void*) - 1) & -(int)sizeof(void*);
@@ -25,7 +26,7 @@
 +static const int kThreadSize = 32;
 +static const int kMaxThreads = 5;
 +static const int kThreadGrowth = kMaxThreads * ((int)sizeof(BSMachineThread_struct) - kThreadSize);
-+
+ 
  int BSUtilObjectInstanceMemoryAllocator::ComputeNeededSize(int size, int count, int align) {
 -    int stride = size + 4;
 +    size = AlignElement(size);
@@ -33,7 +34,7 @@
  
      if (align && (stride & (align - 1)))
          stride += align - (stride & (align - 1));
-@@ -87,7 +100,8 @@
+@@ -87,7 +101,8 @@
  
  void BSUtilObjectInstanceMemoryAllocator::Init(void* memory, int size, int count, int align) {
      m_base = (unsigned int*)memory;
@@ -43,7 +44,7 @@
      m_elementWords = size >> 2;
      m_maxCount = count;
      if (align && (stride & (align - 1)))
-@@ -103,15 +117,18 @@
+@@ -103,15 +118,22 @@
      if (m_count < m_maxCount) {
          unsigned int* element = m_free;
  
@@ -51,8 +52,12 @@
 +        m_free = *(unsigned int**)(element + m_elementWords);
          m_count++;
 +        // PC: cleared. 64-bit layouts add padding the game never writes (CVolBox ends in 4 bytes the GameCube's 0x50
-+        // don't have), which would keep half of an old pointer, different each run.
-+        __builtin_memset(element, 0, m_elementWords * 4);
++        // don't have), which would keep half of an old pointer, different each run. Not the script events' blocks:
++        // they hold only 32-bit fields, and the game reads what an earlier event left in one. The explosion frees its
++        // hit block and takes the same block back as the copy it copies the hit into, and scripts keep a block's
++        // pointer after the event and read it later.
++        if (this != &g_pMemBlockAllocator)
++            __builtin_memset(element, 0, m_elementWords * 4);
          return element;
      }
      return 0;
@@ -64,7 +69,7 @@
      m_free = (unsigned int*)element;
      m_count--;
  }
-@@ -142,16 +159,16 @@
+@@ -142,16 +164,16 @@
      size += Align16(BSScheduleGetMemoryRequirements());
      size += Align16(BSTimerGetMemoryRequirements());
      size += Align16(CreateObjectGetMemoryRequirements());
@@ -87,7 +92,7 @@
      char* classList = g_pcClassList;
      DebugMsg("INIT:  BSFile\n");
      BSInitFile();
-@@ -221,7 +238,7 @@
+@@ -221,7 +243,7 @@
  void* BSUtilGetObjectInstanceMemory(BSClass_struct* cls) {
      int size = cls->instanceSize;
      for (int i = 0; i < 3; i++) {
@@ -96,7 +101,7 @@
              void* element = g_pMemAllocators[i].GetFreeElement(false);
              if (element)
                  return element;
-@@ -242,7 +259,7 @@
+@@ -242,7 +264,7 @@
  int BSUtilComputeClassMemoryRequirements(BSClass_struct* cls) {
      int size = 0;
      for (int i = 0; i < cls->codeCount; i++) {

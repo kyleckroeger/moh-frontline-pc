@@ -59,3 +59,58 @@
  template <class T> inline void ChangeEndian(GAME_PTR32(T)& value) { ChangeEndian(*reinterpret_cast<unsigned int*>(&value)); }
  inline void SwapShort(unsigned short& value) { ChangeEndian(value); }
  
+@@ -447,6 +446,32 @@
+     ChangeEndian(*reinterpret_cast<int*>(&value.frames));
+ }
+ 
++#ifdef GAME_LITTLE_ENDIAN
++// PC: whether a transition before entry j of state i (in AnimFileRelocate's order) points to the same data.
++static bool pcTransBlobSeenBefore(AnimFileFormat_t* file, int i, int j, const AnimTransBlob_t* blob) {
++    for (int k = 0; k <= i; k++) {
++        AnimTransList_t* list = file->states->states[k].transitions;
++        int end = k == i ? j : (int)list->count;
++        for (int l = 0; l < end; l++) {
++            if (list->entries[l].blob == blob)
++                return true;
++        }
++    }
++    return false;
++}
++
++// PC: the bytes of a transition's data reversed field by field, as EndianSwap(AnimTransBlob_t&) does on the GameCube.
++static void pcReverseTransBlob(AnimTransBlob_t& blob) {
++    blob.version = __builtin_bswap16(blob.version);
++    blob.length = __builtin_bswap16(blob.length);
++    blob.data04 = (short)__builtin_bswap16((unsigned short)blob.data04);
++    blob.data06 = (short)__builtin_bswap16((unsigned short)blob.data06);
++    blob.data08 = (int)__builtin_bswap32((unsigned int)blob.data08);
++    blob.data0c = (short)__builtin_bswap16((unsigned short)blob.data0c);
++    blob.data0e = (short)__builtin_bswap16((unsigned short)blob.data0e);
++}
++#endif
++
+ // AnimFileRelocate's swaps of the file's records (offsets not yet relocated).
+ inline void EndianSwap(AnimTransBlob_t& blob) {
+     ChangeEndian(blob.version);
+@@ -589,6 +614,21 @@
+         }
+     }
+ 
++#ifdef GAME_LITTLE_ENDIAN
++    // PC: the original swaps a transition's data each time a transition points to it, and the transitions share
++    // their data (a file of the game's has 269 pointers to 22 records). A record swapped an even number of times
++    // is left in the disc's order there and read with its bytes reversed: its type is then none the code knows, so
++    // the transition isn't made (the state fades instead). The disc is little-endian like the PC, which skips the
++    // swaps: reverse the record once for each pointer to it after the first, to read what the original reads.
++    for (i = 0; i < file->states->count; i++) {
++        AnimTransList_t* list = file->states->states[i].transitions;
++        for (int j = 0; j < list->count; j++) {
++            AnimTransBlob_t* blob = list->entries[j].blob;
++            if (blob && pcTransBlobSeenBefore(file, i, j, blob))
++                pcReverseTransBlob(*blob);
++        }
++    }
++#endif
+     EndianSwap(*file->animations);
+     for (i = 0; i < file->animations->count; i++) {
+         file->animations->items[i] = GAME_FROM_ADDR32(AnimEmotAnimation_t, GAME_ADDR32(file->animations->items[i]) + GAME_ADDR32(file));
