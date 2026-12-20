@@ -1,0 +1,971 @@
+#include "settings_overlay.hpp"
+
+#include "bindings.hpp"
+#include "focus_pause.hpp"
+#include "keycaps.hpp"
+#include "mouse.hpp"
+#include "prompts.hpp"
+#include "user_settings.hpp"
+
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_scancode.h>
+#include <imgui.h>
+#include <imgui_internal.h>
+#include <pc/input.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace pc {
+namespace {
+
+// The palette: olive drab, charcoal, bone and brass, as the game's own menus.
+constexpr ImVec4 rgba(int r, int g, int b, float a = 1.0f) { return {r / 255.f, g / 255.f, b / 255.f, a}; }
+constexpr ImVec4 kBack = rgba(28, 29, 23, 0.97f);
+constexpr ImVec4 kPanel = rgba(40, 41, 33);
+constexpr ImVec4 kPanelHover = rgba(56, 58, 45);
+constexpr ImVec4 kPanelActive = rgba(68, 71, 52);
+constexpr ImVec4 kOlive = rgba(84, 90, 50);
+constexpr ImVec4 kOliveHover = rgba(102, 110, 60);
+constexpr ImVec4 kOliveActive = rgba(118, 127, 70);
+constexpr ImVec4 kBrass = rgba(184, 158, 92);
+constexpr ImVec4 kBrassBright = rgba(212, 186, 116);
+constexpr ImVec4 kText = rgba(234, 228, 206);
+constexpr ImVec4 kTextDim = rgba(150, 146, 124);
+constexpr ImVec4 kBorder = rgba(78, 79, 62);
+constexpr ImVec4 kWarn = rgba(214, 160, 82);
+
+const char* const kTabs[] = {"Video", "Sound", "Controls", "Game"};
+constexpr int kTabCount = 4;
+
+// Font sizes built into the atlas (pixels); the overlay picks the one nearest its scale.
+constexpr float kFontSizes[] = {15, 18, 22, 27, 33, 40, 48};
+constexpr int kFontCount = sizeof(kFontSizes) / sizeof(kFontSizes[0]);
+ImFont* g_fonts[kFontCount]{};
+ImFont* g_titleFonts[kFontCount]{};
+
+SDL_Window* g_window = nullptr;
+OverlayOptions g_options;
+std::atomic_bool g_toggle{false};  // F1
+std::atomic_bool g_escape{false};  // Escape, to close
+std::atomic_bool g_open{false};
+int g_tab = 0;
+int g_wantTab = -1;
+bool g_pausedForIt = false;
+
+// Rebinding. The key watch reads it: Escape then cancels the rebinding rather than closing the overlay.
+std::atomic_int g_listenAction{-1};
+int g_listenSlot = -1;
+std::string g_note;  // the last thing done, shown at the bottom
+
+// Tests (--ui-dump): an ImGui context of our own, drawn in software.
+ImGuiContext* g_testContext = nullptr;
+std::vector<unsigned char> g_atlas;  // RGBA
+int g_atlasW = 0, g_atlasH = 0;
+struct Picture {
+  int width = 0, height = 0;
+  std::vector<float> rgba;  // premultiplied
+  bool any = false;
+  bool wanted = false;  // open, or asked for (ui=dump)
+};
+Picture g_lastPicture;
+struct ScriptItem {
+  int frame;
+  std::string action;
+};
+std::vector<ScriptItem> g_script;
+std::vector<std::pair<float, float>> g_clicks;  // pending scripted clicks, in picture pixels
+int g_clickPhase = 0;
+bool g_dumpNow = false;
+int g_dumpEvery = 60;
+
+// --- fonts and style ---
+
+std::string fontPath() {
+  const char* windir = std::getenv("WINDIR");
+  const std::string fonts = std::string(windir != nullptr ? windir : "C:\\Windows") + "\\Fonts\\";
+  for (const char* name : {"bahnschrift.ttf", "segoeui.ttf", "arial.ttf"}) {
+    std::error_code ec;
+    if (std::filesystem::exists(fonts + name, ec)) {
+      return fonts + name;
+    }
+  }
+  return {};
+}
+
+void addFonts(ImGuiIO& io) {
+  const std::string path = fontPath();
+  for (int i = 0; i < kFontCount; ++i) {
+    ImFontConfig config;
+    config.OversampleH = 2;
+    config.OversampleV = 1;
+    g_fonts[i] = path.empty() ? nullptr : io.Fonts->AddFontFromFileTTF(path.c_str(), kFontSizes[i], &config);
+    if (g_fonts[i] == nullptr) {
+      config.SizePixels = kFontSizes[i];
+      g_fonts[i] = io.Fonts->AddFontDefault(&config);
+    }
+    g_titleFonts[i] = path.empty() ? g_fonts[i]
+                                   : io.Fonts->AddFontFromFileTTF(path.c_str(), kFontSizes[i] * 1.45f, &config);
+    if (g_titleFonts[i] == nullptr) {
+      g_titleFonts[i] = g_fonts[i];
+    }
+  }
+}
+
+// How big the overlay is drawn: 1 at 1080 lines, 2 at 2160.
+float uiScale() {
+  const ImVec2 size = ImGui::GetIO().DisplaySize;
+  return std::clamp(std::min(size.y / 1080.0f, size.x / 1600.0f), 0.6f, 4.0f);
+}
+
+int fontIndex(float scale) {
+  const float want = 22.0f * scale;
+  int best = 0;
+  for (int i = 1; i < kFontCount; ++i) {
+    if (std::fabs(kFontSizes[i] - want) < std::fabs(kFontSizes[best] - want)) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+void applyStyle(float scale) {
+  ImGuiStyle style;
+  ImGui::StyleColorsDark(&style);
+  style.WindowRounding = 4;
+  style.FrameRounding = 3;
+  style.GrabRounding = 3;
+  style.TabRounding = 3;
+  style.ChildRounding = 3;
+  style.PopupRounding = 3;
+  style.ScrollbarRounding = 3;
+  style.WindowBorderSize = 1;
+  style.FrameBorderSize = 0;
+  style.WindowPadding = {22, 18};
+  style.FramePadding = {10, 6};
+  style.ItemSpacing = {12, 9};
+  style.ItemInnerSpacing = {8, 6};
+  style.CellPadding = {8, 5};
+  style.ScrollbarSize = 14;
+  style.GrabMinSize = 14;
+  style.WindowTitleAlign = {0.5f, 0.5f};
+  ImVec4* c = style.Colors;
+  c[ImGuiCol_Text] = kText;
+  c[ImGuiCol_TextDisabled] = kTextDim;
+  c[ImGuiCol_WindowBg] = kBack;
+  c[ImGuiCol_ChildBg] = rgba(0, 0, 0, 0);
+  c[ImGuiCol_PopupBg] = rgba(34, 35, 28, 0.98f);
+  c[ImGuiCol_Border] = kBorder;
+  c[ImGuiCol_FrameBg] = kPanel;
+  c[ImGuiCol_FrameBgHovered] = kPanelHover;
+  c[ImGuiCol_FrameBgActive] = kPanelActive;
+  c[ImGuiCol_TitleBg] = kBack;
+  c[ImGuiCol_TitleBgActive] = kBack;
+  c[ImGuiCol_CheckMark] = kBrassBright;
+  c[ImGuiCol_SliderGrab] = kBrass;
+  c[ImGuiCol_SliderGrabActive] = kBrassBright;
+  c[ImGuiCol_Button] = kOlive;
+  c[ImGuiCol_ButtonHovered] = kOliveHover;
+  c[ImGuiCol_ButtonActive] = kOliveActive;
+  c[ImGuiCol_Header] = kOlive;
+  c[ImGuiCol_HeaderHovered] = kOliveHover;
+  c[ImGuiCol_HeaderActive] = kOliveActive;
+  c[ImGuiCol_Separator] = kBorder;
+  c[ImGuiCol_Tab] = kPanel;
+  c[ImGuiCol_TabHovered] = kOliveHover;
+  c[ImGuiCol_TabSelected] = kOlive;
+  c[ImGuiCol_TabSelectedOverline] = kBrass;
+  c[ImGuiCol_TableHeaderBg] = kPanel;
+  c[ImGuiCol_TableRowBg] = rgba(0, 0, 0, 0);
+  c[ImGuiCol_TableRowBgAlt] = rgba(255, 255, 255, 0.025f);
+  c[ImGuiCol_TableBorderLight] = kBorder;
+  c[ImGuiCol_TableBorderStrong] = kBorder;
+  c[ImGuiCol_ScrollbarBg] = rgba(0, 0, 0, 0.2f);
+  c[ImGuiCol_ScrollbarGrab] = kOlive;
+  c[ImGuiCol_ScrollbarGrabHovered] = kOliveHover;
+  c[ImGuiCol_ScrollbarGrabActive] = kOliveActive;
+  c[ImGuiCol_NavCursor] = kBrassBright;
+  c[ImGuiCol_ModalWindowDimBg] = rgba(0, 0, 0, 0.45f);
+  style.ScaleAllSizes(scale);
+  ImGui::GetStyle() = style;
+}
+
+// --- opening and closing ---
+
+void setOpen(bool open) {
+  if (open == g_open) {
+    return;
+  }
+  g_open = open;
+  setBindingsBlocked(open);
+  setMouseFreed(open);
+  if (open) {
+    // In play, the game's own pause screen opens, as when the window loses focus.
+    g_pausedForIt = bindingsContext() == PC_INPUT_PLAY;
+    if (g_pausedForIt) {
+      owePause();
+    }
+    g_note.clear();
+  } else {
+    if (g_pausedForIt) {
+      cancelPause();  // if the game hadn't paused yet, it needn't now
+    }
+    g_pausedForIt = false;
+    listenForInput(false);
+    g_listenSlot = -1;
+    g_listenAction = -1;
+  }
+}
+
+bool SDLCALL watchKeys(void*, SDL_Event* event) {
+  if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) {
+    if (event->key.scancode == SDL_SCANCODE_F1) {
+      g_toggle = true;
+    } else if (event->key.scancode == SDL_SCANCODE_ESCAPE && g_open && g_listenAction < 0) {
+      g_escape = true;
+    }
+  }
+  return true;
+}
+
+// --- settings widgets ---
+
+void helpMarker(const SettingInfo& info) {
+  if (info.help[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 24, 0});
+    ImGui::BeginTooltip();
+    ImGui::TextWrapped("%s", info.help);
+    ImGui::EndTooltip();
+  }
+}
+
+void change(const SettingInfo& info, const std::string& value) {
+  std::string why;
+  if (!userSettings().set(info.key, value, &why)) {
+    g_note = why;
+  } else if (userSettings().restartNeeded(info.key)) {
+    g_note = std::string(info.label) + ": takes effect when the game starts again.";
+  } else {
+    g_note.clear();
+  }
+}
+
+std::string choiceLabel(const SettingInfo& info, const std::string& value) {
+  for (const SettingChoice& choice : info.choices) {
+    if (value == choice.value) {
+      return choice.label;
+    }
+  }
+  if (std::string(info.key) == "resolution") {
+    return value + " lines";
+  }
+  if (std::string(info.key) == "fps") {
+    return value;
+  }
+  return value;
+}
+
+// One setting's row: its label on the left, its control on the right.
+void settingRow(const SettingInfo& info, float labelWidth) {
+  SettingsModel& model = userSettings();
+  const std::string value = model.get(info.key);
+  ImGui::PushID(info.key);
+  ImGui::AlignTextToFramePadding();
+  if (!info.enabled) {
+    ImGui::TextDisabled("%s", info.label);
+  } else {
+    ImGui::TextUnformatted(info.label);
+  }
+  helpMarker(info);
+  ImGui::SameLine(labelWidth);
+  ImGui::BeginDisabled(!info.enabled);
+  const float width = ImGui::GetFontSize() * 15;
+  ImGui::SetNextItemWidth(width);
+  switch (info.type) {
+  case SettingType::Toggle: {
+    bool on = value == "on";
+    if (ImGui::Checkbox("##v", &on)) {
+      change(info, on ? "on" : "off");
+    }
+    ImGui::SameLine();
+    ImGui::TextUnformatted(on ? "On" : "Off");
+    break;
+  }
+  case SettingType::Number: {
+    float n = static_cast<float>(model.number(info.key));
+    const bool whole = info.step >= 1.0;
+    if (ImGui::SliderFloat("##v", &n, static_cast<float>(info.min), static_cast<float>(info.max),
+                           whole ? "%.0f" : "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+      const double stepped = std::round(n / info.step) * info.step;
+      char text[32];
+      std::snprintf(text, sizeof text, whole ? "%.0f" : "%.2f", stepped);
+      change(info, text);
+    }
+    break;
+  }
+  case SettingType::Choice: {
+    const std::string current = choiceLabel(info, value);
+    if (ImGui::BeginCombo("##v", current.c_str())) {
+      bool listed = false;
+      for (const SettingChoice& choice : info.choices) {
+        const bool selected = value == choice.value;
+        listed |= selected;
+        if (ImGui::Selectable(choice.label, selected)) {
+          change(info, choice.value);
+        }
+        if (selected) {
+          ImGui::SetItemDefaultFocus();
+        }
+      }
+      if (!listed) {
+        ImGui::Selectable(current.c_str(), true);  // a value settings.ini has that isn't one of the choices
+      }
+      ImGui::EndCombo();
+    }
+    break;
+  }
+  }
+  ImGui::EndDisabled();
+  helpMarker(info);
+  if (!info.enabled) {
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", info.disabledWhy);
+  } else if (model.restartNeeded(info.key)) {
+    ImGui::SameLine();
+    ImGui::TextColored(kWarn, "Restart to apply");
+  }
+  ImGui::PopID();
+}
+
+void settingsSection(const char* section) {
+  float labelWidth = 0;
+  for (const SettingInfo& info : SettingsModel::infos()) {
+    if (std::strcmp(info.section, section) == 0) {
+      labelWidth = std::max(labelWidth, ImGui::CalcTextSize(info.label).x);
+    }
+  }
+  labelWidth += ImGui::GetStyle().ItemSpacing.x * 3 + ImGui::GetStyle().WindowPadding.x;
+  for (const SettingInfo& info : SettingsModel::infos()) {
+    if (std::strcmp(info.section, section) == 0) {
+      settingRow(info, labelWidth);
+    }
+  }
+}
+
+// --- key bindings ---
+
+constexpr int kSlots = 3;
+
+std::string actionKey(int action) {
+  const BindingAction a = bindingAction(action);
+  return std::string(a.play ? "play." : "menu.") + a.name;
+}
+
+void startListening(int action, int slot) {
+  g_listenAction = action;
+  g_listenSlot = slot;
+  listenForInput(true);
+  g_note = std::string("Press a key or mouse button for ") + bindingAction(action).label + ". Esc cancels.";
+}
+
+void bindHeard(int input) {
+  const int action = g_listenAction;
+  const int slot = g_listenSlot;
+  g_listenSlot = -1;
+  g_listenAction = -1;
+  if (action < 0) {
+    return;
+  }
+  if (input == kCancelled) {
+    g_note = "Not changed.";
+    return;
+  }
+  if (input == kOverlayKey) {
+    g_note = "F1 opens the settings: it can't be bound.";
+    return;
+  }
+  std::vector<int> inputs = boundInputs(action);
+  inputs.erase(std::remove(inputs.begin(), inputs.end(), input), inputs.end());
+  if (slot < static_cast<int>(inputs.size())) {
+    inputs[slot] = input;
+  } else {
+    inputs.push_back(input);
+  }
+  setBoundInputs(action, inputs);
+  g_note = bindingAction(action).label + std::string(": ") + inputLabel(input) + ".";
+}
+
+// Other actions in the same set the input is bound to.
+std::string sharedWith(int action, int input) {
+  std::string names;
+  const bool play = bindingAction(action).play;
+  for (int other = 0; other < bindingCount(); ++other) {
+    if (other == action || bindingAction(other).play != play) {
+      continue;
+    }
+    const std::vector<int> inputs = boundInputs(other);
+    if (std::find(inputs.begin(), inputs.end(), input) != inputs.end()) {
+      names += (names.empty() ? "" : ", ") + std::string(bindingAction(other).label);
+    }
+  }
+  return names;
+}
+
+void bindingsTable(bool play) {
+  const float unit = ImGui::GetFontSize();
+  const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit;
+  if (!ImGui::BeginTable(play ? "play" : "menu", kSlots + 2, flags)) {
+    return;
+  }
+  ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, unit * 11);
+  for (int slot = 0; slot < kSlots; ++slot) {
+    ImGui::TableSetupColumn(slot == 0 ? "Key" : slot == 1 ? "Second" : "Third", ImGuiTableColumnFlags_WidthFixed,
+                            unit * 9);
+  }
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableHeadersRow();
+  for (int action = 0; action < bindingCount(); ++action) {
+    const BindingAction a = bindingAction(action);
+    if (a.play != play) {
+      continue;
+    }
+    ImGui::PushID(action);
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(a.label);
+    if (a.help[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+      ImGui::SetTooltip("%s", a.help);
+    }
+    const std::vector<int> inputs = boundInputs(action);
+    std::string shared;
+    for (int slot = 0; slot < kSlots; ++slot) {
+      ImGui::TableNextColumn();
+      ImGui::PushID(slot);
+      const bool listening = g_listenAction == action && g_listenSlot == slot;
+      const bool bound = slot < static_cast<int>(inputs.size());
+      const bool addable = slot == static_cast<int>(inputs.size());
+      std::string text = listening ? "Press a key..." : bound ? inputLabel(inputs[slot]) : addable ? "+" : "";
+      if (!bound && !addable && !listening) {
+        ImGui::PopID();
+        continue;
+      }
+      if (listening) {
+        ImGui::PushStyleColor(ImGuiCol_Button, kBrass);
+        ImGui::PushStyleColor(ImGuiCol_Text, rgba(26, 24, 18));
+      } else if (!bound) {
+        ImGui::PushStyleColor(ImGuiCol_Button, kPanel);
+        ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+      } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, kPanel);
+        ImGui::PushStyleColor(ImGuiCol_Text, kText);
+      }
+      if (ImGui::Button(text.c_str(), {unit * 8.5f, 0}) && !listening) {
+        startListening(action, slot);
+      }
+      ImGui::PopStyleColor(2);
+      if (bound && ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Click to change, right-click to remove");
+      }
+      if (bound && ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        std::vector<int> kept = inputs;
+        kept.erase(kept.begin() + slot);
+        setBoundInputs(action, kept);
+        g_note = std::string(a.label) + ": removed " + inputLabel(inputs[slot]) + ".";
+      }
+      if (bound) {
+        const std::string with = sharedWith(action, inputs[slot]);
+        if (!with.empty()) {
+          shared += (shared.empty() ? "" : "; ") + inputLabel(inputs[slot]) + " also " + with;
+        }
+      }
+      ImGui::PopID();
+    }
+    ImGui::TableNextColumn();
+    if (inputs != defaultInputs(action)) {
+      if (ImGui::SmallButton("Default")) {
+        setBoundInputs(action, defaultInputs(action));
+        g_note = std::string(a.label) + ": back to its default.";
+      }
+      ImGui::SameLine();
+    }
+    if (!shared.empty()) {
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(kTextDim, "%s", shared.c_str());
+    }
+    ImGui::PopID();
+  }
+  ImGui::EndTable();
+}
+
+// --- the window ---
+
+void heading(const char* text) {
+  ImGui::Spacing();
+  ImGui::PushStyleColor(ImGuiCol_Text, kBrass);
+  ImGui::TextUnformatted(text);
+  ImGui::PopStyleColor();
+  ImGui::Separator();
+}
+
+void drawWindow(float scale) {
+  ImGuiIO& io = ImGui::GetIO();
+  const ImVec2 size{std::min(io.DisplaySize.x * 0.92f, 1180 * scale), std::min(io.DisplaySize.y * 0.9f, 820 * scale)};
+  ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+  ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f}, ImGuiCond_Always, {0.5f, 0.5f});
+  ImGui::SetNextWindowBgAlpha(kBack.w);
+  // Darken the game behind it.
+  ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(8, 8, 6, 150));
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar;
+  if (!ImGui::Begin("Settings##pc", nullptr, flags)) {
+    ImGui::End();
+    return;
+  }
+  const int font = fontIndex(scale);
+  ImGui::PushFont(g_titleFonts[font]);
+  ImGui::PushStyleColor(ImGuiCol_Text, kBrassBright);
+  ImGui::TextUnformatted("SETTINGS");
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+  ImGui::SameLine();
+  {
+    const char* hint = "F1 or Esc closes  -  changes are saved at once";
+    const float w = ImGui::CalcTextSize(hint).x;
+    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetTextLineHeight() * 0.6f));
+    ImGui::TextColored(kTextDim, "%s", hint);
+  }
+  ImGui::Spacing();
+  const float footer = ImGui::GetFrameHeightWithSpacing() * 1.6f;
+  if (ImGui::BeginTabBar("tabs")) {
+    for (int i = 0; i < kTabCount; ++i) {
+      const ImGuiTabItemFlags tabFlags = g_wantTab == i ? ImGuiTabItemFlags_SetSelected : 0;
+      if (ImGui::BeginTabItem(kTabs[i], nullptr, tabFlags)) {
+        g_tab = i;
+        ImGui::BeginChild("page", {0, -footer}, ImGuiChildFlags_None);
+        ImGui::Spacing();
+        switch (i) {
+        case 0:
+          settingsSection("Video");
+          break;
+        case 1:
+          settingsSection("Sound");
+          ImGui::Spacing();
+          ImGui::TextColored(kTextDim, "The game's own Options screen sets the sound effects and music levels.");
+          break;
+        case 2:
+          heading("Mouse and prompts");
+          settingsSection("Controls");
+          heading("Keys while playing");
+          bindingsTable(true);
+          heading("Keys in the menus and on the pause screen");
+          ImGui::TextColored(kTextDim, "These stand for the GameCube buttons the screens name.");
+          bindingsTable(false);
+          ImGui::Spacing();
+          if (ImGui::Button("Reset all keys to their defaults")) {
+            resetBindings();
+            g_note = "Every key is back to its default.";
+          }
+          break;
+        case 3:
+          settingsSection("Game");
+          break;
+        }
+        ImGui::EndChild();
+        ImGui::EndTabItem();
+      }
+    }
+    ImGui::EndTabBar();
+  }
+  g_wantTab = -1;
+  ImGui::Separator();
+  if (!g_note.empty()) {
+    ImGui::TextColored(listeningForInput() ? kBrassBright : kText, "%s", g_note.c_str());
+  } else if (userSettings().anyRestartNeeded()) {
+    ImGui::TextColored(kWarn, "Some changes take effect when the game starts again.");
+  } else {
+    ImGui::TextColored(kTextDim, "Hover over a setting to see what it does.");
+  }
+  {
+    const char* label = "Close";
+    const float w = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 4;
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - w);
+    if (ImGui::Button(label, {w, 0})) {
+      g_toggle = true;
+    }
+  }
+  ImGui::End();
+}
+
+// A small hint in the menus and on the pause screen, and a note on the controller layout screens.
+void drawHints(float scale) {
+  ImGuiIO& io = ImGui::GetIO();
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
+                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_AlwaysAutoResize;
+  if (controllerScreenShown() && keyboardPrompts()) {
+    ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.035f}, ImGuiCond_Always, {0.5f, 0.0f});
+    ImGui::SetNextWindowBgAlpha(0.88f);
+    if (ImGui::Begin("##controllernote", nullptr, flags)) {
+      ImGui::TextColored(kBrassBright, "These layouts are for a controller.");
+      ImGui::TextUnformatted("Your keyboard and mouse keys are in Settings (F1) > Controls.");
+    }
+    ImGui::End();
+  }
+  const int context = bindingsContext();
+  if (context == PC_INPUT_PAUSE || context == PC_INPUT_MENU) {
+    ImGui::SetNextWindowPos({io.DisplaySize.x - 14 * scale, io.DisplaySize.y - 12 * scale}, ImGuiCond_Always,
+                            {1.0f, 1.0f});
+    ImGui::SetNextWindowBgAlpha(0.55f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * scale, 5 * scale});
+    if (ImGui::Begin("##settingshint", nullptr, flags)) {
+      ImGui::TextColored(kBrass, "F1");
+      ImGui::SameLine();
+      ImGui::TextColored(kTextDim, "Settings");
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+  }
+}
+
+void buildUi() {
+  const float scale = uiScale();
+  static float lastScale = 0;
+  if (scale != lastScale) {
+    applyStyle(scale);
+    lastScale = scale;
+  }
+  ImGuiIO& io = ImGui::GetIO();
+  // While listening for a key, Space and Enter mustn't press the button that has the keyboard's focus.
+  if (listeningForInput()) {
+    io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+  } else {
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  }
+  ImGui::PushFont(g_fonts[fontIndex(scale)]);
+  if (g_open) {
+    drawWindow(scale);
+  } else {
+    drawHints(scale);
+  }
+  ImGui::PopFont();
+}
+
+// --- tests: the script and the software drawing ---
+
+bool parseAction(const std::string& text, int* action, int* slot) {
+  // SET.ACTION[:SLOT]
+  const size_t dot = text.find('.');
+  if (dot == std::string::npos) {
+    return false;
+  }
+  const std::string set = text.substr(0, dot);
+  std::string name = text.substr(dot + 1);
+  *slot = 0;
+  const size_t colon = name.find(':');
+  if (colon != std::string::npos) {
+    *slot = std::atoi(name.c_str() + colon + 1);
+    name.resize(colon);
+  }
+  if (set != "play" && set != "menu") {
+    return false;
+  }
+  *action = findBinding(name.c_str(), set == "play");
+  return *action >= 0 && *slot >= 0 && *slot < kSlots;
+}
+
+void runScript(const std::string& item) {
+  std::fprintf(stderr, "ui: %s\n", item.c_str());
+  if (item == "open") {
+    setOpen(true);
+  } else if (item == "close") {
+    setOpen(false);
+  } else if (item.rfind("tab:", 0) == 0) {
+    for (int i = 0; i < kTabCount; ++i) {
+      if (item.substr(4) == kTabs[i]) {
+        g_wantTab = i;
+      }
+    }
+  } else if (item.rfind("click:", 0) == 0) {
+    float x = 0, y = 0;
+    if (std::sscanf(item.c_str() + 6, "%f/%f", &x, &y) == 2) {
+      g_clicks.emplace_back(x, y);
+    }
+  } else if (item.rfind("set:", 0) == 0) {
+    const size_t eq = item.find('=');
+    const SettingInfo* info = eq == std::string::npos ? nullptr : SettingsModel::info(item.substr(4, eq - 4));
+    if (info != nullptr) {
+      change(*info, item.substr(eq + 1));
+      std::fprintf(stderr, "ui: %s is %s%s\n", info->key, userSettings().get(info->key).c_str(),
+                   g_note.empty() ? "" : (" (" + g_note + ")").c_str());
+    }
+  } else if (item.rfind("rebind:", 0) == 0) {
+    int action = 0, slot = 0;
+    if (parseAction(item.substr(7), &action, &slot)) {
+      startListening(action, slot);
+    }
+  } else if (item.rfind("hear:", 0) == 0) {
+    hearInput(inputFromName(item.substr(5)));
+  } else if (item.rfind("clear:", 0) == 0) {
+    int action = 0, slot = 0;
+    if (parseAction(item.substr(6), &action, &slot)) {
+      std::vector<int> inputs = boundInputs(action);
+      if (slot < static_cast<int>(inputs.size())) {
+        inputs.erase(inputs.begin() + slot);
+        setBoundInputs(action, inputs);
+      }
+    }
+  } else if (item == "reset-keys") {
+    resetBindings();
+  } else if (item == "reset-settings") {
+    userSettings().resetAll();
+  } else if (item == "dump") {
+    g_dumpNow = true;
+  }
+}
+
+// Draws ImGui's triangles into the picture: bilinear-free (nearest) texture lookups are enough for its font atlas.
+void rasterize(const ImDrawData* data, Picture& pic) {
+  pic.width = static_cast<int>(data->DisplaySize.x);
+  pic.height = static_cast<int>(data->DisplaySize.y);
+  pic.rgba.assign(static_cast<size_t>(pic.width) * pic.height * 4, 0.0f);
+  pic.any = data->CmdListsCount > 0;
+  for (int l = 0; l < data->CmdListsCount; ++l) {
+    const ImDrawList* list = data->CmdLists[l];
+    for (const ImDrawCmd& cmd : list->CmdBuffer) {
+      if (cmd.UserCallback != nullptr) {
+        continue;
+      }
+      const int cx0 = std::max(0, static_cast<int>(cmd.ClipRect.x));
+      const int cy0 = std::max(0, static_cast<int>(cmd.ClipRect.y));
+      const int cx1 = std::min(pic.width, static_cast<int>(std::ceil(cmd.ClipRect.z)));
+      const int cy1 = std::min(pic.height, static_cast<int>(std::ceil(cmd.ClipRect.w)));
+      for (unsigned i = 0; i + 2 < cmd.ElemCount; i += 3) {
+        const ImDrawVert* v[3];
+        for (int k = 0; k < 3; ++k) {
+          v[k] = &list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i + k]];
+        }
+        const float area = (v[1]->pos.x - v[0]->pos.x) * (v[2]->pos.y - v[0]->pos.y) -
+                           (v[1]->pos.y - v[0]->pos.y) * (v[2]->pos.x - v[0]->pos.x);
+        if (std::fabs(area) < 1e-6f) {
+          continue;
+        }
+        const int x0 = std::max(cx0, static_cast<int>(std::floor(std::min({v[0]->pos.x, v[1]->pos.x, v[2]->pos.x}))));
+        const int x1 = std::min(cx1, static_cast<int>(std::ceil(std::max({v[0]->pos.x, v[1]->pos.x, v[2]->pos.x}))));
+        const int y0 = std::max(cy0, static_cast<int>(std::floor(std::min({v[0]->pos.y, v[1]->pos.y, v[2]->pos.y}))));
+        const int y1 = std::min(cy1, static_cast<int>(std::ceil(std::max({v[0]->pos.y, v[1]->pos.y, v[2]->pos.y}))));
+        for (int y = y0; y < y1; ++y) {
+          for (int x = x0; x < x1; ++x) {
+            const float px = x + 0.5f, py = y + 0.5f;
+            float w[3];
+            for (int k = 0; k < 3; ++k) {
+              const ImDrawVert* a = v[(k + 1) % 3];
+              const ImDrawVert* b = v[(k + 2) % 3];
+              w[k] = ((b->pos.x - a->pos.x) * (py - a->pos.y) - (b->pos.y - a->pos.y) * (px - a->pos.x)) / area;
+            }
+            if (w[0] < 0 || w[1] < 0 || w[2] < 0) {
+              continue;
+            }
+            float color[4] = {0, 0, 0, 0};
+            float u = 0, t = 0;
+            for (int k = 0; k < 3; ++k) {
+              const ImU32 c = v[k]->col;
+              color[0] += w[k] * ((c >> IM_COL32_R_SHIFT) & 0xff) / 255.0f;
+              color[1] += w[k] * ((c >> IM_COL32_G_SHIFT) & 0xff) / 255.0f;
+              color[2] += w[k] * ((c >> IM_COL32_B_SHIFT) & 0xff) / 255.0f;
+              color[3] += w[k] * ((c >> IM_COL32_A_SHIFT) & 0xff) / 255.0f;
+              u += w[k] * v[k]->uv.x;
+              t += w[k] * v[k]->uv.y;
+            }
+            const int tx = std::clamp(static_cast<int>(u * g_atlasW), 0, g_atlasW - 1);
+            const int ty = std::clamp(static_cast<int>(t * g_atlasH), 0, g_atlasH - 1);
+            const unsigned char* texel = &g_atlas[(static_cast<size_t>(ty) * g_atlasW + tx) * 4];
+            for (int c = 0; c < 4; ++c) {
+              color[c] *= texel[c] / 255.0f;
+            }
+            float* p = &pic.rgba[(static_cast<size_t>(y) * pic.width + x) * 4];
+            const float a = color[3];
+            for (int c = 0; c < 3; ++c) {
+              p[c] = color[c] * a + p[c] * (1 - a);
+            }
+            p[3] = a + p[3] * (1 - a);
+          }
+        }
+      }
+    }
+  }
+}
+
+void testFrame(int frame) {
+  ImGui::SetCurrentContext(g_testContext);
+  ImGuiIO& io = ImGui::GetIO();
+  io.DisplaySize = {static_cast<float>(g_options.dumpWidth), static_cast<float>(g_options.dumpHeight)};
+  io.DeltaTime = 1.0f / 60.0f;
+  // A scripted click: move there, press, release, over three frames.
+  if (!g_clicks.empty()) {
+    const auto [x, y] = g_clicks.front();
+    io.AddMousePosEvent(x, y);
+    if (g_clickPhase == 1) {
+      io.AddMouseButtonEvent(0, true);
+    } else if (g_clickPhase == 2) {
+      io.AddMouseButtonEvent(0, false);
+    }
+    if (++g_clickPhase == 3) {
+      g_clickPhase = 0;
+      g_clicks.erase(g_clicks.begin());
+    }
+  }
+  ImGui::NewFrame();
+  buildUi();
+  ImGui::Render();
+  if (frame % g_dumpEvery == 0) {
+    g_lastPicture.wanted = g_open || g_dumpNow;
+    if (g_lastPicture.wanted) {
+      rasterize(ImGui::GetDrawData(), g_lastPicture);
+    }
+    g_dumpNow = false;
+  }
+  ImGui::SetCurrentContext(nullptr);
+}
+
+void writePicture(int frame, const unsigned char* game, unsigned gw, unsigned gh) {
+  Picture& ui = g_lastPicture;
+  if (ui.width == 0 || !ui.wanted) {
+    return;
+  }
+  ui.wanted = false;
+  keycaps::Image out;
+  out.width = ui.width;
+  out.height = ui.height;
+  out.rgba.resize(static_cast<size_t>(out.width) * out.height * 4);
+  // The game's picture as the window shows it: its shape kept, black bars around.
+  const float s = std::min(static_cast<float>(out.width) / gw, static_cast<float>(out.height) / gh);
+  const float ox = (out.width - gw * s) * 0.5f;
+  const float oy = (out.height - gh * s) * 0.5f;
+  for (int y = 0; y < out.height; ++y) {
+    for (int x = 0; x < out.width; ++x) {
+      float base[3] = {0, 0, 0};
+      const float fx = (x + 0.5f - ox) / s - 0.5f;
+      const float fy = (y + 0.5f - oy) / s - 0.5f;
+      if (fx >= -0.5f && fy >= -0.5f && fx < gw - 0.5f && fy < gh - 0.5f) {
+        const int ix = std::clamp(static_cast<int>(std::floor(fx)), 0, static_cast<int>(gw) - 1);
+        const int iy = std::clamp(static_cast<int>(std::floor(fy)), 0, static_cast<int>(gh) - 1);
+        const int jx = std::min(ix + 1, static_cast<int>(gw) - 1);
+        const int jy = std::min(iy + 1, static_cast<int>(gh) - 1);
+        const float ax = std::clamp(fx - ix, 0.0f, 1.0f), ay = std::clamp(fy - iy, 0.0f, 1.0f);
+        for (int c = 0; c < 3; ++c) {
+          const auto at = [&](int px, int py) { return game[(static_cast<size_t>(py) * gw + px) * 4 + c] / 255.0f; };
+          base[c] = (at(ix, iy) * (1 - ax) + at(jx, iy) * ax) * (1 - ay) + (at(ix, jy) * (1 - ax) + at(jx, jy) * ax) * ay;
+        }
+      }
+      const float* p = &ui.rgba[(static_cast<size_t>(y) * ui.width + x) * 4];
+      unsigned char* o = &out.rgba[(static_cast<size_t>(y) * out.width + x) * 4];
+      for (int c = 0; c < 3; ++c) {
+        o[c] = static_cast<unsigned char>(std::clamp(p[c] + base[c] * (1 - p[3]), 0.0f, 1.0f) * 255 + 0.5f);
+      }
+      o[3] = 255;
+    }
+  }
+  const std::vector<uint8_t> png = keycaps::encodePng(out);
+  char name[40];
+  std::snprintf(name, sizeof name, "ui_%06d.png", frame);
+  std::ofstream file(std::filesystem::path(g_options.dumpDir) / name, std::ios::binary);
+  file.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+}
+
+}  // namespace
+
+void addOverlayFonts() {
+  ImGuiIO& io = ImGui::GetIO();
+  addFonts(io);
+  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  io.IniFilename = nullptr;  // nothing of the overlay's to remember: its window has a fixed place
+}
+
+void initOverlay(SDL_Window* window, const OverlayOptions& options) {
+  g_window = window;
+  g_options = options;
+  g_dumpEvery = std::max(1, options.dumpEvery);
+  if (window != nullptr) {
+    SDL_AddEventWatch(watchKeys, nullptr);
+  }
+  if (!options.dumpDir.empty()) {
+    std::filesystem::create_directories(options.dumpDir);
+    ImGuiContext* previous = ImGui::GetCurrentContext();
+    g_testContext = ImGui::CreateContext();
+    ImGui::SetCurrentContext(g_testContext);
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
+    addFonts(io);
+    unsigned char* pixels = nullptr;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &g_atlasW, &g_atlasH);
+    g_atlas.assign(pixels, pixels + static_cast<size_t>(g_atlasW) * g_atlasH * 4);
+    io.Fonts->SetTexID(static_cast<ImTextureID>(1));
+    ImGui::SetCurrentContext(previous);
+  }
+}
+
+void overlayFrame(int frame) {
+  for (auto it = g_script.begin(); it != g_script.end();) {
+    if (it->frame <= frame) {
+      runScript(it->action);
+      it = g_script.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (g_toggle.exchange(false)) {
+    setOpen(!g_open);
+  }
+  if (g_escape.exchange(false) && g_open) {
+    setOpen(false);
+  }
+  if (g_listenAction >= 0) {
+    const int heard = takeHeardInput();
+    if (heard != kNoInput) {
+      bindHeard(heard);
+    }
+  }
+  if (g_testContext != nullptr) {
+    testFrame(frame);
+    return;
+  }
+  ImGuiContext* context = ImGui::GetCurrentContext();
+  if (context != nullptr && context->WithinFrameScope && g_fonts[0] != nullptr) {
+    buildUi();
+  }
+}
+
+void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, unsigned height) {
+  if (g_testContext != nullptr) {
+    writePicture(frame, rgba, width, height);
+  }
+}
+
+bool overlayOpen() { return g_open; }
+
+bool addOverlayScript(int frame, const std::string& action) {
+  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "set:", "rebind:", "hear:", "clear:",
+                                       "reset-keys", "reset-settings", "dump"};
+  for (const char* known : kKnown) {
+    if (action.rfind(known, 0) == 0) {
+      g_script.push_back({frame, action});
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace pc

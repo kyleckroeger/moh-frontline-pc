@@ -16,7 +16,13 @@ namespace pc {
 // whose input and timing mustn't depend on the desktop.
 void initFocusPause(SDL_Window* window);
 
-// For tests (--focus-loss-at): the game is owed a pause as if focus had just been lost.
+// For tests (--focus-loss-at), and the settings overlay: the game is owed a pause as if focus had just been lost.
 void owePause();
+
+// Takes back a pause owed and not yet taken (the settings overlay closed before the game paused).
+void cancelPause();
+
+// Whether losing focus pauses, from now on (settings: pause_on_focus_loss).
+void setFocusPause(bool on);
 
 }  // namespace pc

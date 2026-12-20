@@ -207,10 +207,7 @@ void initAudio(bool play, const std::string& dumpPath, const AudioSettings& sett
       // The master volume is applied as SDL converts for the device: after the
       // game's mix (and the .wav), outside game memory.
       // Squared, so the setting sounds about even: 50 is -12 dB.
-      const float level = static_cast<float>(settings.masterVolume) / 100.0f;
-      if (!SDL_SetAudioStreamGain(stream, level * level)) {
-        std::fprintf(stderr, "can't set the master volume: %s\n", SDL_GetError());
-      }
+      setMasterVolume(settings.masterVolume);
       statsOn = settings.stats;
       SDL_AudioSpec device{};
       SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream), &device, &deviceFrames);
@@ -222,6 +219,16 @@ void initAudio(bool play, const std::string& dumpPath, const AudioSettings& sett
   }
   if (stream != nullptr || wav != nullptr) {
     pcAXSetOutput(&kOutput);
+  }
+}
+
+void setMasterVolume(int volume) {
+  if (stream == nullptr) {
+    return;
+  }
+  const float level = static_cast<float>(std::clamp(volume, 0, 100)) / 100.0f;
+  if (!SDL_SetAudioStreamGain(stream, level * level)) {
+    std::fprintf(stderr, "can't set the master volume: %s\n", SDL_GetError());
   }
 }
 

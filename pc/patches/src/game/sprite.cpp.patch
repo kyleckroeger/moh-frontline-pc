@@ -1,6 +1,14 @@
 --- a/src/game/sprite.cpp
 +++ b/src/game/sprite.cpp
-@@ -54,16 +54,6 @@
+@@ -33,6 +33,7 @@
+ // so the functions are written in reverse image order.
+ #include <dolphin/gx.h>
+ #include <dolphin/mtx.h>
++#include <pc/prompts.h>  // PC
+ 
+ struct ShapeFile;
+ 
+@@ -54,16 +55,6 @@
  
  extern CViewport g_viewport;
  
@@ -17,7 +25,7 @@
  #include "game/CColor.h"
  
  
-@@ -91,6 +81,8 @@
+@@ -91,6 +82,8 @@
  
  #include "game/CScreen.h"
  
@@ -26,7 +34,27 @@
  
  #include "game/ConfigView.h"
  
-@@ -283,9 +275,9 @@
+@@ -143,6 +136,7 @@
+ CSprite::CSprite(const char* name, ESpriteLoadType type, ERenderPriority priority) {
+     m_priority = priority;
+     m_file = 0;
++    pcPromptSprite(this, name);  // PC: button prompts that follow the input device
+     if (!name)
+         return;
+ 
+@@ -172,6 +166,7 @@
+ }
+ 
+ CSprite::~CSprite() {
++    pcPromptSpriteGone(this);  // PC
+     g_pRenderList->UnRegister(*this);
+     if (m_file) {
+         TLT_CloseFile(m_file);
+@@ -280,12 +275,13 @@
+         for (CDmaTag* current = tag; current; current = current->m_next) {
+             DrawContextView* context = (DrawContextView*)current->m_data;
+             m_texture.Load(packet, 0);
++            pcPromptSpriteLoad(this);  // PC: a keyboard or mouse picture in place of a GameCube button's
              if (context->m_polygon == 0) {
                  float x0 = context->m_x;
                  float y0 = context->m_y;
@@ -38,7 +66,7 @@
                  unsigned char r = context->m_color.r;
                  unsigned char g = context->m_color.g;
                  unsigned char b = context->m_color.b;
-@@ -307,6 +299,7 @@
+@@ -307,6 +303,7 @@
                  GXColor4u8(MathFunClamp<int>(r * 2, 0, 255), MathFunClamp<int>(g * 2, 0, 255),
                             MathFunClamp<int>(b * 2, 0, 255), MathFunClamp<int>(a * 2, 0, 255));
                  GXTexCoord2f32(0.0f, 1.0f);
@@ -46,7 +74,7 @@
              } else if (context->m_polygon == 1) {
                  int count = context->m_count;
                  if (context->m_type == 5)
-@@ -320,6 +313,7 @@
+@@ -320,6 +317,7 @@
                                 MathFunClamp<int>(((const CColor*)&vert.color)->b * 2, 0, 255), MathFunClamp<int>(((const CColor*)&vert.color)->a * 2, 0, 255));
                      GXTexCoord2f32(vert.u, vert.v);
                  }

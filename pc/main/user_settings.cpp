@@ -1,0 +1,303 @@
+#include "user_settings.hpp"
+
+#include "settings.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <sstream>
+
+namespace pc {
+namespace {
+
+const std::vector<SettingChoice> kOnOff = {{"on", "On"}, {"off", "Off"}};
+
+bool validHeight(const std::string& text) {
+  char* end = nullptr;
+  const long n = std::strtol(text.c_str(), &end, 10);
+  return !text.empty() && *end == '\0' && n >= 448 && n <= 4320;
+}
+
+bool validFps(const std::string& text) {
+  char* end = nullptr;
+  const long n = std::strtol(text.c_str(), &end, 10);
+  return !text.empty() && *end == '\0' && n >= 30 && n <= 1000;
+}
+
+std::vector<SettingInfo> makeInfos() {
+  std::vector<SettingInfo> list;
+  const auto add = [&](SettingInfo info) { list.push_back(std::move(info)); };
+  // Video
+  add({.key = "resolution", .section = "Video", .label = "Resolution",
+       .help = "How sharp the 3D picture is drawn. As high as the window is sharpest.",
+       .type = SettingType::Choice,
+       .choices = {{"window", "As high as the window"}, {"original", "Original (448 lines)"}, {"720", "720 lines"},
+                   {"1080", "1080 lines"}, {"1440", "1440 lines"}, {"2160", "2160 lines"}},
+       .fallback = "window", .valid = validHeight});
+  add({.key = "fullscreen", .section = "Video", .label = "Full screen",
+       .help = "Borderless, on the monitor the window is on. Alt+Enter switches too.", .type = SettingType::Toggle,
+       .choices = kOnOff, .fallback = "off"});
+  add({.key = "vsync", .section = "Video", .label = "VSync",
+       .help = "Wait for the display, so the picture never tears. Off shows frames as soon as they're drawn.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on"});
+  add({.key = "fps", .section = "Video", .label = "Frame limit",
+       .help = "Frames a second at most. Above 60, frames between the game's 60 updates turn the view with fresh "
+               "mouse input. Unlimited goes past the display's rate only with VSync off.",
+       .type = SettingType::Choice,
+       .choices = {{"display", "The display's refresh rate"}, {"60", "60 (the game's own frames)"}, {"120", "120"},
+                   {"144", "144"}, {"165", "165"}, {"240", "240"}, {"360", "360"}, {"max", "Unlimited"}},
+       .fallback = "display", .valid = validFps});
+  add({.key = "smooth_motion", .section = "Video", .label = "Smooth motion",
+       .help = "Above 60 frames a second, draw soldiers, vehicles and props moving smoothly between the game's "
+               "updates (up to 16.7 ms late). Off: they move 60 times a second.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off", .restart = true});
+  add({.key = "msaa", .section = "Video", .label = "Anti-aliasing (MSAA)",
+       .help = "Smooths jagged edges. Off draws as the GameCube did.", .type = SettingType::Choice,
+       .choices = {{"1", "Off"}, {"4", "4x"}}, .fallback = "1", .restart = true});
+  add({.key = "aniso", .section = "Video", .label = "Anisotropic filtering",
+       .help = "Keeps textures seen at a slant (floors, roads) sharp. Off filters as the game asks.",
+       .type = SettingType::Choice, .choices = {{"1", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}},
+       .fallback = "1", .restart = true});
+  add({.key = "backend", .section = "Video", .label = "Graphics API",
+       .help = "Automatic takes Direct3D 12 and falls back to Vulkan. Change it if one misbehaves on your PC.",
+       .type = SettingType::Choice,
+       .choices = {{"auto", "Automatic"}, {"d3d12", "Direct3D 12"}, {"vulkan", "Vulkan"}}, .fallback = "auto",
+       .restart = true});
+  add({.key = "aspect", .section = "Video", .label = "Picture shape",
+       .help = "Original keeps the game's 4:3 shape with black bars; Fill uses the whole screen.",
+       .type = SettingType::Choice, .choices = {{"original", "Original (4:3)"}, {"fill", "Fill the screen"}},
+       .fallback = "original", .enabled = false, .disabledWhy = "Comes with widescreen support."});
+  // Sound
+  add({.key = "master_volume", .section = "Sound", .label = "Master volume",
+       .help = "All of the sound, after the game's mix. The game's own Options screen sets the effects and music "
+               "levels.",
+       .type = SettingType::Number, .min = 0, .max = 100, .step = 1, .fallback = "100"});
+  // Controls
+  add({.key = "mouse_sensitivity", .section = "Controls", .label = "Mouse sensitivity",
+       .help = "0.022 degrees a count for each unit, as in Quake and Source games, so the same number turns the same.",
+       .type = SettingType::Number, .min = 0.1, .max = 20, .step = 0.05, .fallback = "2.5"});
+  add({.key = "invert_mouse", .section = "Controls", .label = "Invert mouse",
+       .help = "Moving the mouse forward looks down. The game's own inverted look setting flips it too.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
+  add({.key = "button_prompts", .section = "Controls", .label = "Button prompts",
+       .help = "What the menus and hints show for buttons. Automatic follows what you use: keys while you use the "
+               "keyboard and mouse, the GameCube's buttons once you use a controller.",
+       .type = SettingType::Choice,
+       .choices = {{"auto", "Automatic"}, {"keyboard", "Keyboard and mouse"}, {"gamecube", "GameCube buttons"}},
+       .fallback = "auto"});
+  // Game
+  add({.key = "pause_on_focus_loss", .section = "Game", .label = "Pause when the window loses focus",
+       .help = "Alt+Tab or a click on another window opens the game's pause screen.", .type = SettingType::Toggle,
+       .choices = kOnOff, .fallback = "on"});
+  return list;
+}
+
+std::string formatNumber(double n, double step) {
+  char text[32];
+  if (step >= 1.0) {
+    std::snprintf(text, sizeof(text), "%.0f", n);
+  } else {
+    std::snprintf(text, sizeof(text), "%.2f", n);
+    std::string s = text;  // 2.50 -> 2.5, 3.00 -> 3
+    while (!s.empty() && s.back() == '0') {
+      s.pop_back();
+    }
+    if (!s.empty() && s.back() == '.') {
+      s.pop_back();
+    }
+    return s;
+  }
+  return text;
+}
+
+}  // namespace
+
+const std::vector<SettingInfo>& SettingsModel::infos() {
+  static const std::vector<SettingInfo> list = makeInfos();
+  return list;
+}
+
+const SettingInfo* SettingsModel::info(const std::string& key) {
+  for (const SettingInfo& i : infos()) {
+    if (key == i.key) {
+      return &i;
+    }
+  }
+  return nullptr;
+}
+
+std::string SettingsModel::normalize(const SettingInfo& info, const std::string& value) {
+  std::string text = value;
+  text.erase(0, text.find_first_not_of(" \t"));
+  text.erase(text.find_last_not_of(" \t") + 1);
+  switch (info.type) {
+  case SettingType::Toggle:
+    if (text == "on" || text == "1" || text == "true" || text == "yes") {
+      return "on";
+    }
+    if (text == "off" || text == "0" || text == "false" || text == "no") {
+      return "off";
+    }
+    return {};
+  case SettingType::Number: {
+    char* end = nullptr;
+    const double n = std::strtod(text.c_str(), &end);
+    if (text.empty() || *end != '\0' || !std::isfinite(n) || n < info.min || n > info.max) {
+      return {};
+    }
+    return formatNumber(n, info.step);
+  }
+  case SettingType::Choice:
+    for (const SettingChoice& choice : info.choices) {
+      if (text == choice.value) {
+        return text;
+      }
+    }
+    if (std::string(info.key) == "msaa" && text == "off") {
+      return "1";
+    }
+    if (std::string(info.key) == "aniso" && text == "off") {
+      return "1";
+    }
+    if (std::string(info.key) == "fps" && text == "0") {
+      return "max";
+    }
+    return info.valid != nullptr && info.valid(text) ? text : std::string();
+  }
+  return {};
+}
+
+SettingsModel::Entry* SettingsModel::entry(const std::string& key) {
+  const auto& list = infos();
+  for (size_t i = 0; i < list.size(); ++i) {
+    if (key == list[i].key) {
+      return i < m_entries.size() ? &m_entries[i] : nullptr;
+    }
+  }
+  return nullptr;
+}
+
+const SettingsModel::Entry* SettingsModel::entry(const std::string& key) const {
+  return const_cast<SettingsModel*>(this)->entry(key);
+}
+
+void SettingsModel::load(Settings* ini) {
+  m_ini = ini;
+  m_entries.assign(infos().size(), {});
+  for (size_t i = 0; i < infos().size(); ++i) {
+    const SettingInfo& info = infos()[i];
+    Entry& e = m_entries[i];
+    const std::string stored = ini != nullptr ? ini->get(info.key) : std::string();
+    e.value = stored.empty() ? std::string() : normalize(info, stored);
+    if (!stored.empty() && e.value.empty()) {
+      std::fprintf(stderr, "settings.ini: %s can't be %s; using %s\n", info.key, stored.c_str(), info.fallback);
+    }
+    if (e.value.empty() || !info.enabled) {
+      e.value = info.fallback;
+    }
+    e.running = e.value;
+  }
+}
+
+void SettingsModel::setRunning(const std::string& key, const std::string& value) {
+  if (Entry* e = entry(key)) {
+    e->running = value;
+  }
+}
+
+std::string SettingsModel::get(const std::string& key) const {
+  const Entry* e = entry(key);
+  if (e != nullptr) {
+    return e->value;
+  }
+  const SettingInfo* i = info(key);
+  return i != nullptr ? i->fallback : std::string();
+}
+
+double SettingsModel::number(const std::string& key) const { return std::strtod(get(key).c_str(), nullptr); }
+
+bool SettingsModel::on(const std::string& key) const { return get(key) == "on"; }
+
+bool SettingsModel::set(const std::string& key, const std::string& value, std::string* why) {
+  const SettingInfo* i = info(key);
+  Entry* e = entry(key);
+  if (i == nullptr || e == nullptr) {
+    if (why != nullptr) {
+      *why = "no such setting: " + key;
+    }
+    return false;
+  }
+  if (!i->enabled) {
+    if (why != nullptr) {
+      *why = std::string(i->label) + ": " + i->disabledWhy;
+    }
+    return false;
+  }
+  const std::string normal = normalize(*i, value);
+  if (normal.empty()) {
+    if (why != nullptr) {
+      *why = std::string(i->label) + " can't be " + value;
+    }
+    return false;
+  }
+  const bool changed = normal != e->value;
+  e->value = normal;
+  if (m_ini != nullptr) {
+    m_ini->set(i->key, normal);
+    m_ini->save();
+  }
+  if (changed || e->liveFailed) {
+    if (i->restart) {
+      e->liveFailed = false;
+    } else if (m_applier) {
+      e->liveFailed = !m_applier(key, normal);
+      if (!e->liveFailed) {
+        e->running = normal;
+      }
+    } else {
+      e->running = normal;
+    }
+  }
+  return true;
+}
+
+void SettingsModel::resetAll() {
+  for (const SettingInfo& i : infos()) {
+    if (i.enabled) {
+      set(i.key, i.fallback);
+    }
+  }
+}
+
+void SettingsModel::observe(const std::string& key, const std::string& value) {
+  if (Entry* e = entry(key)) {
+    e->value = value;
+    e->running = value;
+  }
+}
+
+bool SettingsModel::restartNeeded(const std::string& key) const {
+  const SettingInfo* i = info(key);
+  const Entry* e = entry(key);
+  if (i == nullptr || e == nullptr) {
+    return false;
+  }
+  return (i->restart || e->liveFailed) && e->value != e->running;
+}
+
+bool SettingsModel::anyRestartNeeded() const {
+  for (const SettingInfo& i : infos()) {
+    if (restartNeeded(i.key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+SettingsModel& userSettings() {
+  static SettingsModel model;
+  return model;
+}
+
+}  // namespace pc

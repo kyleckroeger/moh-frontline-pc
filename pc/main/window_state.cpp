@@ -215,6 +215,16 @@ void initWindow(SDL_Window* window) {
   describe("opened", false);
 }
 
+bool windowFullscreen() {
+  return g_window != nullptr && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) != 0;
+}
+
+void setWindowFullscreen(bool on) {
+  if (g_window != nullptr && on != windowFullscreen()) {
+    g_toggle = true;
+  }
+}
+
 void updateWindow() {
   if (g_window == nullptr) {
     return;

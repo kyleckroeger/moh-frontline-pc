@@ -6,6 +6,7 @@
 #include <dolphin/pad.h>
 
 #include <string>
+#include <vector>
 
 namespace pc {
 
@@ -30,5 +31,60 @@ bool keyboardLook(PADStatus* pad);
 // CGCDevice::Update: the device's analog byte for one of the sticks' axes (0 main stick X, 1 main stick Y, 2 C stick
 // X, 3 C stick Y).
 u8 analogByte(const PADStatus& pad, unsigned input);
+
+// --- The bindings as data, for the settings overlay and the button prompts. ---
+
+// An input: an SDL scancode, a mouse button (kInputMouse1 + 0..4) or a wheel direction.
+constexpr int kNoInput = -1;
+constexpr int kInputMouse1 = 512;  // SDL_SCANCODE_COUNT
+constexpr int kInputWheelUp = kInputMouse1 + 5;
+constexpr int kInputWheelDown = kInputWheelUp + 1;
+// The key that opens the settings overlay: never bound to a game action.
+constexpr int kOverlayKey = 58;  // SDL_SCANCODE_F1
+
+struct BindingAction {
+  bool play;          // the player's set ([play]), or the menus' ([menu])
+  const char* name;   // as bindings.ini names it
+  const char* label;  // for people
+  const char* help;
+};
+
+int bindingCount();
+BindingAction bindingAction(int action);
+// The action's index, or -1.
+int findBinding(const char* name, bool play);
+std::vector<int> boundInputs(int action);
+std::vector<int> defaultInputs(int action);
+// Changes an action's inputs and writes bindings.ini. Inputs that aren't keys, the overlay's key and repeats are
+// left out.
+void setBoundInputs(int action, const std::vector<int>& inputs);
+// Every action back to its default, and bindings.ini written.
+void resetBindings();
+// Writes bindings.ini as it stands. False if it can't.
+bool saveBindings();
+// Changes whenever a binding does.
+unsigned bindingsVersion();
+
+// bindings.ini's name for an input ("Left Ctrl", "Mouse1", "Wheel Up"), and back (kNoInput if none).
+std::string inputName(int input);
+int inputFromName(const std::string& name);
+// A name for people: "Enter", "Esc", "Ctrl", "Left Mouse Button", "Wheel Up".
+std::string inputLabel(int input);
+
+// Which bindings applied at the last input update: PC_INPUT_MENU, PC_INPUT_PLAY or PC_INPUT_PAUSE (pc/input.h).
+int bindingsContext();
+
+// While the settings overlay is open: no key or mouse button reaches the game, and those held when it closes do
+// nothing until they're let go.
+void setBindingsBlocked(bool blocked);
+// Rebinding: from now on the next key, mouse button or wheel notch is kept for takeHeardInput, and reaches neither
+// the game nor the overlay. Escape cancels.
+void listenForInput(bool on);
+bool listeningForInput();
+// The input heard, kNoInput while listening, or kCancelled for Escape. Stops listening once one is heard.
+constexpr int kCancelled = -2;
+int takeHeardInput();
+// For tests: as if `input` were heard.
+void hearInput(int input);
 
 }  // namespace pc

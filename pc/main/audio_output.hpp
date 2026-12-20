@@ -14,4 +14,7 @@ struct AudioSettings {
 // Before the game starts. play: use a sound device. dumpPath: also write a .wav, unless empty.
 void initAudio(bool play, const std::string& dumpPath, const AudioSettings& settings);
 
+// The master volume, 0 to 100, from now on.
+void setMasterVolume(int volume);
+
 }  // namespace pc

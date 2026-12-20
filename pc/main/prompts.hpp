@@ -1,0 +1,47 @@
+// Button prompts that follow the input device.
+//
+// The game's menus and hints name GameCube buttons: in the legends ("A SELECT", "B GO BACK", the control pad's
+// "BROWSE"), on the pause screen, and in text ("Press ACTION to Open Door", "Press START to View Objectives", the
+// memory card messages' "press the A Button"). While the keyboard and mouse are in use, and no controller is, they
+// show the keys those actions are bound to (bindings.ini, so rebinding changes them): keycaps and a mouse drawn by
+// code (keycaps.hpp) in place of the button sprites, and the key's name in the text. When a controller is used, the
+// game's own GameCube art comes back. The art stays in the game either way.
+//
+// Only what is drawn changes (pc/prompts.h): game memory is the same with either kind of prompt.
+#pragma once
+
+#include <string>
+
+struct SDL_Window;
+
+namespace pc {
+
+enum class PromptStyle {
+  Automatic,  // the device last used: the keyboard and mouse until a controller is used
+  Keyboard,   // always the keyboard and mouse
+  GameCube,   // always the GameCube's buttons
+};
+
+// settings.ini's button_prompts: auto, keyboard or gamecube; false if it's none of them.
+bool parsePromptStyle(const std::string& text, PromptStyle* style);
+const char* promptStyleName(PromptStyle style);
+
+// Follows which device is used (with a window: a test run's inputs are the keyboard's).
+void initPrompts(PromptStyle style, bool watchDevices);
+void setPromptStyle(PromptStyle style);
+PromptStyle promptStyle();
+
+// Whether the keyboard and mouse prompts show now.
+bool keyboardPrompts();
+
+// Whether one of the controller layout screens (the options' controller configuration and its layouts) was drawn
+// in the last few frames: there the GameCube controller is meant, and the settings overlay notes where the keys are.
+bool controllerScreenShown();
+
+// The keycap art for each prompt sprite, as PNG files in dir (for tests and the pictures in the reports).
+void writePromptPictures(const std::string& dir);
+
+// The text a prompt shows in place of `text`, as pcPromptText does; empty if it doesn't change. For tests.
+std::string promptTextFor(const std::string& text);
+
+}  // namespace pc

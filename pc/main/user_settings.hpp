@@ -1,0 +1,93 @@
+// The player's settings as data: what each one is, its values, its default, whether it applies at once or at the
+// next start, and settings.ini, where each change is written at once. The settings overlay (settings_overlay.cpp)
+// shows and changes them; a menu inside the game could later use the same model. Key bindings are bindings.cpp's.
+#pragma once
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace pc {
+
+class Settings;
+
+enum class SettingType {
+  Choice,  // one of `choices` (or another value `valid` accepts, as settings.ini may hold)
+  Toggle,  // on or off
+  Number,  // from min to max
+};
+
+struct SettingChoice {
+  const char* value;  // as settings.ini has it
+  const char* label;  // for people
+};
+
+struct SettingInfo {
+  const char* key;      // settings.ini's key
+  const char* section;  // Video, Sound, Controls or Game
+  const char* label;
+  const char* help;
+  SettingType type;
+  std::vector<SettingChoice> choices;
+  double min = 0, max = 0, step = 0;  // Number
+  const char* fallback;               // the default
+  bool restart = false;               // takes effect at the next start
+  bool enabled = true;                // false: shown, but can't be changed yet
+  const char* disabledWhy = "";
+  // Choice: whether a value outside `choices` is good too (a resolution of 900, say). Null: only the choices.
+  bool (*valid)(const std::string&) = nullptr;
+};
+
+class SettingsModel {
+ public:
+  // Applies a changed value to the running game; false if it can't until the next start.
+  using Applier = std::function<bool(const std::string& key, const std::string& value)>;
+
+  static const std::vector<SettingInfo>& infos();
+  static const SettingInfo* info(const std::string& key);
+
+  // Reads every setting from settings.ini (kept to write changes back), reporting values that aren't good ones;
+  // those, and missing ones, take their defaults.
+  void load(Settings* ini);
+  // What the game started with, where the command line overrode settings.ini: a restart setting shows as needing a
+  // restart only when its value differs from this.
+  void setRunning(const std::string& key, const std::string& value);
+  void setApplier(Applier applier) { m_applier = std::move(applier); }
+
+  std::string get(const std::string& key) const;
+  double number(const std::string& key) const;
+  bool on(const std::string& key) const;
+
+  // Changes a setting: checked, written to settings.ini and applied. False, with why, if the value isn't one the
+  // setting takes (nothing changes then).
+  bool set(const std::string& key, const std::string& value, std::string* why = nullptr);
+  // Every setting back to its default.
+  void resetAll();
+  // A value the game changed itself (Alt+Enter's full screen): shown, not written or applied.
+  void observe(const std::string& key, const std::string& value);
+
+  // Whether the setting's value takes effect only at the next start, and differs from what's running.
+  bool restartNeeded(const std::string& key) const;
+  bool anyRestartNeeded() const;
+
+  // The value as settings.ini should have it, or empty if it isn't one the setting takes.
+  static std::string normalize(const SettingInfo& info, const std::string& value);
+
+ private:
+  struct Entry {
+    std::string value;
+    std::string running;
+    bool liveFailed = false;  // the applier couldn't apply it: needs a restart
+  };
+  Entry* entry(const std::string& key);
+  const Entry* entry(const std::string& key) const;
+
+  Settings* m_ini = nullptr;
+  std::vector<Entry> m_entries;  // as infos()
+  Applier m_applier;
+};
+
+// The game's settings.
+SettingsModel& userSettings();
+
+}  // namespace pc

@@ -1,0 +1,427 @@
+#include "keycaps.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <mutex>
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "imstb_truetype.h"
+
+namespace pc::keycaps {
+namespace {
+
+struct Color {
+  float r, g, b, a;
+};
+
+constexpr Color rgb(int r, int g, int b, int a = 255) { return {r / 255.f, g / 255.f, b / 255.f, a / 255.f}; }
+
+// A muted, wartime palette: olive-charcoal keys, bone-white labels, a brass key when lit.
+constexpr Color kOutline = rgb(16, 16, 12, 235);
+constexpr Color kSkirt = rgb(33, 34, 28);
+constexpr Color kFaceTop = rgb(82, 83, 67);
+constexpr Color kFaceBottom = rgb(56, 57, 46);
+constexpr Color kRim = rgb(128, 128, 104, 200);
+constexpr Color kLabel = rgb(240, 234, 214);
+constexpr Color kLitTop = rgb(171, 146, 82);
+constexpr Color kLitBottom = rgb(128, 107, 57);
+constexpr Color kLitLabel = rgb(26, 24, 18);
+
+Color mix(Color a, Color b, float t) {
+  return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+}
+
+// Premultiplied float canvas.
+struct Canvas {
+  int w, h;
+  std::vector<float> px;  // r, g, b, a premultiplied
+  Canvas(int width, int height) : w(width), h(height), px(static_cast<size_t>(width) * height * 4, 0.0f) {}
+
+  void blend(int x, int y, Color c, float coverage) {
+    if (x < 0 || y < 0 || x >= w || y >= h || coverage <= 0.0f) {
+      return;
+    }
+    const float a = c.a * std::min(coverage, 1.0f);
+    float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
+    p[0] = c.r * a + p[0] * (1 - a);
+    p[1] = c.g * a + p[1] * (1 - a);
+    p[2] = c.b * a + p[2] * (1 - a);
+    p[3] = a + p[3] * (1 - a);
+  }
+
+  Image image() const {
+    Image out;
+    out.width = w;
+    out.height = h;
+    out.rgba.resize(px.size());
+    for (size_t i = 0; i < px.size(); i += 4) {
+      const float a = px[i + 3];
+      for (int c = 0; c < 3; ++c) {
+        const float v = a > 0.0f ? px[i + c] / a : 0.0f;
+        out.rgba[i + c] = static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255));
+      }
+      out.rgba[i + 3] = static_cast<uint8_t>(std::lround(std::clamp(a, 0.0f, 1.0f) * 255));
+    }
+    return out;
+  }
+};
+
+struct Rect {
+  float x0, y0, x1, y1;
+};
+
+// Signed distance to a rounded rectangle (negative inside).
+float roundedDistance(const Rect& r, float radius, float x, float y) {
+  const float cx = (r.x0 + r.x1) * 0.5f;
+  const float cy = (r.y0 + r.y1) * 0.5f;
+  const float hx = (r.x1 - r.x0) * 0.5f - radius;
+  const float hy = (r.y1 - r.y0) * 0.5f - radius;
+  const float qx = std::fabs(x - cx) - hx;
+  const float qy = std::fabs(y - cy) - hy;
+  const float outside = std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f));
+  return outside + std::min(std::max(qx, qy), 0.0f) - radius;
+}
+
+// Fills a rounded rectangle, antialiased; the colour can run from top to bottom.
+void fillRounded(Canvas& c, const Rect& r, float radius, Color top, Color bottom) {
+  const int x0 = std::max(0, static_cast<int>(std::floor(r.x0)) - 1);
+  const int x1 = std::min(c.w - 1, static_cast<int>(std::ceil(r.x1)) + 1);
+  const int y0 = std::max(0, static_cast<int>(std::floor(r.y0)) - 1);
+  const int y1 = std::min(c.h - 1, static_cast<int>(std::ceil(r.y1)) + 1);
+  for (int y = y0; y <= y1; ++y) {
+    const float t = std::clamp((y + 0.5f - r.y0) / std::max(1.0f, r.y1 - r.y0), 0.0f, 1.0f);
+    const Color color = mix(top, bottom, t);
+    for (int x = x0; x <= x1; ++x) {
+      const float d = roundedDistance(r, radius, x + 0.5f, y + 0.5f);
+      c.blend(x, y, color, std::clamp(0.5f - d, 0.0f, 1.0f));
+    }
+  }
+}
+
+// A filled triangle pointing `arrow` way, centred at (cx, cy), `size` across.
+void fillArrow(Canvas& c, float cx, float cy, float size, int arrow, Color color) {
+  // Up-pointing triangle, then turned.
+  const float h = size * 0.5f;
+  float pts[3][2] = {{0, -h * 0.9f}, {h, h * 0.65f}, {-h, h * 0.65f}};
+  for (auto& p : pts) {
+    float x = p[0], y = p[1];
+    for (int i = 0; i < arrow; ++i) {  // a quarter turn clockwise each
+      const float nx = -y, ny = x;
+      x = nx;
+      y = ny;
+    }
+    p[0] = cx + x;
+    p[1] = cy + y;
+  }
+  const auto edge = [](const float* a, const float* b, float x, float y) {
+    return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+  };
+  const float area = edge(pts[0], pts[1], pts[2][0], pts[2][1]);
+  const int x0 = std::max(0, static_cast<int>(cx - size));
+  const int x1 = std::min(c.w - 1, static_cast<int>(cx + size));
+  const int y0 = std::max(0, static_cast<int>(cy - size));
+  const int y1 = std::min(c.h - 1, static_cast<int>(cy + size));
+  constexpr int kSub = 4;
+  for (int y = y0; y <= y1; ++y) {
+    for (int x = x0; x <= x1; ++x) {
+      int inside = 0;
+      for (int sy = 0; sy < kSub; ++sy) {
+        for (int sx = 0; sx < kSub; ++sx) {
+          const float px = x + (sx + 0.5f) / kSub;
+          const float py = y + (sy + 0.5f) / kSub;
+          const float e0 = edge(pts[0], pts[1], px, py);
+          const float e1 = edge(pts[1], pts[2], px, py);
+          const float e2 = edge(pts[2], pts[0], px, py);
+          if ((area > 0) ? (e0 >= 0 && e1 >= 0 && e2 >= 0) : (e0 <= 0 && e1 <= 0 && e2 <= 0)) {
+            ++inside;
+          }
+        }
+      }
+      c.blend(x, y, color, inside / static_cast<float>(kSub * kSub));
+    }
+  }
+}
+
+// The label font, loaded once.
+std::once_flag g_fontOnce;
+std::vector<unsigned char> g_fontData;
+stbtt_fontinfo g_font{};
+bool g_fontOk = false;
+
+void loadFont() {
+  std::call_once(g_fontOnce, [] {
+    const char* windir = std::getenv("WINDIR");
+    const std::string fonts = std::string(windir != nullptr ? windir : "C:\\Windows") + "\\Fonts\\";
+    for (const char* name : {"bahnschrift.ttf", "segoeuib.ttf", "arialbd.ttf", "segoeui.ttf", "arial.ttf"}) {
+      std::ifstream file(fonts + name, std::ios::binary);
+      if (!file) {
+        continue;
+      }
+      g_fontData.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+      const int offset = stbtt_GetFontOffsetForIndex(g_fontData.data(), 0);
+      if (offset >= 0 && stbtt_InitFont(&g_font, g_fontData.data(), offset)) {
+        g_fontOk = true;
+        return;
+      }
+    }
+    std::fprintf(stderr, "prompts: no font for key labels in %s\n", fonts.c_str());
+  });
+}
+
+// The label's width in pixels at a pixel height.
+float textWidth(const std::string& text, float pixels) {
+  const float scale = stbtt_ScaleForPixelHeight(&g_font, pixels);
+  float width = 0.0f;
+  for (size_t i = 0; i < text.size(); ++i) {
+    int advance = 0, bearing = 0;
+    stbtt_GetCodepointHMetrics(&g_font, static_cast<unsigned char>(text[i]), &advance, &bearing);
+    width += advance * scale;
+    if (i + 1 < text.size()) {
+      width += scale * stbtt_GetCodepointKernAdvance(&g_font, static_cast<unsigned char>(text[i]),
+                                                     static_cast<unsigned char>(text[i + 1]));
+    }
+  }
+  return width;
+}
+
+// Draws text centred in the box, as large as fits (capital height at most `maxCap` of the box's height).
+void drawText(Canvas& c, const std::string& text, const Rect& box, float maxCap, Color color) {
+  loadFont();
+  if (!g_fontOk || text.empty()) {
+    return;
+  }
+  int ascent = 0, descent = 0, gap = 0;
+  stbtt_GetFontVMetrics(&g_font, &ascent, &descent, &gap);
+  int capX0 = 0, capY0 = 0, capX1 = 0, capY1 = 0;
+  stbtt_GetCodepointBox(&g_font, 'H', &capX0, &capY0, &capX1, &capY1);
+  const float capPerPixel = static_cast<float>(capY1) / static_cast<float>(ascent - descent);  // cap height per px
+  const float boxW = box.x1 - box.x0;
+  const float boxH = box.y1 - box.y0;
+  float pixels = boxH * maxCap / capPerPixel;
+  const float width = textWidth(text, pixels);
+  if (width > boxW) {
+    pixels *= boxW / width;
+  }
+  const float scale = stbtt_ScaleForPixelHeight(&g_font, pixels);
+  const float cap = capY1 * scale;
+  const float totalW = textWidth(text, pixels);
+  float penX = box.x0 + (boxW - totalW) * 0.5f;
+  const float baseline = box.y0 + (boxH + cap) * 0.5f;
+  // Thicker strokes for the light-on-dark labels at small sizes: draw twice, a third of a pixel apart.
+  const float spread = pixels < 40.0f ? 0.35f : 0.0f;
+  for (size_t i = 0; i < text.size(); ++i) {
+    const int code = static_cast<unsigned char>(text[i]);
+    int advance = 0, bearing = 0;
+    stbtt_GetCodepointHMetrics(&g_font, code, &advance, &bearing);
+    const int passes = spread > 0.0f ? 2 : 1;
+    for (int pass = 0; pass < passes; ++pass) {
+      const float x = penX + pass * spread;
+      const float fx = x - std::floor(x);
+      int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+      stbtt_GetCodepointBitmapBoxSubpixel(&g_font, code, scale, scale, fx, 0.0f, &x0, &y0, &x1, &y1);
+      const int bw = x1 - x0, bh = y1 - y0;
+      if (bw > 0 && bh > 0) {
+        std::vector<unsigned char> bitmap(static_cast<size_t>(bw) * bh);
+        stbtt_MakeCodepointBitmapSubpixel(&g_font, bitmap.data(), bw, bh, bw, scale, scale, fx, 0.0f, code);
+        const int ox = static_cast<int>(std::floor(x)) + x0;
+        const int oy = static_cast<int>(std::lround(baseline)) + y0;
+        for (int y = 0; y < bh; ++y) {
+          for (int xx = 0; xx < bw; ++xx) {
+            c.blend(ox + xx, oy + y, color, bitmap[static_cast<size_t>(y) * bw + xx] / 255.0f);
+          }
+        }
+      }
+    }
+    penX += advance * scale;
+    if (i + 1 < text.size()) {
+      penX += scale * stbtt_GetCodepointKernAdvance(&g_font, code, static_cast<unsigned char>(text[i + 1]));
+    }
+  }
+}
+
+// One keycap in the box: an outline, the darker skirt below, the face with a rim of light along its top, and the
+// label or arrow.
+void drawKeyIn(Canvas& c, const Face& face, const Rect& box) {
+  const float size = std::min(box.x1 - box.x0, box.y1 - box.y0);
+  const float radius = size * 0.16f;
+  const float border = std::max(1.0f, size * 0.035f);
+  const float skirt = std::max(2.0f, size * 0.08f);
+  fillRounded(c, box, radius, kOutline, kOutline);
+  const Rect inner{box.x0 + border, box.y0 + border, box.x1 - border, box.y1 - border};
+  fillRounded(c, inner, radius - border, kSkirt, kSkirt);
+  const float press = face.lit ? skirt * 0.5f : 0.0f;  // a lit key sits lower
+  const Rect top{inner.x0 + border * 0.5f, inner.y0 + press, inner.x1 - border * 0.5f, inner.y1 - skirt + press};
+  fillRounded(c, top, radius - border, face.lit ? kLitTop : kFaceTop, face.lit ? kLitBottom : kFaceBottom);
+  const Rect rim{top.x0 + radius * 0.4f, top.y0 + border * 0.6f, top.x1 - radius * 0.4f,
+                 top.y0 + border * 0.6f + std::max(1.0f, size * 0.02f)};
+  fillRounded(c, rim, (rim.y1 - rim.y0) * 0.5f, kRim, kRim);
+  const Color ink = face.lit ? kLitLabel : kLabel;
+  const float padX = (top.x1 - top.x0) * 0.14f;
+  const Rect label{top.x0 + padX, top.y0, top.x1 - padX, top.y1};
+  if (face.arrow != kNoArrow) {
+    fillArrow(c, (label.x0 + label.x1) * 0.5f, (label.y0 + label.y1) * 0.5f, (top.y1 - top.y0) * 0.42f, face.arrow,
+              ink);
+  } else {
+    // Short labels large; longer ones shrink to fit the width.
+    drawText(c, face.label, label, face.label.size() <= 2 ? 0.46f : 0.34f, ink);
+  }
+}
+
+}  // namespace
+
+Image drawKey(const Face& face, int width, int height) {
+  Canvas c(width, height);
+  const float pad = std::min(width, height) * 0.03f;
+  drawKeyIn(c, face, {pad, pad, width - pad, height - pad});
+  return c.image();
+}
+
+Image drawCluster(const Face keys[4], int width, int height) {
+  Canvas c(width, height);
+  const float gap = std::min(width, height) * 0.035f;
+  const float key = std::min((width - 2 * gap) / 3.0f, (height - gap) / 2.0f);
+  const float x0 = (width - (3 * key + 2 * gap)) * 0.5f;
+  const float y0 = (height - (2 * key + gap)) * 0.5f;
+  const auto cell = [&](int col, int row) {
+    const float x = x0 + col * (key + gap);
+    const float y = y0 + row * (key + gap);
+    return Rect{x, y, x + key, y + key};
+  };
+  drawKeyIn(c, keys[0], cell(1, 0));
+  drawKeyIn(c, keys[1], cell(0, 1));
+  drawKeyIn(c, keys[2], cell(1, 1));
+  drawKeyIn(c, keys[3], cell(2, 1));
+  return c.image();
+}
+
+Image drawMouse(int button, int width, int height) {
+  Canvas c(width, height);
+  const float h = height * 0.94f;
+  const float w = std::min(width * 0.9f, h * 0.62f);
+  const Rect body{(width - w) * 0.5f, (height - h) * 0.5f, (width + w) * 0.5f, (height + h) * 0.5f};
+  const float border = std::max(1.0f, height * 0.035f);
+  const float radius = w * 0.5f;
+  fillRounded(c, body, radius, kOutline, kOutline);
+  const Rect face{body.x0 + border, body.y0 + border, body.x1 - border, body.y1 - border};
+  fillRounded(c, face, radius - border, kFaceTop, kFaceBottom);
+  // The buttons: the top 42% of the body, split down the middle.
+  const float split = face.y0 + (face.y1 - face.y0) * 0.42f;
+  const float midX = (face.x0 + face.x1) * 0.5f;
+  const auto lit = [&](float x0, float x1) {
+    // Clip a lit button to the body's shape: fill the body's rounded top, then the button's half of it.
+    for (int y = static_cast<int>(face.y0); y < static_cast<int>(split); ++y) {
+      for (int x = static_cast<int>(x0); x < static_cast<int>(std::ceil(x1)); ++x) {
+        const float d = roundedDistance(face, radius - border, x + 0.5f, y + 0.5f);
+        const float t = (y - face.y0) / std::max(1.0f, split - face.y0);
+        c.blend(x, y, mix(kLitTop, kLitBottom, t), std::clamp(0.5f - d, 0.0f, 1.0f));
+      }
+    }
+  };
+  if (button == 1) {
+    lit(face.x0, midX);
+  } else if (button == 2) {
+    lit(midX, face.x1);
+  }
+  const float line = std::max(1.0f, height * 0.025f);
+  fillRounded(c, {face.x0, split - line * 0.5f, face.x1, split + line * 0.5f}, 0.0f, kOutline, kOutline);
+  fillRounded(c, {midX - line * 0.5f, face.y0, midX + line * 0.5f, split}, 0.0f, kOutline, kOutline);
+  // The wheel.
+  const float wheelW = w * 0.2f;
+  const Rect wheel{midX - wheelW * 0.5f, face.y0 + (split - face.y0) * 0.22f, midX + wheelW * 0.5f,
+                   split - (split - face.y0) * 0.18f};
+  const bool wheelLit = button == 3 || button == 6 || button == 7;
+  fillRounded(c, wheel, wheelW * 0.5f, kOutline, kOutline);
+  const Rect wheelFace{wheel.x0 + line, wheel.y0 + line, wheel.x1 - line, wheel.y1 - line};
+  fillRounded(c, wheelFace, wheelW * 0.5f - line, wheelLit ? kLitTop : kSkirt, wheelLit ? kLitBottom : kSkirt);
+  // Below the buttons: the side button's number, or the wheel's direction.
+  const Rect lower{face.x0, split + (face.y1 - split) * 0.12f, face.x1, face.y1 - (face.y1 - split) * 0.18f};
+  if (button == 4 || button == 5) {
+    drawText(c, button == 4 ? "4" : "5", lower, 0.5f, kLabel);
+  } else if (button == 6 || button == 7) {
+    fillArrow(c, midX, (lower.y0 + lower.y1) * 0.5f, (lower.y1 - lower.y0) * 0.55f, button == 6 ? kUp : kDown,
+              kLitTop);
+  }
+  return c.image();
+}
+
+bool haveFont() {
+  loadFont();
+  return g_fontOk;
+}
+
+std::vector<uint8_t> encodePng(const Image& image) {
+  // Uncompressed (stored) deflate blocks: no zlib needed, and these are small.
+  std::vector<uint8_t> raw;
+  for (int y = 0; y < image.height; ++y) {
+    raw.push_back(0);
+    raw.insert(raw.end(), image.rgba.begin() + static_cast<size_t>(y) * image.width * 4,
+               image.rgba.begin() + static_cast<size_t>(y + 1) * image.width * 4);
+  }
+  std::vector<uint8_t> z = {0x78, 0x01};
+  for (size_t at = 0; at < raw.size() || at == 0;) {
+    const size_t n = std::min<size_t>(65535, raw.size() - at);
+    const bool last = at + n >= raw.size();
+    z.push_back(last ? 1 : 0);
+    z.push_back(n & 0xff);
+    z.push_back(n >> 8);
+    z.push_back(~n & 0xff);
+    z.push_back((~n >> 8) & 0xff);
+    z.insert(z.end(), raw.begin() + at, raw.begin() + at + n);
+    at += n;
+    if (last) {
+      break;
+    }
+  }
+  uint32_t a = 1, b = 0;
+  for (uint8_t v : raw) {
+    a = (a + v) % 65521;
+    b = (b + a) % 65521;
+  }
+  const uint32_t adler = (b << 16) | a;
+  for (int s = 24; s >= 0; s -= 8) {
+    z.push_back((adler >> s) & 0xff);
+  }
+  const auto crc = [](const uint8_t* p, size_t n) {
+    uint32_t c = 0xffffffffu;
+    for (size_t i = 0; i < n; ++i) {
+      c ^= p[i];
+      for (int k = 0; k < 8; ++k) {
+        c = (c >> 1) ^ (0xedb88320u & (0u - (c & 1u)));
+      }
+    }
+    return ~c;
+  };
+  std::vector<uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+  const auto chunk = [&](const char* type, const std::vector<uint8_t>& data) {
+    const uint32_t n = static_cast<uint32_t>(data.size());
+    for (int s = 24; s >= 0; s -= 8) {
+      png.push_back((n >> s) & 0xff);
+    }
+    std::vector<uint8_t> body(type, type + 4);
+    body.insert(body.end(), data.begin(), data.end());
+    png.insert(png.end(), body.begin(), body.end());
+    const uint32_t c = crc(body.data(), body.size());
+    for (int s = 24; s >= 0; s -= 8) {
+      png.push_back((c >> s) & 0xff);
+    }
+  };
+  std::vector<uint8_t> ihdr;
+  for (uint32_t v : {static_cast<uint32_t>(image.width), static_cast<uint32_t>(image.height)}) {
+    for (int s = 24; s >= 0; s -= 8) {
+      ihdr.push_back((v >> s) & 0xff);
+    }
+  }
+  ihdr.insert(ihdr.end(), {8, 6, 0, 0, 0});
+  chunk("IHDR", ihdr);
+  chunk("IDAT", z);
+  chunk("IEND", {});
+  return png;
+}
+
+}  // namespace pc::keycaps

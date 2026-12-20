@@ -31,6 +31,12 @@ struct SmoothMotion {
 // latency: print input-to-present times every few seconds.
 void initSmoothView(int fps, bool latency, const SmoothMotion& motion);
 
+// The settings overlay: a new frame limit (0 none), if it can change without a restart: from one rate above 60 to
+// another. False otherwise (to 60 or below, or from there).
+bool setPresentRate(int fps);
+// Whether the port paces presenting (above 60 frames a second): then VSync is only whether frames may tear.
+bool presentPaced();
+
 // --motion-log: write each game frame's camera position, move and cuts to `path`.
 void initMotionLog(const std::string& path);
 

@@ -79,8 +79,14 @@ first run (README: Controls).
                      turn (its rotation), or none (default objects,camera,turn, so that alpha 0 should
                      look like the frame before)
   --mouse-sensitivity N  how far the mouse turns the view: 0.022 degrees per count for each unit, as in
-                     Quake and Source games, so the same number turns the same (default 2.5)
-  --invert-mouse     moving the mouse forward looks down. The game's own inverted look setting flips it too
+                     Quake and Source games, so the same number turns the same (default 2.5). Also set by
+                     mouse_sensitivity = N in settings.ini
+  --invert-mouse     moving the mouse forward looks down. The game's own inverted look setting flips it too.
+                     Also set by invert_mouse = on in settings.ini
+  --prompts P        the buttons the menus and hints show: auto (keys and mouse buttons as bindings.ini binds
+                     them while the keyboard and mouse are in use, the GameCube's buttons once a controller
+                     is), keyboard, or gamecube (the game's own). Also set by button_prompts = P in
+                     settings.ini
   --no-pause-on-focus-loss  keep playing when the window loses focus (Alt+Tab). By default the game's
                      pause screen opens, as if START were pressed. Also set by pause_on_focus_loss = off in
                      settings.ini in the user folder
@@ -114,7 +120,12 @@ first run (README: Controls).
                      (start a b x y z l r up down left right lookleft lookright lookup lookdown, and
                      forward back strafeleft straferight on the main stick), keys and mouse buttons
                      through their bindings: FRAME:key=NAME (R, Left Ctrl, Mouse1, Wheel Up...), and
-                     move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down)
+                     move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down),
+                     and drive the settings overlay: FRAME:ui=ACTION (open, close, tab:Video, click:X/Y,
+                     set:KEY=VALUE, rebind:play.reload:0, hear:KEY, clear:play.reload:1, reset-keys,
+                     reset-settings, dump; see settings_overlay.hpp)
+  --ui-dump DIR      for tests: draw the settings overlay (F1) in software over the frames --dump-frames
+                     writes, into DIR as ui_FRAME.png at 1920x1080, so it can be tested with --headless
   --level L          for tests: skip the intro movies and menus and start campaign level L: 1 to 19 in
                      the order the campaign is played, or MISSION_STAGE as the game numbers them (6_1,
                      D-Day, is first). --level list prints them and exits. A level the game goes on to
@@ -274,6 +285,7 @@ Options parseOptions(int argc, char** argv) {
       o.gpuValidation = true;
     } else if (arg == "--no-vsync") {
       o.vsync = false;
+      o.vsyncGiven = true;
     } else if (arg == "--fps") {
       if (i + 1 < argc && std::string(argv[i + 1]) == "max") {
         ++i;
@@ -285,6 +297,7 @@ Options parseOptions(int argc, char** argv) {
       o.latency = true;
     } else if (arg == "--smooth-motion") {
       o.smoothMotion = true;
+      o.smoothMotionGiven = true;
     } else if (arg == "--extrapolate-motion") {
       o.extrapolateMotion = true;
     } else if (arg == "--blend-camera") {
@@ -340,7 +353,14 @@ Options parseOptions(int argc, char** argv) {
       }
       o.mouseSensitivity = n;
     } else if (arg == "--invert-mouse") {
-      o.invertMouse = true;
+      o.invertMouse = 1;
+    } else if (arg == "--prompts") {
+      o.prompts = value();
+      if (o.prompts != "auto" && o.prompts != "keyboard" && o.prompts != "gamecube") {
+        fail("--prompts: auto, keyboard or gamecube, not %s", o.prompts.c_str());
+      }
+    } else if (arg == "--ui-dump") {
+      o.uiDump = value();
     } else if (arg == "--no-pause-on-focus-loss") {
       o.pauseOnFocusLoss = 0;
     } else if (arg == "--verify-disc") {

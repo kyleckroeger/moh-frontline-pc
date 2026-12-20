@@ -1,0 +1,546 @@
+#include "prompts.hpp"
+
+#include "bindings.hpp"
+#include "keycaps.hpp"
+
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_scancode.h>
+#include <SDL3/SDL_timer.h>
+#include <dolphin/gx.h>
+#include <pc/prompts.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace pc {
+namespace {
+
+// The prompt sprites: the GameCube's buttons as the menus' and the pause screen's libraries name them (in the
+// shell the A button is X_button.gsh, B Tri_button, X Cir_button, Y Squ_button: names from another console).
+enum Kind {
+  kA,
+  kB,
+  kX,
+  kY,
+  kPad,  // the whole control pad: "browse"
+  kPadUp,
+  kPadRight,
+  kPadDown,
+  kPadLeft,
+  kPadHighlight,  // a lit arm laid over the pad
+  kL,
+  kR,
+  kKinds,
+  kControllerScreen = 100,  // not a prompt: a picture only the controller layout screens show
+};
+
+struct SpriteName {
+  const char* name;
+  int kind;
+};
+constexpr SpriteName kSpriteNames[] = {
+    {"X_button", kA},          {"Tri_button", kB},           {"Cir_button", kX},          {"Squ_button", kY},
+    {"DPad_blank", kPad},      {"DPad_Up", kPadUp},          {"DPad_Right", kPadRight},   {"DPad_Down", kPadDown},
+    {"DPad_Left", kPadLeft},   {"DPad_UpHL", kPadHighlight}, {"DPad_RightHL", kPadHighlight},
+    {"DPad_DownHL", kPadHighlight}, {"DPad_LeftHL", kPadHighlight},
+    {"L1_button", kL},         {"L2_button", kL},            {"R1_button", kR},           {"R2_button", kR},
+    // The controller layout screens' pictures (Controller_Main.SCR, ControllerConfigs.SCR, CustomController.SCR).
+    {"Control_master", kControllerScreen},       {"Config_Choice_master", kControllerScreen},
+    {"ConfigCustom_master", kControllerScreen},  {"Config_Choice_CM", kControllerScreen},
+    {"Config_Choice_MS", kControllerScreen},
+};
+
+// The menu action each button stands for (bindings.cpp's [menu]).
+const char* menuAction(int kind) {
+  switch (kind) {
+  case kA:
+    return "accept";
+  case kB:
+    return "back";
+  case kX:
+    return "x";
+  case kY:
+    return "y";
+  case kL:
+    return "l";
+  case kR:
+    return "r";
+  default:
+    return nullptr;
+  }
+}
+
+std::atomic<PromptStyle> g_style{PromptStyle::Automatic};
+std::atomic_bool g_controllerUsed{false};  // the last device used was a controller
+std::atomic<uint64_t> g_controllerScreenMs{0};
+
+std::unordered_map<const void*, int> g_sprites;  // game thread
+
+// A prompt's picture as a GX texture, kept for good once made: GX reads the data when the frame is drawn, later.
+struct Texture {
+  std::vector<uint8_t> data;  // GX_TF_RGBA8 tiles, all mip levels
+  GXTexObj obj{};
+};
+std::vector<std::unique_ptr<Texture>> g_madeTextures;
+std::array<Texture*, kKinds> g_textures{};
+unsigned g_texturesVersion = 0;
+
+std::unordered_map<std::string, std::string> g_texts;  // text -> what shows instead ("" for no change)
+unsigned g_textsVersion = 0;
+std::unordered_map<std::string, std::string> g_runs;  // a queued run's bytes -> the run to draw instead
+float g_align = 0.0f;  // game thread: pcPromptSetAlign
+
+// What the prompts show depends on the bindings and the device.
+unsigned version() { return bindingsVersion() * 2u + (keyboardPrompts() ? 1u : 0u); }
+
+bool SDLCALL watchDevices(void*, SDL_Event* event) {
+  switch (event->type) {
+  case SDL_EVENT_KEY_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_WHEEL:
+    g_controllerUsed = false;
+    break;
+  case SDL_EVENT_MOUSE_MOTION:
+    if (std::abs(event->motion.xrel) + std::abs(event->motion.yrel) > 4.0f) {
+      g_controllerUsed = false;
+    }
+    break;
+  case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    g_controllerUsed = true;
+    break;
+  case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+    if (std::abs(event->gaxis.value) > 16000) {  // a stick pushed half way, or a trigger pulled
+      g_controllerUsed = true;
+    }
+    break;
+  case SDL_EVENT_GAMEPAD_REMOVED:
+    g_controllerUsed = false;
+    break;
+  default:
+    break;
+  }
+  return true;
+}
+
+// A key's label on a keycap: short, in capitals as the menus' legends are.
+std::string capLabel(int input) {
+  switch (input) {
+  case SDL_SCANCODE_RETURN:
+  case SDL_SCANCODE_KP_ENTER:
+    return "ENTER";
+  case SDL_SCANCODE_ESCAPE:
+    return "ESC";
+  case SDL_SCANCODE_BACKSPACE:
+    return "BKSP";
+  case SDL_SCANCODE_SPACE:
+    return "SPACE";
+  case SDL_SCANCODE_TAB:
+    return "TAB";
+  case SDL_SCANCODE_LCTRL:
+  case SDL_SCANCODE_RCTRL:
+    return "CTRL";
+  case SDL_SCANCODE_LSHIFT:
+  case SDL_SCANCODE_RSHIFT:
+    return "SHIFT";
+  case SDL_SCANCODE_LALT:
+  case SDL_SCANCODE_RALT:
+    return "ALT";
+  case SDL_SCANCODE_CAPSLOCK:
+    return "CAPS";
+  case SDL_SCANCODE_DELETE:
+    return "DEL";
+  case SDL_SCANCODE_INSERT:
+    return "INS";
+  case SDL_SCANCODE_PAGEUP:
+    return "PGUP";
+  case SDL_SCANCODE_PAGEDOWN:
+    return "PGDN";
+  default:
+    break;
+  }
+  std::string name = inputName(input);
+  if (name.rfind("Keypad ", 0) == 0) {
+    name = "NUM" + name.substr(7);
+  }
+  for (char& c : name) {
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  }
+  return name;
+}
+
+int arrowOf(int input) {
+  switch (input) {
+  case SDL_SCANCODE_UP:
+    return keycaps::kUp;
+  case SDL_SCANCODE_RIGHT:
+    return keycaps::kRight;
+  case SDL_SCANCODE_DOWN:
+    return keycaps::kDown;
+  case SDL_SCANCODE_LEFT:
+    return keycaps::kLeft;
+  default:
+    return keycaps::kNoArrow;
+  }
+}
+
+// The first input bound to a menu action, or kNoInput.
+int firstInput(const char* action, bool play) {
+  const int index = findBinding(action, play);
+  if (index < 0) {
+    return kNoInput;
+  }
+  const std::vector<int> inputs = boundInputs(index);
+  return inputs.empty() ? kNoInput : inputs.front();
+}
+
+keycaps::Face faceFor(int input, bool lit) {
+  keycaps::Face face;
+  face.lit = lit;
+  face.arrow = arrowOf(input);
+  if (face.arrow == keycaps::kNoArrow) {
+    face.label = input == kNoInput ? "-" : capLabel(input);
+  }
+  return face;
+}
+
+// The keyboard or mouse picture for a prompt sprite.
+keycaps::Image pictureFor(int kind) {
+  const int width = kind == kL || kind == kR ? 176 : 128;
+  if (kind == kPadHighlight) {
+    keycaps::Image none;  // the cluster has no arm to light: nothing
+    none.width = none.height = 8;
+    none.rgba.assign(8 * 8 * 4, 0);
+    return none;
+  }
+  if (kind >= kPad && kind <= kPadLeft) {
+    static const char* const kDirections[4] = {"up", "left", "down", "right"};
+    const int lit = kind == kPadUp ? 0 : kind == kPadLeft ? 1 : kind == kPadDown ? 2 : kind == kPadRight ? 3 : -1;
+    keycaps::Face faces[4];
+    for (int i = 0; i < 4; ++i) {
+      faces[i] = faceFor(firstInput(kDirections[i], false), i == lit);
+    }
+    return keycaps::drawCluster(faces, width, 128);
+  }
+  const int input = firstInput(menuAction(kind), false);
+  if (input >= kInputMouse1 && input < kInputWheelUp) {
+    return keycaps::drawMouse(input - kInputMouse1 + 1, width, 128);
+  }
+  if (input == kInputWheelUp || input == kInputWheelDown) {
+    return keycaps::drawMouse(input == kInputWheelUp ? 6 : 7, width, 128);
+  }
+  return keycaps::drawKey(faceFor(input, false), width, 128);
+}
+
+// GX_TF_RGBA8: 4x4 tiles of 64 bytes, the 16 AR pairs then the 16 GB pairs.
+void appendTiles(const keycaps::Image& image, std::vector<uint8_t>& out) {
+  for (int ty = 0; ty < image.height; ty += 4) {
+    for (int tx = 0; tx < image.width; tx += 4) {
+      uint8_t ar[32], gb[32];
+      for (int i = 0; i < 16; ++i) {
+        const int x = std::min(tx + i % 4, image.width - 1);
+        const int y = std::min(ty + i / 4, image.height - 1);
+        const uint8_t* p = &image.rgba[(static_cast<size_t>(y) * image.width + x) * 4];
+        ar[i * 2] = p[3];
+        ar[i * 2 + 1] = p[0];
+        gb[i * 2] = p[1];
+        gb[i * 2 + 1] = p[2];
+      }
+      out.insert(out.end(), ar, ar + 32);
+      out.insert(out.end(), gb, gb + 32);
+    }
+  }
+}
+
+// Half the size, averaged with alpha weighting.
+keycaps::Image halve(const keycaps::Image& in) {
+  keycaps::Image out;
+  out.width = in.width / 2;
+  out.height = in.height / 2;
+  out.rgba.resize(static_cast<size_t>(out.width) * out.height * 4);
+  for (int y = 0; y < out.height; ++y) {
+    for (int x = 0; x < out.width; ++x) {
+      float sum[4]{};
+      for (int k = 0; k < 4; ++k) {
+        const uint8_t* p = &in.rgba[(static_cast<size_t>(y * 2 + k / 2) * in.width + x * 2 + k % 2) * 4];
+        const float a = p[3] / 255.0f;
+        for (int c = 0; c < 3; ++c) {
+          sum[c] += p[c] * a;
+        }
+        sum[3] += a;
+      }
+      uint8_t* o = &out.rgba[(static_cast<size_t>(y) * out.width + x) * 4];
+      for (int c = 0; c < 3; ++c) {
+        o[c] = static_cast<uint8_t>(sum[3] > 0 ? std::min(255.0f, sum[c] / sum[3] + 0.5f) : 0);
+      }
+      o[3] = static_cast<uint8_t>(std::min(255.0f, sum[3] / 4 * 255 + 0.5f));
+    }
+  }
+  return out;
+}
+
+Texture* makeTexture(int kind) {
+  keycaps::Image image = pictureFor(kind);
+  auto texture = std::make_unique<Texture>();
+  // Square power-of-two pictures get mipmaps, so they stay smooth drawn small; the others are drawn near their size.
+  const bool mips = image.width == image.height && image.width >= 32 && (image.width & (image.width - 1)) == 0;
+  const int width = image.width;
+  const int height = image.height;
+  int levels = 1;
+  appendTiles(image, texture->data);
+  while (mips && image.width > 16) {
+    image = halve(image);
+    appendTiles(image, texture->data);
+    ++levels;
+  }
+  GXInitTexObj(&texture->obj, texture->data.data(), static_cast<u16>(width), static_cast<u16>(height), GX_TF_RGBA8,
+               GX_CLAMP, GX_CLAMP, mips ? GX_TRUE : GX_FALSE);
+  GXInitTexObjLOD(&texture->obj, mips ? GX_LIN_MIP_LIN : GX_LINEAR, GX_LINEAR, 0.0f, static_cast<float>(levels - 1),
+                  0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+  g_madeTextures.push_back(std::move(texture));
+  return g_madeTextures.back().get();
+}
+
+// "data\MOHFL_exports\X_button.gsh" -> "X_button".
+std::string_view baseName(const char* path) {
+  std::string_view name{path};
+  const size_t slash = name.find_last_of("\\/");
+  if (slash != std::string_view::npos) {
+    name.remove_prefix(slash + 1);
+  }
+  const size_t dot = name.rfind('.');
+  if (dot != std::string_view::npos) {
+    name = name.substr(0, dot);
+  }
+  return name;
+}
+
+void replaceAll(std::string& text, std::string_view from, const std::string& to) {
+  for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
+    text.replace(at, from.size(), to);
+  }
+}
+
+// The text with GameCube buttons named as the keys bound to the same actions.
+std::string substitute(const std::string& text) {
+  if (text.find("Press") == std::string::npos && text.find("press") == std::string::npos &&
+      text.find("Button") == std::string::npos) {
+    return {};
+  }
+  const auto label = [](const char* action, bool play) {
+    const int input = firstInput(action, play);
+    return input == kNoInput ? std::string("(no key)") : inputLabel(input);
+  };
+  std::string out = text;
+  // In-game hints name the controller layouts' actions (the shell's text 725-737) and START.
+  static const struct {
+    const char* word;
+    const char* action;
+  } kWords[] = {
+      {"NEXT WEAPON", "next_weapon"}, {"PREV. WEAPON", "previous_weapon"}, {"CENTER VIEW", "center_view"},
+      {"ACTION", "use"},   {"START", "pause"},   {"CROUCH", "crouch"}, {"JUMP", "jump"},
+      {"FIRE", "fire"},    {"RELOAD", "reload"}, {"MELEE", "melee"},
+  };
+  for (const auto& word : kWords) {
+    const std::string from = std::string("Press ") + word.word;
+    for (size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + 1)) {
+      const size_t end = at + from.size();
+      if (end == out.size() || out[end] == ' ' || out[end] == '.' || out[end] == ',') {
+        out.replace(at, from.size(), "Press " + label(word.action, true));
+      }
+    }
+  }
+  replaceAll(out, "Press +Control Pad Right", "Press " + label("hint", true));
+  // The memory card messages: the menus' A and B.
+  const std::string accept = label("accept", false);
+  const std::string back = label("back", false);
+  replaceAll(out, "the A Button", accept);
+  replaceAll(out, "the B Button", back);
+  if (out.rfind("A Button ", 0) == 0) {
+    out.replace(0, 9, accept + " ");
+  } else if (out.rfind("B Button ", 0) == 0) {
+    out.replace(0, 9, back + " ");
+  } else if (out.rfind("Button ", 0) == 0) {
+    out.erase(0, 7);  // the line before ended "press the A" (below)
+  }
+  for (const auto& [ending, key] : {std::pair{std::string_view{"press the A"}, accept}, {"press the B", back}}) {
+    if (out.size() >= ending.size() && out.compare(out.size() - ending.size(), ending.size(), ending) == 0) {
+      out.replace(out.size() - ending.size(), ending.size(), "press " + key);
+    }
+  }
+  return out == text ? std::string() : out;
+}
+
+void refresh() {
+  const unsigned now = version();
+  if (g_textsVersion != now) {
+    g_texts.clear();
+    g_runs.clear();
+    g_textsVersion = now;
+  }
+}
+
+}  // namespace
+
+bool parsePromptStyle(const std::string& text, PromptStyle* style) {
+  if (text == "auto" || text == "automatic") {
+    *style = PromptStyle::Automatic;
+  } else if (text == "keyboard") {
+    *style = PromptStyle::Keyboard;
+  } else if (text == "gamecube" || text == "controller") {
+    *style = PromptStyle::GameCube;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+const char* promptStyleName(PromptStyle style) {
+  switch (style) {
+  case PromptStyle::Keyboard:
+    return "keyboard";
+  case PromptStyle::GameCube:
+    return "gamecube";
+  default:
+    return "auto";
+  }
+}
+
+void initPrompts(PromptStyle style, bool watch) {
+  g_style = style;
+  if (watch) {
+    SDL_AddEventWatch(watchDevices, nullptr);
+  }
+}
+
+void setPromptStyle(PromptStyle style) { g_style = style; }
+
+PromptStyle promptStyle() { return g_style.load(); }
+
+bool keyboardPrompts() {
+  switch (g_style.load()) {
+  case PromptStyle::Keyboard:
+    return true;
+  case PromptStyle::GameCube:
+    return false;
+  default:
+    return !g_controllerUsed.load();
+  }
+}
+
+bool controllerScreenShown() {
+  const uint64_t at = g_controllerScreenMs.load();
+  return at != 0 && SDL_GetTicks() - at < 300;
+}
+
+void writePromptPictures(const std::string& dir) {
+  std::filesystem::create_directories(dir);
+  static const char* const kNames[kKinds] = {"a",     "b",      "x",    "y",         "pad", "pad_up",
+                                             "pad_right", "pad_down", "pad_left", "pad_lit_arm", "l", "r"};
+  for (int kind = 0; kind < kKinds; ++kind) {
+    const std::vector<uint8_t> png = keycaps::encodePng(pictureFor(kind));
+    std::ofstream file(std::filesystem::path(dir) / (std::string("prompt_") + kNames[kind] + ".png"),
+                       std::ios::binary);
+    file.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+  }
+}
+
+std::string promptTextFor(const std::string& text) { return substitute(text); }
+
+}  // namespace pc
+
+using namespace pc;
+
+extern "C" void pcPromptSprite(const void* sprite, const char* name) {
+  if (sprite == nullptr || name == nullptr) {
+    return;
+  }
+  const std::string_view base = baseName(name);
+  for (const SpriteName& entry : kSpriteNames) {
+    if (base == entry.name) {
+      g_sprites[sprite] = entry.kind;
+      return;
+    }
+  }
+  // The controller layout pictures: Config_1 to Config_6 (and their headers), Contr_1 to Contr_6d.
+  if ((base.rfind("Config_", 0) == 0 && base.size() > 7 && std::isdigit(static_cast<unsigned char>(base[7]))) ||
+      (base.rfind("Contr_", 0) == 0 && base.size() > 6 && std::isdigit(static_cast<unsigned char>(base[6])))) {
+    g_sprites[sprite] = kControllerScreen;
+    return;
+  }
+  g_sprites.erase(sprite);  // a new sprite where a prompt was
+}
+
+extern "C" void pcPromptSpriteGone(const void* sprite) { g_sprites.erase(sprite); }
+
+extern "C" void pcPromptSpriteLoad(const void* sprite) {
+  if (g_sprites.empty()) {
+    return;
+  }
+  const auto found = g_sprites.find(sprite);
+  if (found == g_sprites.end()) {
+    return;
+  }
+  if (found->second == kControllerScreen) {
+    g_controllerScreenMs = std::max<uint64_t>(1, SDL_GetTicks());
+    return;
+  }
+  if (!keyboardPrompts()) {
+    return;
+  }
+  const unsigned now = version();
+  if (g_texturesVersion != now) {
+    g_textures.fill(nullptr);
+    g_texturesVersion = now;
+  }
+  Texture*& texture = g_textures[found->second];
+  if (texture == nullptr) {
+    texture = makeTexture(found->second);
+  }
+  GXLoadTexObj(&texture->obj, GX_TEXMAP0);
+}
+
+extern "C" void pcPromptSetAlign(float align) { g_align = align; }
+
+extern "C" float pcPromptAlign(void) { return g_align; }
+
+extern "C" const char* pcPromptText(const char* text) {
+  if (text == nullptr || !keyboardPrompts()) {
+    return nullptr;
+  }
+  refresh();
+  auto found = g_texts.find(text);
+  if (found == g_texts.end()) {
+    if (g_texts.size() > 1024) {
+      g_texts.clear();
+    }
+    found = g_texts.emplace(text, substitute(text)).first;
+  }
+  return found->second.empty() ? nullptr : found->second.c_str();
+}
+
+extern "C" void pcPromptRun(const void* run, unsigned size, const void* alt, unsigned altSize) {
+  if (g_runs.size() > 512) {
+    g_runs.clear();  // runs no longer drawn; those still drawn come back next frame
+  }
+  g_runs[std::string(static_cast<const char*>(run), size)] = std::string(static_cast<const char*>(alt), altSize);
+}
+
+extern "C" const void* pcPromptRunFor(const void* run, unsigned size) {
+  if (g_runs.empty() || !keyboardPrompts()) {
+    return nullptr;
+  }
+  const auto found = g_runs.find(std::string(static_cast<const char*>(run), size));
+  return found == g_runs.end() ? nullptr : found->second.data();
+}

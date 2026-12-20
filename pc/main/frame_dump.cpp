@@ -1,5 +1,7 @@
 #include "frame_dump.hpp"
 
+#include "settings_overlay.hpp"
+
 #include <dolphin/gx.h>
 #include <dolphin/gx/GXAurora.h>
 
@@ -32,6 +34,7 @@ void collect() {
     return;
   }
   g_inFlight = false;
+  overlayDumpedFrame(g_frame, rgba.data(), g_width, g_height);
   char name[32];
   std::snprintf(name, sizeof name, "frame_%06d.ppm", g_frame);
   const std::string path = (g_directory / name).string();

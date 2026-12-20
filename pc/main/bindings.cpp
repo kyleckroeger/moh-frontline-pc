@@ -19,6 +19,7 @@
 #include <pc/input.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -33,10 +34,11 @@ namespace pc {
 namespace {
 
 // Inputs: SDL's scancodes, then the mouse buttons, then the wheel's two directions.
-constexpr int kMouse = SDL_SCANCODE_COUNT;  // + SDL_BUTTON_LEFT - 1 ...
-constexpr int kWheelUp = kMouse + 5;
-constexpr int kWheelDown = kWheelUp + 1;
+constexpr int kMouse = kInputMouse1;  // + SDL_BUTTON_LEFT - 1 ...
+constexpr int kWheelUp = kInputWheelUp;
+constexpr int kWheelDown = kInputWheelDown;
 constexpr int kInputs = kWheelDown + 1;
+static_assert(kInputMouse1 == SDL_SCANCODE_COUNT && kOverlayKey == SDL_SCANCODE_F1);
 
 // A wheel notch holds its input for this many input updates, then lets go for one, so a key that acts once per
 // press acts once per notch, and zooming moves a step.
@@ -51,6 +53,7 @@ enum class Kind {
 struct Action {
   bool play;  // the player's set, or the menus'
   const char* name;
+  const char* label;  // for the settings overlay
   Kind kind;
   int target;  // the game's key, the axis, or the PC_ACTION_* bit
   int sign;    // Axis: which way
@@ -61,51 +64,51 @@ struct Action {
 // The game's keys, from player.cpp (CPlayerObject::BeginUpdate), Pause.cpp, IStudio.cpp and the controller
 // layouts' movement names (ConfigGC.cpp, the shell's text 741-755).
 constexpr Action kActions[] = {
-    {true, "forward", Kind::Axis, 1, 1, "W", "move forward (MOVE)"},
-    {true, "back", Kind::Axis, 1, -1, "S", "move back"},
-    {true, "strafe_left", Kind::Axis, 0, -1, "A", "step left (STRAFE)"},
-    {true, "strafe_right", Kind::Axis, 0, 1, "D", "step right"},
-    {true, "turn_left", Kind::Axis, 2, -1, "Left", "turn left, as the C stick does (TURN); the mouse turns too"},
-    {true, "turn_right", Kind::Axis, 2, 1, "Right", "turn right"},
-    {true, "look_up", Kind::Axis, 3, 1, "Up", "look up (LOOK)"},
-    {true, "look_down", Kind::Axis, 3, -1, "Down", "look down"},
-    {true, "fire", Kind::Key, 14, 0, "Mouse1", "fire, or throw a grenade in hand (FIRE)"},
-    {true, "aim", Kind::Key, 16, 0, "Mouse2", "aim or look through the scope, while held (AIM)"},
-    {true, "jump", Kind::Key, 11, 0, "Space", "jump (JUMP)"},
-    {true, "crouch", Kind::Key, 12, 0, "Left Ctrl, Right Ctrl, C", "crouch, or stand up again (CROUCH)"},
-    {true, "use", Kind::Key, 13, 0, "E", "open, pick up, use (ACTION)"},
-    {true, "reload", Kind::Key, 15, 0, "R", "reload (RELOAD)"},
-    {true, "melee", Kind::Key, 21, 0, "Q", "hit with the weapon (MELEE)"},
-    {true, "grenade", Kind::Pc, PC_ACTION_GRENADE, 0, "F",
+    {true, "forward", "Move forward", Kind::Axis, 1, 1, "W", "move forward (MOVE)"},
+    {true, "back", "Move back", Kind::Axis, 1, -1, "S", "move back"},
+    {true, "strafe_left", "Step left", Kind::Axis, 0, -1, "A", "step left (STRAFE)"},
+    {true, "strafe_right", "Step right", Kind::Axis, 0, 1, "D", "step right"},
+    {true, "turn_left", "Turn left", Kind::Axis, 2, -1, "Left", "turn left, as the C stick does (TURN); the mouse turns too"},
+    {true, "turn_right", "Turn right", Kind::Axis, 2, 1, "Right", "turn right"},
+    {true, "look_up", "Look up", Kind::Axis, 3, 1, "Up", "look up (LOOK)"},
+    {true, "look_down", "Look down", Kind::Axis, 3, -1, "Down", "look down"},
+    {true, "fire", "Fire", Kind::Key, 14, 0, "Mouse1", "fire, or throw a grenade in hand (FIRE)"},
+    {true, "aim", "Aim / scope", Kind::Key, 16, 0, "Mouse2", "aim or look through the scope, while held (AIM)"},
+    {true, "jump", "Jump", Kind::Key, 11, 0, "Space", "jump (JUMP)"},
+    {true, "crouch", "Crouch", Kind::Key, 12, 0, "Left Ctrl, Right Ctrl, C", "crouch, or stand up again (CROUCH)"},
+    {true, "use", "Use", Kind::Key, 13, 0, "E", "open, pick up, use (ACTION)"},
+    {true, "reload", "Reload", Kind::Key, 15, 0, "R", "reload (RELOAD)"},
+    {true, "melee", "Melee", Kind::Key, 21, 0, "Q", "hit with the weapon (MELEE)"},
+    {true, "grenade", "Grenade", Kind::Pc, PC_ACTION_GRENADE, 0, "F",
      "throw a grenade: switch to it, throw when the pin is pulled and the key is let go, switch back"},
-    {true, "next_weapon", Kind::Key, 19, 0, "Wheel Down", "next weapon (NEXT WEAPON)"},
-    {true, "previous_weapon", Kind::Key, 20, 0, "Wheel Up", "previous weapon (PREV. WEAPON)"},
-    {true, "weapon_1", Kind::Pc, PC_ACTION_WEAPON(1), 0, "1", "the first weapon carried, in next weapon's order"},
-    {true, "weapon_2", Kind::Pc, PC_ACTION_WEAPON(2), 0, "2", "the second"},
-    {true, "weapon_3", Kind::Pc, PC_ACTION_WEAPON(3), 0, "3", ""},
-    {true, "weapon_4", Kind::Pc, PC_ACTION_WEAPON(4), 0, "4", ""},
-    {true, "weapon_5", Kind::Pc, PC_ACTION_WEAPON(5), 0, "5", ""},
-    {true, "weapon_6", Kind::Pc, PC_ACTION_WEAPON(6), 0, "6", ""},
-    {true, "weapon_7", Kind::Pc, PC_ACTION_WEAPON(7), 0, "7", ""},
-    {true, "weapon_8", Kind::Pc, PC_ACTION_WEAPON(8), 0, "8", ""},
-    {true, "weapon_9", Kind::Pc, PC_ACTION_WEAPON(9), 0, "9", ""},
-    {true, "zoom_in", Kind::Key, 142, 0, "Wheel Up", "zoom the sniper scope in, while looking through it"},
-    {true, "zoom_out", Kind::Key, 143, 0, "Wheel Down", "zoom it out"},
-    {true, "center_view", Kind::Key, 22, 0, "V", "level the view (CENTER VIEW)"},
-    {true, "hint", Kind::Key, 126, 0, "Tab", "call HQ for a hint"},
-    {true, "pause", Kind::Key, 121, 0, "Escape", "pause (START)"},
-    {false, "up", Kind::Key, 123, 0, "Up, W", "up (the control pad)"},
-    {false, "down", Kind::Key, 124, 0, "Down, S", "down"},
-    {false, "left", Kind::Key, 125, 0, "Left, A", "left"},
-    {false, "right", Kind::Key, 126, 0, "Right, D", "right"},
-    {false, "accept", Kind::Key, 128, 0, "Return, Keypad Enter, Space", "accept (A)"},
-    {false, "back", Kind::Key, 127, 0, "Escape, Backspace", "go back (B)"},
-    {false, "start", Kind::Key, 121, 0, "P", "START, as the screens name it"},
-    {false, "x", Kind::Key, 130, 0, "X", "X, as the screens name it"},
-    {false, "y", Kind::Key, 129, 0, "Y", "Y"},
-    {false, "z", Kind::Key, 132, 0, "Z", "Z"},
-    {false, "l", Kind::Key, 133, 0, "Q", "L"},
-    {false, "r", Kind::Key, 134, 0, "E", "R"},
+    {true, "next_weapon", "Next weapon", Kind::Key, 19, 0, "Wheel Down", "next weapon (NEXT WEAPON)"},
+    {true, "previous_weapon", "Previous weapon", Kind::Key, 20, 0, "Wheel Up", "previous weapon (PREV. WEAPON)"},
+    {true, "weapon_1", "Weapon 1", Kind::Pc, PC_ACTION_WEAPON(1), 0, "1", "the first weapon carried, in next weapon's order"},
+    {true, "weapon_2", "Weapon 2", Kind::Pc, PC_ACTION_WEAPON(2), 0, "2", "the second"},
+    {true, "weapon_3", "Weapon 3", Kind::Pc, PC_ACTION_WEAPON(3), 0, "3", ""},
+    {true, "weapon_4", "Weapon 4", Kind::Pc, PC_ACTION_WEAPON(4), 0, "4", ""},
+    {true, "weapon_5", "Weapon 5", Kind::Pc, PC_ACTION_WEAPON(5), 0, "5", ""},
+    {true, "weapon_6", "Weapon 6", Kind::Pc, PC_ACTION_WEAPON(6), 0, "6", ""},
+    {true, "weapon_7", "Weapon 7", Kind::Pc, PC_ACTION_WEAPON(7), 0, "7", ""},
+    {true, "weapon_8", "Weapon 8", Kind::Pc, PC_ACTION_WEAPON(8), 0, "8", ""},
+    {true, "weapon_9", "Weapon 9", Kind::Pc, PC_ACTION_WEAPON(9), 0, "9", ""},
+    {true, "zoom_in", "Zoom in", Kind::Key, 142, 0, "Wheel Up", "zoom the sniper scope in, while looking through it"},
+    {true, "zoom_out", "Zoom out", Kind::Key, 143, 0, "Wheel Down", "zoom it out"},
+    {true, "center_view", "Level the view", Kind::Key, 22, 0, "V", "level the view (CENTER VIEW)"},
+    {true, "hint", "Call HQ for a hint", Kind::Key, 126, 0, "Tab", "call HQ for a hint"},
+    {true, "pause", "Pause", Kind::Key, 121, 0, "Escape", "pause (START)"},
+    {false, "up", "Up", Kind::Key, 123, 0, "Up, W", "up (the control pad)"},
+    {false, "down", "Down", Kind::Key, 124, 0, "Down, S", "down"},
+    {false, "left", "Left", Kind::Key, 125, 0, "Left, A", "left"},
+    {false, "right", "Right", Kind::Key, 126, 0, "Right, D", "right"},
+    {false, "accept", "Accept (A)", Kind::Key, 128, 0, "Return, Keypad Enter, Space", "accept (A)"},
+    {false, "back", "Back (B)", Kind::Key, 127, 0, "Escape, Backspace", "go back (B)"},
+    {false, "start", "Start", Kind::Key, 121, 0, "P", "START, as the screens name it"},
+    {false, "x", "X", Kind::Key, 130, 0, "X", "X, as the screens name it"},
+    {false, "y", "Y", Kind::Key, 129, 0, "Y", "Y"},
+    {false, "z", "Z", Kind::Key, 132, 0, "Z", "Z"},
+    {false, "l", "L", Kind::Key, 133, 0, "Q", "L"},
+    {false, "r", "R", Kind::Key, 134, 0, "E", "R"},
 };
 constexpr int kActionCount = static_cast<int>(sizeof(kActions) / sizeof(kActions[0]));
 
@@ -125,6 +128,15 @@ static_assert(kPause >= 0);
 constexpr int kAxisKeys[4] = {8, 7, 9, 10};
 
 std::vector<int> g_bound[kActionCount];
+std::filesystem::path g_file;   // bindings.ini, once loaded
+std::atomic<unsigned> g_version{1};  // changes with every edit, for prompts that show keys
+
+// The settings overlay: while it's open no key reaches the game, and keys held when it closes wait to be let go.
+std::atomic_bool g_blocked{false};
+// Listening for the key to bind: the next key, mouse button or wheel notch, kept here. Escape cancels.
+std::atomic_bool g_listening{false};
+std::atomic_int g_heard{kNoInput};
+bool g_resuppress = false;  // under g_lock: at the next input update, keys held then wait to be let go
 
 std::mutex g_lock;
 bool g_down[kInputs]{};     // real inputs held
@@ -159,36 +171,6 @@ std::string trim(const std::string& text) {
   return text.substr(begin, text.find_last_not_of(" \t\r\n") - begin + 1);
 }
 
-int inputFromName(const std::string& name) {
-  const std::string text = lower(name);
-  for (int button = 1; button <= 5; ++button) {
-    if (text == "mouse" + std::to_string(button)) {
-      return kMouse + button - 1;
-    }
-  }
-  if (text == "wheel up" || text == "wheelup") {
-    return kWheelUp;
-  }
-  if (text == "wheel down" || text == "wheeldown") {
-    return kWheelDown;
-  }
-  const SDL_Scancode code = SDL_GetScancodeFromName(name.c_str());
-  return code == SDL_SCANCODE_UNKNOWN ? -1 : static_cast<int>(code);
-}
-
-std::string inputName(int input) {
-  if (input >= kMouse && input < kWheelUp) {
-    return "Mouse" + std::to_string(input - kMouse + 1);
-  }
-  if (input == kWheelUp) {
-    return "Wheel Up";
-  }
-  if (input == kWheelDown) {
-    return "Wheel Down";
-  }
-  return SDL_GetScancodeName(static_cast<SDL_Scancode>(input));
-}
-
 // "A, Left Ctrl": the inputs, or false at a name that is none.
 bool parseInputs(const std::string& list, std::vector<int>* inputs, std::string* bad) {
   inputs->clear();
@@ -200,8 +182,8 @@ bool parseInputs(const std::string& list, std::vector<int>* inputs, std::string*
       continue;
     }
     const int input = inputFromName(name);
-    if (input < 0) {
-      *bad = name;
+    if (input < 0 || input == kOverlayKey) {
+      *bad = input == kOverlayKey ? name + " (it opens the settings)" : name;
       return false;
     }
     inputs->push_back(input);
@@ -209,35 +191,69 @@ bool parseInputs(const std::string& list, std::vector<int>* inputs, std::string*
   return true;
 }
 
-void writeDefaults(const std::filesystem::path& path) {
-  std::ofstream file{path};
-  if (!file) {
-    std::fprintf(stderr, "bindings: can't write %s\n", path.string().c_str());
-    return;
+std::string joinInputs(const std::vector<int>& inputs) {
+  std::string text;
+  for (int input : inputs) {
+    text += (text.empty() ? "" : ", ") + inputName(input);
   }
-  file << "# Medal of Honor: Frontline: keys and mouse buttons.\n"
-          "#\n"
-          "#   action = key, key, ...\n"
-          "#\n"
-          "# Keys are named as SDL names them: A, 1, Space, Left Ctrl, Left Shift, Return, Escape, Tab, Up, F1,\n"
-          "# Keypad 1 (https://wiki.libsdl.org/SDL3/SDL_Scancode). Mouse buttons: Mouse1 (left), Mouse2 (right),\n"
-          "# Mouse3 (middle), Mouse4, Mouse5, Wheel Up, Wheel Down. Leave the right side empty for no key. An\n"
-          "# action left out keeps its default. Delete this file to get the defaults back.\n"
-          "#\n"
-          "# [play] holds while you play; [menu] in the menus and on the pause screen, where the keys stand for\n"
-          "# the controller's buttons the screens name. A controller works too, as its layout in the game's\n"
-          "# options sets it.\n";
-  bool play = false;
+  return text;
+}
+
+// Writes the bindings as they stand, with the comments that explain the file; beside the file, then moved over it.
+bool writeFile(const std::filesystem::path& path) {
+  std::filesystem::path temp = path;
+  temp += ".new";
+  {
+    std::ofstream file{temp, std::ios::binary | std::ios::trunc};
+    if (!file) {
+      std::fprintf(stderr, "bindings: can't write %s\n", temp.string().c_str());
+      return false;
+    }
+    file << "# Medal of Honor: Frontline: keys and mouse buttons.\n"
+            "#\n"
+            "#   action = key, key, ...\n"
+            "#\n"
+            "# Keys are named as SDL names them: A, 1, Space, Left Ctrl, Left Shift, Return, Escape, Tab, Up, F2,\n"
+            "# Keypad 1 (https://wiki.libsdl.org/SDL3/SDL_Scancode). Mouse buttons: Mouse1 (left), Mouse2 (right),\n"
+            "# Mouse3 (middle), Mouse4, Mouse5, Wheel Up, Wheel Down. Leave the right side empty for no key. An\n"
+            "# action left out keeps its default. Delete this file to get the defaults back. F1 opens the\n"
+            "# settings, where the keys can be changed too; it can't be bound.\n"
+            "#\n"
+            "# [play] holds while you play; [menu] in the menus and on the pause screen, where the keys stand for\n"
+            "# the controller's buttons the screens name. A controller works too, as its layout in the game's\n"
+            "# options sets it.\n";
+    bool play = false;
+    for (int i = 0; i < kActionCount; ++i) {
+      const Action& action = kActions[i];
+      if (i == 0 || action.play != play) {
+        play = action.play;
+        file << "\n[" << (play ? "play" : "menu") << "]\n";
+      }
+      if (action.help[0] != '\0') {
+        file << "# " << action.help << "\n";
+      }
+      file << action.name << " = " << joinInputs(g_bound[i]) << "\n";
+    }
+    if (!file) {
+      std::fprintf(stderr, "bindings: can't write %s\n", temp.string().c_str());
+      return false;
+    }
+  }
+  std::error_code ec;
+  std::filesystem::rename(temp, path, ec);
+  if (ec) {
+    std::fprintf(stderr, "bindings: can't write %s: %s\n", path.string().c_str(), ec.message().c_str());
+    return false;
+  }
+  return true;
+}
+
+void setDefaults() {
   for (int i = 0; i < kActionCount; ++i) {
-    const Action& action = kActions[i];
-    if (i == 0 || action.play != play) {
-      play = action.play;
-      file << "\n[" << (play ? "play" : "menu") << "]\n";
+    std::string bad;
+    if (!parseInputs(kActions[i].defaults, &g_bound[i], &bad)) {
+      std::fprintf(stderr, "bindings: default for %s names no key: %s\n", kActions[i].name, bad.c_str());
     }
-    if (action.help[0] != '\0') {
-      file << "# " << action.help << "\n";
-    }
-    file << action.name << " = " << action.defaults << "\n";
   }
 }
 
@@ -249,7 +265,17 @@ void hold(int input, bool down) {
   }
 }
 
+// Rebinding: a press is the input heard (bindings.hpp), not a press for the game.
+bool heard(int input) {
+  if (!g_listening.load()) {
+    return false;
+  }
+  g_heard = input == SDL_SCANCODE_ESCAPE ? kCancelled : input;
+  return true;
+}
+
 bool SDLCALL watchEvents(void*, SDL_Event* event) {
+  const bool blocked = g_blocked.load();
   switch (event->type) {
   case SDL_EVENT_KEY_DOWN:
   case SDL_EVENT_KEY_UP:
@@ -258,16 +284,36 @@ bool SDLCALL watchEvents(void*, SDL_Event* event) {
       break;  // Alt+Enter switches full screen (window_state.cpp); it isn't also Enter
     }
     if (!event->key.repeat && event->key.scancode > SDL_SCANCODE_UNKNOWN && event->key.scancode < SDL_SCANCODE_COUNT) {
-      hold(event->key.scancode, event->type == SDL_EVENT_KEY_DOWN);
+      const bool down = event->type == SDL_EVENT_KEY_DOWN;
+      if (down && event->key.scancode != kOverlayKey && heard(event->key.scancode)) {
+        break;
+      }
+      if (!down || !blocked) {
+        hold(event->key.scancode, down);
+      }
     }
     break;
   case SDL_EVENT_MOUSE_BUTTON_DOWN:
   case SDL_EVENT_MOUSE_BUTTON_UP:
     if (event->button.which != SDL_TOUCH_MOUSEID && event->button.button >= 1 && event->button.button <= 5) {
-      hold(kMouse + event->button.button - 1, event->type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+      const bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+      if (down && heard(kMouse + event->button.button - 1)) {
+        break;
+      }
+      if (!down || !blocked) {
+        hold(kMouse + event->button.button - 1, down);
+      }
     }
     break;
   case SDL_EVENT_MOUSE_WHEEL: {
+    if (g_listening.load() && event->wheel.y != 0.0f) {
+      const bool up = (event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event->wheel.y : event->wheel.y) > 0.0f;
+      heard(up ? kWheelUp : kWheelDown);
+      break;
+    }
+    if (blocked) {
+      break;
+    }
     std::lock_guard lock{g_lock};
     float y = event->wheel.y;
     if (event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
@@ -295,6 +341,10 @@ bool SDLCALL watchEvents(void*, SDL_Event* event) {
 // The inputs held for this input update. take: it is one, so latched presses and wheel notches are used up.
 void sample(bool now[kInputs], bool take) {
   std::lock_guard lock{g_lock};
+  if (g_blocked.load()) {
+    std::fill(now, now + kInputs, false);  // the settings overlay is open
+    return;
+  }
   if (!g_real) {
     std::fill(now, now + kInputs, false);
     for (const ScriptedKey& key : g_scripted) {
@@ -349,19 +399,15 @@ PADStatus sticks(const int axes[4]) {
 }  // namespace
 
 void loadBindings(const std::string& userDir) {
-  for (int i = 0; i < kActionCount; ++i) {
-    std::string bad;
-    if (!parseInputs(kActions[i].defaults, &g_bound[i], &bad)) {
-      std::fprintf(stderr, "bindings: default for %s names no key: %s\n", kActions[i].name, bad.c_str());
-    }
-  }
+  setDefaults();
   if (userDir.empty()) {
     return;
   }
   const std::filesystem::path path = std::filesystem::path{userDir} / "bindings.ini";
+  g_file = path;
   std::ifstream file{path};
   if (!file) {
-    writeDefaults(path);
+    writeFile(path);
     return;
   }
   std::string line;
@@ -411,6 +457,173 @@ void loadBindings(const std::string& userDir) {
       continue;
     }
     g_bound[found] = inputs;
+  }
+}
+
+int inputFromName(const std::string& name) {
+  const std::string text = lower(name);
+  for (int button = 1; button <= 5; ++button) {
+    if (text == "mouse" + std::to_string(button)) {
+      return kMouse + button - 1;
+    }
+  }
+  if (text == "wheel up" || text == "wheelup") {
+    return kWheelUp;
+  }
+  if (text == "wheel down" || text == "wheeldown") {
+    return kWheelDown;
+  }
+  const SDL_Scancode code = SDL_GetScancodeFromName(name.c_str());
+  return code == SDL_SCANCODE_UNKNOWN ? -1 : static_cast<int>(code);
+}
+
+std::string inputName(int input) {
+  if (input >= kMouse && input < kWheelUp) {
+    return "Mouse" + std::to_string(input - kMouse + 1);
+  }
+  if (input == kWheelUp) {
+    return "Wheel Up";
+  }
+  if (input == kWheelDown) {
+    return "Wheel Down";
+  }
+  return SDL_GetScancodeName(static_cast<SDL_Scancode>(input));
+}
+
+std::string inputLabel(int input) {
+  if (input >= kMouse && input < kWheelUp) {
+    static const char* const kButtons[] = {"Left Mouse Button", "Right Mouse Button", "Middle Mouse Button",
+                                           "Mouse Button 4", "Mouse Button 5"};
+    return kButtons[input - kMouse];
+  }
+  if (input == kWheelUp) {
+    return "Wheel Up";
+  }
+  if (input == kWheelDown) {
+    return "Wheel Down";
+  }
+  switch (input) {
+  case SDL_SCANCODE_RETURN:
+    return "Enter";
+  case SDL_SCANCODE_KP_ENTER:
+    return "Keypad Enter";
+  case SDL_SCANCODE_ESCAPE:
+    return "Esc";
+  case SDL_SCANCODE_LCTRL:
+  case SDL_SCANCODE_RCTRL:
+    return "Ctrl";
+  case SDL_SCANCODE_LSHIFT:
+  case SDL_SCANCODE_RSHIFT:
+    return "Shift";
+  case SDL_SCANCODE_LALT:
+  case SDL_SCANCODE_RALT:
+    return "Alt";
+  case SDL_SCANCODE_UP:
+    return "Up Arrow";
+  case SDL_SCANCODE_DOWN:
+    return "Down Arrow";
+  case SDL_SCANCODE_LEFT:
+    return "Left Arrow";
+  case SDL_SCANCODE_RIGHT:
+    return "Right Arrow";
+  default:
+    return input >= 0 ? inputName(input) : std::string();
+  }
+}
+
+int bindingCount() { return kActionCount; }
+
+BindingAction bindingAction(int action) {
+  const Action& a = kActions[action];
+  return {a.play, a.name, a.label, a.help};
+}
+
+int findBinding(const char* name, bool play) {
+  for (int i = 0; i < kActionCount; ++i) {
+    if (kActions[i].play == play && std::string_view{kActions[i].name} == name) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+std::vector<int> boundInputs(int action) {
+  std::lock_guard lock{g_lock};
+  return g_bound[action];
+}
+
+std::vector<int> defaultInputs(int action) {
+  std::vector<int> inputs;
+  std::string bad;
+  parseInputs(kActions[action].defaults, &inputs, &bad);
+  return inputs;
+}
+
+void setBoundInputs(int action, const std::vector<int>& inputs) {
+  std::vector<int> kept;
+  for (int input : inputs) {
+    if (input >= 0 && input < kInputs && input != kOverlayKey &&
+        std::find(kept.begin(), kept.end(), input) == kept.end()) {
+      kept.push_back(input);
+    }
+  }
+  {
+    std::lock_guard lock{g_lock};
+    g_bound[action] = kept;
+  }
+  ++g_version;
+  saveBindings();
+}
+
+void resetBindings() {
+  {
+    std::lock_guard lock{g_lock};
+    setDefaults();
+  }
+  ++g_version;
+  saveBindings();
+}
+
+bool saveBindings() {
+  if (g_file.empty()) {
+    return false;
+  }
+  std::lock_guard lock{g_lock};
+  return writeFile(g_file);
+}
+
+unsigned bindingsVersion() { return g_version.load(); }
+
+int bindingsContext() {
+  std::lock_guard lock{g_lock};
+  return g_context;
+}
+
+void setBindingsBlocked(bool blocked) {
+  if (g_blocked.exchange(blocked) && !blocked) {
+    std::lock_guard lock{g_lock};
+    g_resuppress = true;  // keys held as it closes wait to be let go
+  }
+}
+
+void listenForInput(bool on) {
+  g_heard = kNoInput;
+  g_listening = on;
+}
+
+bool listeningForInput() { return g_listening.load(); }
+
+int takeHeardInput() {
+  const int heard = g_heard.exchange(kNoInput);
+  if (heard != kNoInput) {
+    g_listening = false;
+  }
+  return heard;
+}
+
+void hearInput(int input) {
+  if (g_listening) {
+    g_heard = input == SDL_SCANCODE_ESCAPE ? kCancelled : input;
   }
 }
 
@@ -496,8 +709,9 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   bool any = false;
   {
     std::lock_guard lock{g_lock};
-    if (context != g_context) {
+    if (context != g_context || g_resuppress) {
       g_context = context;
+      g_resuppress = false;
       for (int i = 0; i < kInputs; ++i) {
         g_suppressed[i] = now[i];
       }

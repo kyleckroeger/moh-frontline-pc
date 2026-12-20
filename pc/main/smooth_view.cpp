@@ -156,7 +156,8 @@ int64_t g_padsNs = 0;
 std::atomic_bool g_padReady = false;
 
 // Render worker.
-int64_t g_intervalNs = 0;
+std::atomic<int64_t> g_intervalNs = 0;  // render worker reads; setPresentRate writes
+bool g_paced = false;  // the port paces presenting (above 60 frames a second)
 int64_t g_lastPresentNs = 0;
 float g_lastYaw = 0.0f;
 float g_lastPitch = 0.0f;
@@ -1062,12 +1063,23 @@ void initSmoothView(int fps, bool latency, const SmoothMotion& motion) {
     return;  // the game's own frames only
   }
   g_intervalNs = fps > 0 ? 1'000'000'000LL / fps : 0;
+  g_paced = true;
   // The port paces presenting itself. Without vsync Aurora presents in mailbox mode, which doesn't tear; on D3D12 it
   // still presents no faster than the display refreshes. Past that takes --no-vsync, which lets frames tear.
   aurora_enable_vsync(false);
   g_deferred = g_motion != Motion::Off;
   aurora_set_replay_presents(g_deferred);
   aurora_set_replay_hook(replay);
+}
+
+bool presentPaced() { return g_paced; }
+
+bool setPresentRate(int fps) {
+  if (!g_paced || (fps > 0 && fps <= 60)) {
+    return false;
+  }
+  g_intervalNs = fps > 0 ? 1'000'000'000LL / fps : 0;
+  return true;
 }
 
 void attachFrameView() {

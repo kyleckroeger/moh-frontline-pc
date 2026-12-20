@@ -1,6 +1,84 @@
 --- a/src/game/font.cpp
 +++ b/src/game/font.cpp
-@@ -311,6 +311,7 @@
+@@ -17,6 +17,7 @@
+ // inlining, which emits functions in reverse source order.
+ #include <dolphin/gx.h>
+ #include <dolphin/mtx.h>
++#include <pc/prompts.h>  // PC
+ #ifdef GAME_HOST_LIBC
+ #include <cstring>  // memcpy: on the GameCube the 2001 SDK's types.h includes string.h
+ #endif
+@@ -83,6 +84,10 @@
+ };
+ 
+ static SFontRender stringPacket;
++// PC: button prompts (pc/prompts.h). While s_pcCapture is set, the driver lays out the replacement for a text in
++// s_pcAlt instead of queuing it.
++PC_HOST_STATIC SFontRender s_pcAlt;
++PC_HOST_STATIC bool s_pcCapture;
+ static CFontDriver g_FontDriver;
+ static CRenderList* g_pRenderList;
+ static CScreen* g_pScreen;
+@@ -115,12 +120,29 @@
+     g_bReady = true;
+ }
+ 
++/* PC: the run the game just queued (still in stringPacket) is to be drawn as `alt`: lay `alt` out where the game
++   would have, anchored as the caller anchored the text, without queuing it, and hand both to the port, which swaps
++   them as the runs are drawn (CFont::Link). Game memory is as if nothing happened. */
++static void PcPromptLayout(CFont* font, float x, float y, const char* text, const char* alt) {
++    float left, top, width, altWidth, height;
++    FONT_getrecta(font->m_font, (const unsigned char*)text, &left, &top, &width, &height);
++    FONT_getrecta(font->m_font, (const unsigned char*)alt, &left, &top, &altWidth, &height);
++    x += pcPromptAlign() * (width - altWidth) * CScreen::GetCurrent()->GetWidthScale();
++    s_pcCapture = true;
++    FONT_drawtexta(font->m_font, x / font->m_font->m_scaleX, y / font->m_font->m_scaleY, (const unsigned char*)alt);
++    s_pcCapture = false;
++    pcPromptRun(&stringPacket, 16 + stringPacket.m_count * sizeof(SFontChar), &s_pcAlt,
++                16 + s_pcAlt.m_count * sizeof(SFontChar));
++}
++
+ void CFont::DrawText(float x, float y, const char* text) {
+     float scaleX = m_font->m_scaleX;
+     float scaleY = m_font->m_scaleY;
+     if (strlen(text)) {
+         m_font->m_owner = this;
+         FONT_drawtexta(m_font, x / scaleX, y / scaleY, (const unsigned char*)text);
++        if (const char* alt = pcPromptText(text))  // PC: keys named in place of GameCube buttons
++            PcPromptLayout(this, x, y, text, alt);
+     }
+ }
+ 
+@@ -152,7 +174,9 @@
+     float bottom;
+     FONT_getrecta(m_font, (const unsigned char*)text, &left, &top, &right, &bottom);
+     left = (center - right / 2.0f) * screen->GetWidthScale();
++    pcPromptSetAlign(0.5f);  // PC: centred
+     DrawText(left, y, text);
++    pcPromptSetAlign(0.0f);  // PC
+ }
+ 
+ void CFont::DrawTextCenteredF(float y, const char* format, ...) {
+@@ -178,7 +202,9 @@
+     float left;
+     FONT_getrecta(m_font, (const unsigned char*)text, &left, &top, &right, &bottom);
+     left = (center - right / 2.0f) * screen->GetWidthScale();
++    pcPromptSetAlign(0.5f);  // PC: centred
+     DrawText(left, y, text);
++    pcPromptSetAlign(0.0f);  // PC
+ }
+ 
+ void CFont::SetColor(CColor color) {
+@@ -272,6 +298,8 @@
+         m_texture->Load(packet, 0);
+         while (current) {
+             render = (SFontRender*)current->m_data;
++            if (const void* alt = pcPromptRunFor(render, 16 + render->m_count * sizeof(SFontChar)))  // PC
++                render = (SFontRender*)alt;
+             count = render->m_count;
+             if (count == 0) {
+                 current = current->m_next;
+@@ -311,6 +339,7 @@
                                 MathFunClamp<int>(b * 2, 0, 255), MathFunClamp<int>(a * 2, 0, 255));
                      GXTexCoord2f32(u0, v1);
                  }
@@ -8,3 +86,46 @@
                  current = current->m_next;
              }
          }
+@@ -322,6 +351,18 @@
+ }
+ 
+ void CFontDriver::Draw(FONT*, const FONTCHAR* c, float x, float y) {
++    if (s_pcCapture) {  // PC: laying out a prompt's replacement text
++        if (s_pcAlt.m_count < 256) {
++            SFontChar& out = s_pcAlt.m_chars[s_pcAlt.m_count++];
++            out.m_width = c->width;
++            out.m_height = c->height;
++            out.m_u = c->u;
++            out.m_v = c->v;
++            out.m_x = x + c->xOffset;
++            out.m_y = y + c->yOffset;
++        }
++        return;
++    }
+     stringPacket.m_chars[stringPacket.m_count].m_width = c->width;
+     stringPacket.m_chars[stringPacket.m_count].m_height = c->height;
+     stringPacket.m_chars[stringPacket.m_count].m_u = c->u;
+@@ -332,6 +373,10 @@
+ }
+ 
+ void CFontDriver::StartDraw(FONT*) {
++    if (s_pcCapture) {  // PC
++        s_pcAlt.m_count = 0;
++        return;
++    }
+     stringPacket.m_count = 0;
+ }
+ 
+@@ -339,6 +384,12 @@
+ static inline CColor GetColor(const FONT* font) { unsigned int w = *(unsigned int*)&font->m_color; return *(CColor*)&w; }
+ 
+ void CFontDriver::EndDraw(FONT* font) {
++    if (s_pcCapture) {  // PC: the replacement takes the run's colour and scale, and isn't queued
++        s_pcAlt.m_color = stringPacket.m_color;
++        s_pcAlt.m_scaleX = stringPacket.m_scaleX;
++        s_pcAlt.m_scaleY = stringPacket.m_scaleY;
++        return;
++    }
+     CFont* renderFont = font->m_owner;
+     stringPacket.m_color = GetColor(renderFont->m_font);
+     stringPacket.m_scaleX = renderFont->m_font->m_scaleX;

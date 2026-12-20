@@ -26,6 +26,7 @@ struct Options {
   bool fullscreen = false;
   int renderHeight = -1;  // the 3D picture's height in pixels; 0: the window's; -1: settings.ini, else 0
   bool vsync = true;
+  bool vsyncGiven = false;  // --no-vsync; else settings.ini's vsync
   std::string backend;    // d3d12, vulkan or auto; empty: settings.ini, else auto
   bool warp = false;      // Windows' software renderer (WARP) instead of the graphics card
   bool gpuValidation = false;  // validate every graphics call; errors are logged, not fatal
@@ -36,6 +37,7 @@ struct Options {
   int fps = -1;  // -1: the display's refresh rate; 0: no limit
   bool latency = false;
   bool smoothMotion = false;       // show the camera partway between updates (smooth_view.cpp)
+  bool smoothMotionGiven = false;  // on the command line; else settings.ini's smooth_motion
   bool extrapolateMotion = false;  // the camera ahead of the last update
   bool blendCamera = false;        // the camera blended too, for comparison
   bool holdCamera = false;         // the camera held even while riding, for comparison
@@ -46,8 +48,11 @@ struct Options {
   std::string blockLog;            // write each frame's block statistics here (draw_tags.cpp)
   std::vector<float> blendTest;    // redraw every frame at these alphas and compare (smooth_view.hpp)
   int blendTestFrom = 0;           // from this frame on
-  double mouseSensitivity = 2.5;  // mouse.hpp: 0.022 degrees a count for each unit
-  bool invertMouse = false;       // flip the mouse's up and down, on top of the game's inverted look setting
+  double mouseSensitivity = -1;  // mouse.hpp: 0.022 degrees a count for each unit; -1: settings.ini, else 2.5
+  int invertMouse = -1;          // flip the mouse's up and down, on top of the game's inverted look setting;
+                                 // -1: settings.ini, else off
+  std::string prompts;           // button prompts: auto, keyboard or gamecube; empty: settings.ini, else auto
+  std::string uiDump;            // for tests: draw the settings overlay in software, pictures here
   int pauseOnFocusLoss = -1;      // open the pause screen when the window loses focus; -1: settings.ini, else on
   int focusLossAt = 0;            // for tests: act as if the window lost focus at this frame
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output

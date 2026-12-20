@@ -1,3 +1,4 @@
+#include "settings_overlay.hpp"
 #include "keyboard.hpp"
 
 #include "bindings.hpp"
@@ -107,6 +108,12 @@ bool setScriptedPresses(const std::string& list) {
       continue;
     }
     const std::string what = rest + 1;
+    if (what.rfind("ui=", 0) == 0) {  // the settings overlay's, not the game's
+      if (!addOverlayScript(static_cast<int>(frame), what.substr(3))) {
+        return false;
+      }
+      continue;
+    }
     if (what.rfind("key=", 0) == 0) {
       if (!addScriptedKey(static_cast<int>(frame), frames, what.substr(4))) {
         return false;

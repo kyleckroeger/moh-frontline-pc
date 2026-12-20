@@ -21,6 +21,12 @@ void initMouse(SDL_Window* window, double sensitivity, bool invert, bool scripte
 // play, and frees it otherwise.
 void updateMouseCapture();
 
+// The settings overlay: sensitivity and inverted mouse from now on.
+void setMouseSensitivity(double sensitivity);
+void setInvertMouse(bool invert);
+// While the overlay is open the cursor is free, for it.
+void setMouseFreed(bool freed);
+
 // Scripted motion (--press), in counts as the mouse reports them: x right, y down.
 void addScriptedMouseMotion(double x, double y);
 

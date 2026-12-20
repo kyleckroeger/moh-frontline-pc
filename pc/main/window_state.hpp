@@ -18,6 +18,10 @@ void initWindow(SDL_Window* window);
 // On the main thread, between frames: toggles full screen if asked, and saves the window's place once it settles.
 void updateWindow();
 
+// Full screen now, and a change to it as Alt+Enter makes (the settings overlay).
+bool windowFullscreen();
+void setWindowFullscreen(bool on);
+
 // At exit.
 void saveWindowSettings();
 

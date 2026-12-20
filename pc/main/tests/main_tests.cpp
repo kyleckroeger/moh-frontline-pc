@@ -1,0 +1,233 @@
+// Tests of the host's own parts that need no game: the settings model, key bindings, button prompt text and the
+// keycap art. pc_main_tests NAME runs one; pc_main_tests --pictures DIR writes the prompt pictures.
+#include "../bindings.hpp"
+#include "../keycaps.hpp"
+#include "../prompts.hpp"
+#include "../settings.hpp"
+#include "../user_settings.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <sstream>
+#include <string>
+
+// parity.cpp's, which needs the game: no route script here.
+namespace pc {
+bool parityInput() { return false; }
+}  // namespace pc
+
+namespace {
+
+std::map<std::string, std::function<void()>>& tests() {
+  static std::map<std::string, std::function<void()>> list;
+  return list;
+}
+
+struct Register {
+  Register(const char* name, std::function<void()> run) { tests()[name] = std::move(run); }
+};
+
+#define TEST(name) \
+  void name##_run(); \
+  const Register name##_registered{#name, name##_run}; \
+  void name##_run()
+
+#define TEST_NAMED(id, name) \
+  void id##_run(); \
+  const Register id##_registered{name, id##_run}; \
+  void id##_run()
+
+#define CHECK(condition) \
+  do { \
+    if (!(condition)) { \
+      std::fprintf(stderr, "%s:%d: failed: %s\n", __FILE__, __LINE__, #condition); \
+      std::exit(1); \
+    } \
+  } while (0)
+
+#define CHECK_EQ(a, b) \
+  do { \
+    const auto& left_ = (a); \
+    const auto& right_ = (b); \
+    if (!(left_ == right_)) { \
+      std::ostringstream out_; \
+      out_ << left_ << " != " << right_; \
+      std::fprintf(stderr, "%s:%d: failed: %s == %s (%s)\n", __FILE__, __LINE__, #a, #b, out_.str().c_str()); \
+      std::exit(1); \
+    } \
+  } while (0)
+
+std::filesystem::path freshDir(const char* name) {
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / "pc_main_tests" / name;
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  return dir;
+}
+
+std::string readFile(const std::filesystem::path& path) {
+  std::ifstream file{path};
+  std::stringstream text;
+  text << file.rdbuf();
+  return text.str();
+}
+
+TEST_NAMED(settings_values, "settings.values_are_checked") {
+  using pc::SettingsModel;
+  const auto norm = [](const char* key, const char* value) {
+    return SettingsModel::normalize(*SettingsModel::info(key), value);
+  };
+  CHECK_EQ(norm("vsync", "on"), std::string("on"));
+  CHECK_EQ(norm("vsync", "0"), std::string("off"));
+  CHECK_EQ(norm("vsync", "maybe"), std::string());
+  CHECK_EQ(norm("mouse_sensitivity", "2.50"), std::string("2.5"));
+  CHECK_EQ(norm("mouse_sensitivity", "0"), std::string());
+  CHECK_EQ(norm("mouse_sensitivity", "nan"), std::string());
+  CHECK_EQ(norm("master_volume", "40"), std::string("40"));
+  CHECK_EQ(norm("master_volume", "101"), std::string());
+  CHECK_EQ(norm("resolution", "900"), std::string("900"));
+  CHECK_EQ(norm("resolution", "100"), std::string());
+  CHECK_EQ(norm("fps", "144"), std::string("144"));
+  CHECK_EQ(norm("fps", "5"), std::string());
+  CHECK_EQ(norm("fps", "0"), std::string("max"));
+  CHECK_EQ(norm("msaa", "off"), std::string("1"));
+  CHECK_EQ(norm("msaa", "8"), std::string());
+  CHECK_EQ(norm("backend", "metal"), std::string());
+  CHECK_EQ(norm("button_prompts", "keyboard"), std::string("keyboard"));
+}
+
+TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
+  const std::filesystem::path dir = freshDir("settings");
+  {
+    std::ofstream file{dir / "settings.ini"};
+    file << "# kept\nvsync = sometimes\nbackend = vulkan\n";
+  }
+  pc::Settings ini;
+  ini.load(dir / "settings.ini");
+  pc::SettingsModel model;
+  model.load(&ini);
+  CHECK_EQ(model.get("vsync"), std::string("on"));  // not a value: the default
+  CHECK_EQ(model.get("backend"), std::string("vulkan"));
+  std::string applied;
+  model.setApplier([&](const std::string& key, const std::string& value) {
+    applied += key + "=" + value + ";";
+    return key != "fps";  // as if the frame limit couldn't change live
+  });
+  std::string why;
+  CHECK(model.set("mouse_sensitivity", "3.75", &why));
+  CHECK(model.set("master_volume", "40"));
+  CHECK(model.set("msaa", "4"));
+  CHECK(model.set("fps", "144"));
+  CHECK(!model.set("fps", "5", &why));
+  CHECK(!why.empty());
+  CHECK(!model.set("aspect", "fill"));  // not until widescreen
+  CHECK(!model.set("nonsense", "1"));
+  CHECK_EQ(applied, std::string("mouse_sensitivity=3.75;master_volume=40;fps=144;"));  // msaa: at the next start
+  CHECK(model.restartNeeded("msaa"));
+  CHECK(model.restartNeeded("fps"));
+  CHECK(!model.restartNeeded("mouse_sensitivity"));
+  CHECK(model.set("msaa", "1"));  // back to what runs
+  CHECK(!model.restartNeeded("msaa"));
+  CHECK(model.set("msaa", "4"));
+
+  // As at the next start.
+  pc::Settings again;
+  again.load(dir / "settings.ini");
+  pc::SettingsModel next;
+  next.load(&again);
+  CHECK_EQ(next.get("mouse_sensitivity"), std::string("3.75"));
+  CHECK_EQ(next.get("master_volume"), std::string("40"));
+  CHECK_EQ(next.get("msaa"), std::string("4"));
+  CHECK_EQ(next.get("fps"), std::string("144"));
+  CHECK_EQ(next.get("aspect"), std::string("original"));
+  CHECK(!next.anyRestartNeeded());
+  CHECK(readFile(dir / "settings.ini").rfind("# kept\n", 0) == 0);  // comments stay
+
+  next.resetAll();
+  CHECK_EQ(next.get("mouse_sensitivity"), std::string("2.5"));
+  CHECK_EQ(next.get("backend"), std::string("auto"));
+}
+
+TEST_NAMED(bindings_round_trip, "bindings.rebinding_round_trips_through_bindings_ini") {
+  const std::filesystem::path dir = freshDir("bindings");
+  pc::loadBindings(dir.string());  // writes the defaults
+  const int reload = pc::findBinding("reload", true);
+  const int melee = pc::findBinding("melee", true);
+  CHECK(reload >= 0 && melee >= 0);
+  const unsigned version = pc::bindingsVersion();
+  pc::setBoundInputs(reload, {pc::inputFromName("T")});
+  pc::setBoundInputs(melee, {pc::inputFromName("Q"), pc::inputFromName("Mouse4")});
+  pc::setBoundInputs(pc::findBinding("use", true), {pc::kOverlayKey});  // F1 is the settings': refused
+  CHECK(pc::bindingsVersion() != version);
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundInputs(reload) == std::vector<int>{pc::inputFromName("T")});
+  CHECK(pc::boundInputs(melee) == (std::vector<int>{pc::inputFromName("Q"), pc::inputFromName("Mouse4")}));
+  CHECK(pc::boundInputs(pc::findBinding("use", true)).empty());
+  pc::resetBindings();
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundInputs(reload) == pc::defaultInputs(reload));
+  CHECK_EQ(pc::inputLabel(pc::inputFromName("Return")), std::string("Enter"));
+  CHECK_EQ(pc::inputLabel(pc::inputFromName("Mouse1")), std::string("Left Mouse Button"));
+}
+
+TEST_NAMED(prompt_text, "prompts.text_names_the_bound_keys") {
+  const std::filesystem::path dir = freshDir("prompts");
+  pc::loadBindings(dir.string());
+  CHECK_EQ(pc::promptTextFor("Press ACTION to Open Door"), std::string("Press E to Open Door"));
+  CHECK_EQ(pc::promptTextFor("Press START to View Objectives"), std::string("Press Esc to View Objectives"));
+  CHECK_EQ(pc::promptTextFor("Press CROUCH to Get under Barrier"), std::string("Press Ctrl to Get under Barrier"));
+  CHECK_EQ(pc::promptTextFor("Press +Control Pad Right to call HQ for hints"),
+           std::string("Press Tab to call HQ for hints"));
+  CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string("Press Enter to continue."));
+  CHECK_EQ(pc::promptTextFor("Press the B Button to manage the Memory Card"),
+           std::string("Press Esc to manage the Memory Card"));
+  CHECK_EQ(pc::promptTextFor("HQ: Shoot the fuel barrels"), std::string());
+  // Rebinding changes them.
+  pc::setBoundInputs(pc::findBinding("use", true), {pc::inputFromName("G")});
+  CHECK_EQ(pc::promptTextFor("Press ACTION to Open Door"), std::string("Press G to Open Door"));
+  pc::resetBindings();
+}
+
+TEST_NAMED(keycaps_draw, "keycaps.draw_and_encode") {
+  const pc::keycaps::Image key = pc::keycaps::drawKey({"Esc", 0, false}, 128, 128);
+  CHECK(key.width == 128 && key.height == 128 && key.rgba.size() == 128u * 128 * 4);
+  int opaque = 0;
+  for (size_t i = 3; i < key.rgba.size(); i += 4) {
+    opaque += key.rgba[i] == 255;
+  }
+  CHECK(opaque > 128 * 128 / 3);  // a keycap, not an empty picture
+  CHECK(key.rgba[3] == 0);         // with a clear corner
+  const std::vector<uint8_t> png = pc::keycaps::encodePng(key);
+  CHECK(png.size() > 8 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G');
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc == 3 && std::string(argv[1]) == "--pictures") {
+    pc::loadBindings("");
+    pc::writePromptPictures(argv[2]);
+    return 0;
+  }
+  if (argc == 2 && std::string(argv[1]) == "--list") {
+    for (const auto& [name, run] : tests()) {
+      std::printf("%s\n", name.c_str());
+    }
+    return 0;
+  }
+  int ran = 0;
+  for (const auto& [name, run] : tests()) {
+    if (argc < 2 || name == argv[1]) {
+      run();
+      ++ran;
+    }
+  }
+  if (ran == 0) {
+    std::fprintf(stderr, "no such test\n");
+    return 1;
+  }
+  return 0;
+}

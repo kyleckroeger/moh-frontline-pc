@@ -37,8 +37,9 @@ namespace {
 constexpr int kInPlayFrames = 30;
 
 SDL_Window* g_window = nullptr;
-double g_radiansPerCount = 0.0;
-float g_pitchSign = 1.0f;
+std::atomic<double> g_radiansPerCount = 0.0;
+std::atomic<float> g_pitchSign = 1.0f;
+std::atomic_bool g_freed = false;  // the settings overlay is open
 bool g_scripted = false;
 
 std::mutex g_lock;
@@ -123,10 +124,18 @@ void updateMouseCapture() {
   }
   const bool focused = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
   const bool inPlay = g_frame - g_lastTakeFrame.load(std::memory_order_relaxed) <= kInPlayFrames;
-  g_wantCapture = focused && inPlay;
+  g_wantCapture = focused && inPlay && !g_freed.load();
   // Aurora applies the preference when it next polls events; motion counts only once relative mode is on.
   g_captured = g_wantCapture && SDL_GetWindowRelativeMouseMode(g_window);
 }
+
+void setMouseSensitivity(double sensitivity) {
+  g_radiansPerCount = sensitivity * kMouseDegreesPerCount * (M_PI / 180.0);
+}
+
+void setInvertMouse(bool invert) { g_pitchSign = invert ? -1.0f : 1.0f; }
+
+void setMouseFreed(bool freed) { g_freed = freed; }
 
 void addScriptedMouseMotion(double x, double y) { add(x, y); }
 
@@ -155,8 +164,9 @@ int64_t mouseArrivalNs(uint64_t n) {
 }
 
 void mouseLookRadians(double x, double y, float* yaw, float* pitch) {
-  *yaw = static_cast<float>(-x * g_radiansPerCount);
-  *pitch = static_cast<float>(y * g_radiansPerCount) * g_pitchSign;
+  const double perCount = g_radiansPerCount.load();
+  *yaw = static_cast<float>(-x * perCount);
+  *pitch = static_cast<float>(y * perCount) * g_pitchSign.load();
 }
 
 }  // namespace pc

@@ -35,21 +35,40 @@ The `.exe` isn't signed yet, so Windows' Smart App Control may block it.
 
 ### Keyboard and mouse
 
-See [Controls](#controls) below for the default keys, and for changing them in `bindings.ini`. Alt+Enter switches between a window and full screen.
+See [Controls](#controls) below for the default keys. **F1** opens the settings, where the keys can be changed too. Alt+Enter switches between a window and full screen.
+
+The menus and hints show the keys you use: while you play with the keyboard and mouse, the game's GameCube buttons are drawn as the keys they're bound to (Enter in place of A, Esc in place of B, the arrow keys in place of the control pad, and "Press E to Open Door" in place of "Press ACTION to Open Door"), and they follow your key changes. Once you use a controller, the GameCube buttons come back. The game's controller layout screens (Options, Controller) stay as they are, since they show a controller, with a note that the keys are in the settings.
 
 ### Settings
 
-There is no settings menu yet. `settings.ini` in the user folder holds these, one `key = value` per line:
+**F1** opens the settings over the game, in any menu or while playing (in a level the game's pause screen opens behind them). They work with the mouse and the keyboard; F1, Esc or Close puts them away. Each change is saved at once and applies at once, except where it says *Restart to apply*. While they are open the game gets no key or mouse input. F1 is kept for them: it can't be bound to an action.
+
+- **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), and the picture's shape (for widescreen, when it comes).
+- **Sound**: the master volume. The game's own Options screen has the effects and music levels.
+- **Controls**: mouse sensitivity, inverted mouse, which button prompts the menus show, and every key: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults.
+- **Game**: pausing when the window loses focus.
+
+They are kept in `settings.ini` in the user folder, one `key = value` per line, which can be edited by hand too:
 
 | Key | Values | |
 |---|---|---|
 | `disc` | a path | the disc image, set when you choose one |
 | `resolution` | `original`, `720`, `1080`, `1440`, `2160`, a height, or `window` | how sharp the picture is drawn (see Resolution below) |
-| `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
 | `fullscreen` | `on`, `off` | kept from the last run: Alt+Enter changes it |
+| `vsync` | `on`, `off` | wait for the display (on by default) |
+| `fps` | `display`, a number from 30 to 1000, or `max` | the frame limit (the display's refresh rate by default) |
+| `smooth_motion` | `on`, `off` | `--smooth-motion` (off by default) |
+| `msaa` | `1`, `4` | anti-aliasing samples |
+| `aniso` | `1`, `2`, `4`, `8`, `16` | anisotropic filtering |
+| `backend` | `auto`, `d3d12`, `vulkan` | the graphics API |
+| `master_volume` | 0 to 100 | |
+| `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (2.5 by default) |
+| `invert_mouse` | `on`, `off` | |
+| `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
+| `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
 | `window_x`, `window_y`, `window_width`, `window_height` | pixels | the window's place and size, kept from the last run. A window that was on a monitor that isn't there any more opens on the main one |
 
-The port writes `disc_check` and `disc_accepted` itself: they remember the disc check. Mouse sensitivity, inverted mouse, the frame limit and VSync are command-line options for now (`--help` lists them).
+A value the port can't use is reported when it starts and the default is used. Command-line options (`--help` lists them) override the file for that run. The port writes `disc_check` and `disc_accepted` itself: they remember the disc check.
 
 Full screen is borderless, on the monitor the window is on. The window is DPI-aware per monitor, so Windows doesn't scale it up and blur it on high-DPI screens.
 
@@ -81,12 +100,13 @@ Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the f
 ## Planned features
 
 - Done: mouse and keyboard controls with raw input and no acceleration
-- Done: a mouse sensitivity that behaves the same at any frame rate (an option for now; the slider comes with the settings menu)
-- Done: fully remappable keybinds, with mouse buttons and wheel support (in `bindings.ini`; no in-game menu yet)
+- Done: a mouse sensitivity that behaves the same at any frame rate, set in the settings (F1)
+- Done: fully remappable keybinds, with mouse buttons and wheel support, in the settings (F1) or `bindings.ini`
+- Done: button prompts that show your keys while you play with the keyboard and mouse
 - Done: a dedicated grenade button and direct weapon-slot keys
 - Not yet: FOV control, widescreen and ultrawide support, and a correctly anchored HUD
 - After version 1: full controller support, including rebinding and dead zones. Version 1 is for keyboard and mouse; a controller already works with the game's own button layouts, but nothing about it is tested or adjustable
-- Partly: standard video and audio settings. Resolution, VSync and the frame limit exist as command-line options or `settings.ini` lines, Alt+Enter switches to borderless full screen, and `settings.ini` has a master volume (the game's own Options screen has the effects and music levels); anti-aliasing and a settings menu don't yet
+- Done: standard video and audio settings in a settings overlay (F1): resolution, full screen, VSync, frame limit, anti-aliasing, anisotropic filtering, the graphics API and master volume (the game's own Options screen has the effects and music levels). It is separate from the game's menus for now
 
 A very long-term dream, if it turns out to be possible at all, is online co-op so up to four friends can play the campaign together. It is not planned work.
 
@@ -177,7 +197,7 @@ The GameCube game has no grenade button and no weapon number keys: a grenade is 
 
 #### Changing the keys
 
-The keys are set in `bindings.ini` in the user folder (`--user`, or Aurora's default folder), written with the defaults on the first run:
+The settings (F1, Controls) change them: click a key, then press the new one. They are kept in `bindings.ini` in the user folder (`--user`, or Aurora's default folder), written with the defaults on the first run:
 
 ```ini
 [play]
@@ -189,7 +209,7 @@ grenade = F, Mouse4
 accept = Return, Keypad Enter, Space
 ```
 
-Each line is an action and its keys, separated by commas; an empty right side leaves the action without a key. Keys use SDL's names (`A`, `1`, `Space`, `Left Ctrl`, `Left Shift`, `Return`, `Escape`, `Tab`, `Up`, `F1`, `Keypad 1`, see [SDL_Scancode](https://wiki.libsdl.org/SDL3/SDL_Scancode)); mouse buttons are `Mouse1` (left) to `Mouse5`, `Wheel Up` and `Wheel Down`. Actions the file leaves out keep their defaults, so new actions get keys after an update. Lines the port can't read are reported when it starts and ignored. Delete the file to get the defaults back. There is no in-game key menu yet.
+Each line is an action and its keys, separated by commas; an empty right side leaves the action without a key. Keys use SDL's names (`A`, `1`, `Space`, `Left Ctrl`, `Left Shift`, `Return`, `Escape`, `Tab`, `Up`, `F1`, `Keypad 1`, see [SDL_Scancode](https://wiki.libsdl.org/SDL3/SDL_Scancode)); mouse buttons are `Mouse1` (left) to `Mouse5`, `Wheel Up` and `Wheel Down`. Actions the file leaves out keep their defaults, so new actions get keys after an update. Lines the port can't read are reported when it starts and ignored. Delete the file to get the defaults back. F1 opens the settings and can't be bound.
 
 Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming with the game's controller layout 2, which pitches the aimed view with the left stick's Y (the mouse works there).
 
@@ -268,7 +288,7 @@ The port keeps 20 ms of sound queued for the sound device, so a new sound waits 
 
 ### Pausing when you switch away
 
-When the game window loses focus (Alt+Tab, another window clicked) during play, the game's own pause screen opens, as if you had pressed START; close it as usual when you come back. In the menus and movies nothing changes. `--no-pause-on-focus-loss`, or `pause_on_focus_loss = off` in `settings.ini`, keeps the game running instead. Runs with `--press`, `--lockstep` or `--headless` never pause this way; `--focus-loss-at N` acts out a focus loss at frame N for tests.
+When the game window loses focus (Alt+Tab, another window clicked) during play, the game's own pause screen opens, as if you had pressed START; close it as usual when you come back. In the menus and movies nothing changes. `--no-pause-on-focus-loss`, or `pause_on_focus_loss = off` in `settings.ini` (Settings, Game), keeps the game running instead. Runs with `--press`, `--lockstep` or `--headless` never pause this way; `--focus-loss-at N` acts out a focus loss at frame N for tests.
 
 ### Reproducible test runs
 
@@ -282,6 +302,7 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 - `--block-log FILE`, with `--smooth-motion`, checks that each draw knows which object it is, for moving objects between updates: a line per game frame counts its draws by kind (props, soldiers, the weapon in hand, sky, particles, tracers, the world, decals, other), how many carry their object's tag and how many match a draw of the frame before. `#blend` lines count what was blended, why objects weren't (`#reject` lines), and how far moving objects jump on screen when a new game frame is shown. At exit it adds how far matched objects moved and turned per update. `--latency` prints the same counts every 5 seconds, and how long blending takes.
 - A press lasts 6 frames; `FROM-TO:BUTTON` holds a button, stick direction or key from frame FROM through TO.
 - `--press` also moves the player: `forward`, `back`, `strafeleft` and `straferight` push the main stick. And the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
+- `FRAME:ui=ACTION` drives the settings overlay: `open`, `close`, `tab:Controls`, `click:X/Y`, `set:KEY=VALUE` (as the overlay changes a setting), `rebind:play.reload:0` then `hear:T` (rebind slot 0 of an action to a key as if it were pressed), `clear:play.crouch:1`, `reset-keys`, `reset-settings` and `dump`. `--ui-dump DIR` draws the overlay in software over the frames `--dump-frames` writes, into `DIR/ui_FRAME.png` at 1920x1080, while it is open (or at `dump`), so it can be tested headless. `--prompts keyboard|gamecube|auto` picks the button prompts; test runs show the keyboard's unless told otherwise. `pc_main_tests --pictures DIR` writes the keycap pictures that replace the game's button sprites.
 - `--level L` skips the intro movies and the menus and starts campaign level L, as the mission menu does: 1 to 19 in the order the campaign is played, or `MISSION_STAGE` as the game numbers them (`6_1`, D-Day, comes first, then `1_1` to `5_4`). `--level list` prints the levels and their files. When the level ends, the game goes on as it would: the results screen, saving, the next briefing.
 - `--end-level N` ends that level as completed after N game updates, as its script does when you finish it, and `--retry-level N` ends it and plays it again, as after dying. They test the way between levels.
 - `--frame-log FILE` writes a CSV line per frame: the time, the CPU time the process has used (all threads), its memory, and how many game updates it has played in levels.

@@ -19,6 +19,9 @@
 #include "mouse.hpp"
 #include "options.hpp"
 #include "parity.hpp"
+#include "prompts.hpp"
+#include "settings_overlay.hpp"
+#include "user_settings.hpp"
 #include "profiler.hpp"
 #include "restart.hpp"
 #include "object_blend.hpp"
@@ -54,6 +57,10 @@
 #include <thread>
 
 int pcGameMain();  // Moh2.cpp's main()
+
+namespace {
+SDL_Window* g_window = nullptr;  // the game's window; null with --headless
+}
 
 namespace {
 
@@ -111,6 +118,12 @@ void pumpEvents() {
   pc::updateKeyboardPad(g_frames);
   pc::updateMouseCapture();
   pc::updateWindow();
+  // Alt+Enter changes full screen too: the settings show it.
+  static int fullscreen = -1;
+  if (g_window != nullptr && pc::windowFullscreen() != (fullscreen == 1)) {
+    fullscreen = pc::windowFullscreen() ? 1 : 0;
+    pc::userSettings().observe("fullscreen", fullscreen == 1 ? "on" : "off");
+  }
   if (g_options.windowTest != 0 && !pc::windowTestStep(g_frames, g_options.windowTest)) {
     quit(0);
   }
@@ -153,6 +166,7 @@ void onFrame(void*, BOOL black) {
   pc::logFrame(g_frames);
   pc::attachFrameView();
   pc::endMouseFrame();
+  pc::overlayFrame(g_frames);
   aurora_end_frame();
   pumpEvents();
   if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter && !pc::frameDumpPending()) {
@@ -173,10 +187,10 @@ void hostIdle() {
   pc::readFreshInput();
 }
 
-// How many frames a second to present: --fps, or the display's refresh rate.
-int presentRate(SDL_Window* window) {
-  if (g_options.fps >= 0) {
-    return g_options.fps;
+// How many frames a second to present: fps (-1: the display's refresh rate; 0: no limit).
+int presentRate(SDL_Window* window, int fps) {
+  if (fps >= 0) {
+    return fps;
   }
   const SDL_DisplayMode* mode = window != nullptr ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)) : nullptr;
   return mode != nullptr && mode->refresh_rate > 0.0f ? static_cast<int>(std::lround(mode->refresh_rate)) : 60;
@@ -250,6 +264,55 @@ int settingsMasterVolume() {
   return static_cast<int>(volume);
 }
 
+// settings.ini's fps: -1 for the display's rate, 0 for no limit, or the number.
+int fpsSetting(const std::string& value) {
+  if (value == "display") {
+    return -1;
+  }
+  return value == "max" ? 0 : std::atoi(value.c_str());
+}
+
+void setResolution(int height);
+
+// A setting changed in the settings overlay, applied to the running game: false if it can't be until a restart.
+bool applySetting(const std::string& key, const std::string& value) {
+  const bool on = value == "on";
+  if (key == "resolution") {
+    setResolution(pc::parseResolution(value));
+  } else if (key == "fullscreen") {
+    if (g_window == nullptr) {
+      return false;
+    }
+    pc::setWindowFullscreen(on);
+  } else if (key == "vsync") {
+    if (g_window == nullptr) {
+      return false;
+    }
+    if (!pc::presentPaced()) {
+      aurora_enable_vsync(on);  // else the port paces presenting, with Aurora's vsync off (smooth_view.cpp)
+    }
+    aurora_allow_tearing(!on);
+  } else if (key == "fps") {
+    return g_window != nullptr && pc::setPresentRate(presentRate(g_window, fpsSetting(value)));
+  } else if (key == "master_volume") {
+    pc::setMasterVolume(std::atoi(value.c_str()));
+  } else if (key == "mouse_sensitivity") {
+    pc::setMouseSensitivity(std::strtod(value.c_str(), nullptr));
+  } else if (key == "invert_mouse") {
+    pc::setInvertMouse(on);
+  } else if (key == "button_prompts") {
+    pc::PromptStyle style;
+    if (pc::parsePromptStyle(value, &style)) {
+      pc::setPromptStyle(style);
+    }
+  } else if (key == "pause_on_focus_loss") {
+    pc::setFocusPause(on);
+  } else {
+    return false;
+  }
+  return true;
+}
+
 // The 3D picture: drawn at the chosen height, in the game's own shape (black bars around it
 // rather than stretched), and scaled to the window by the presentation.
 void setResolution(int height) {
@@ -290,6 +353,26 @@ int main(int argc, char** argv) {
                            g_options.inputScript.empty() && g_options.windowTest == 0;
   pc::setCrashReport(pc::logDir(), interactive);
   pc::settings().load(userDir / "settings.ini");
+  pc::SettingsModel& model = pc::userSettings();
+  model.load(&pc::settings());
+  if (!g_options.vsyncGiven) {
+    g_options.vsync = model.on("vsync");
+  }
+  if (g_options.fps < 0) {
+    g_options.fps = fpsSetting(model.get("fps"));
+  }
+  if (!g_options.smoothMotionGiven) {
+    g_options.smoothMotion = model.on("smooth_motion");
+  }
+  if (g_options.mouseSensitivity < 0) {
+    g_options.mouseSensitivity = model.number("mouse_sensitivity");
+  }
+  if (g_options.invertMouse < 0) {
+    g_options.invertMouse = model.on("invert_mouse") ? 1 : 0;
+  }
+  if (g_options.prompts.empty()) {
+    g_options.prompts = model.get("button_prompts");
+  }
 
   if (g_options.verifyDisc) {
     quit(pc::verifyDisc(g_options.disc));
@@ -331,6 +414,9 @@ int main(int argc, char** argv) {
   // with --user in that folder, so test runs never share or touch the player's.
   config.cachePath = config.userPath;
   config.vsync = g_options.vsync;
+  if (!g_options.headless) {
+    config.imGuiInitCallback = [](const AuroraWindowSize*) { pc::addOverlayFonts(); };
+  }
   config.windowWidth = 1280;
   config.windowHeight = 960;
   if (!g_options.headless) {
@@ -415,11 +501,11 @@ int main(int argc, char** argv) {
       pc::initDrawTags(g_options.blockLog, g_options.latency);  // which object each draw is
       pc::initObjectBlend(!g_options.blendTest.empty());       // to move objects between updates
     }
-    pc::initSmoothView(presentRate(info.window), g_options.latency, motion);
+    pc::initSmoothView(presentRate(info.window, g_options.fps), g_options.latency, motion);
   }
   // A route script is all the input: no keyboard or mouse.
   const bool scripted = pc::scriptedInput() || pc::parityInput();
-  pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse,
+  pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse == 1,
                 scripted);
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
   if (!g_options.headless && !scripted) {
@@ -428,9 +514,28 @@ int main(int argc, char** argv) {
   if (g_options.pauseOnFocusLoss < 0) {
     g_options.pauseOnFocusLoss = settingsPauseOnFocusLoss() ? 1 : 0;
   }
-  if (g_options.pauseOnFocusLoss != 0 && !g_options.headless && !g_options.lockstep && !scripted) {
+  // Watched in every run with a window, so the settings can turn it on and off.
+  pc::setFocusPause(g_options.pauseOnFocusLoss != 0);
+  if (!g_options.headless && !g_options.lockstep && !scripted) {
     pc::initFocusPause(info.window);
   }
+  pc::PromptStyle prompts = pc::PromptStyle::Automatic;
+  pc::parsePromptStyle(g_options.prompts, &prompts);
+  pc::initPrompts(prompts, !g_options.headless && !scripted && !pc::scriptedInput());
+  // What runs where the command line overrode settings.ini: settings that need a restart show it only when
+  // settings.ini has something else.
+  const auto onOff = [](bool on) { return std::string(on ? "on" : "off"); };
+  model.setRunning("vsync", onOff(g_options.vsync));
+  model.setRunning("smooth_motion", onOff(g_options.smoothMotion));
+  model.setRunning("msaa", std::to_string(g_options.msaa));
+  model.setRunning("aniso", std::to_string(g_options.aniso));
+  model.setRunning("backend", g_options.backend);
+  model.setApplier(applySetting);
+  g_window = g_options.headless ? nullptr : info.window;
+  pc::OverlayOptions overlay;
+  overlay.dumpDir = g_options.uiDump;
+  overlay.dumpEvery = g_options.dumpEvery;
+  pc::initOverlay(g_window, overlay);
   pcOSSetHostIdle(hostIdle);
 
   pcVISetFrameHook(onFrame);

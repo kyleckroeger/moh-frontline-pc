@@ -1,6 +1,14 @@
 --- a/src/game/TibText.cpp
 +++ b/src/game/TibText.cpp
-@@ -37,22 +37,25 @@
+@@ -25,6 +25,7 @@
+ // three line buffers), the font-making inline (which keeps the loaded name out
+ // of a separate copy) and the action meanings are inferred. The rest of the
+ // file is in other units.
++#include <pc/prompts.h>  // PC
+ #include "game/CColor.h"
+ 
+ #include "game/CFont.h"
+@@ -37,22 +38,25 @@
  
  #include "game/UISParam_t.h"
  
@@ -36,7 +44,7 @@
  #include "game/TibLibraryObject.h"
  
  #include "game/ScreenExport.h"
-@@ -126,7 +129,7 @@
+@@ -126,7 +130,7 @@
      float* mul = UISGetColorMultipler();
      if (text->library < 0)
          return;
@@ -45,7 +53,7 @@
      font->SetColor(CColor(mul[0] * (text->color0[0] + add[0]), mul[1] * (text->color0[1] + add[1]),
                            mul[2] * (text->color0[2] + add[2]), 0.5f * (mul[3] * (text->color0[3] + add[3]))));
      font->SetScale(1.0f, 1.0f);
-@@ -138,37 +141,37 @@
+@@ -138,37 +142,43 @@
      g_matStack->Current().TransformPoint(screen, point);
      if (text->align == 16) {
          float left, top, width, height;
@@ -57,11 +65,15 @@
          screen.d.v[1] *= g_screen.m_heightScale;
 -        if (IsMultiLine(((UISString_t*)text->text)->chars))
 -            DrawLines(font, ((UISString_t*)text->text)->chars, screen.d.v[0], screen.d.v[1], height);
+-        else
+-            font->DrawText(screen.d.v[0], screen.d.v[1], ((UISString_t*)text->text)->chars);
 +        if (IsMultiLine(TextString(text)->chars))
 +            DrawLines(font, TextString(text)->chars, screen.d.v[0], screen.d.v[1], height);
-         else
--            font->DrawText(screen.d.v[0], screen.d.v[1], ((UISString_t*)text->text)->chars);
++        else {
++            pcPromptSetAlign(0.5f);  // PC: anchored centred
 +            font->DrawText(screen.d.v[0], screen.d.v[1], TextString(text)->chars);
++            pcPromptSetAlign(0.0f);  // PC
++        }
      } else if (text->align == 32) {
 -        bool multi = IsMultiLine(((UISString_t*)text->text)->chars);
 +        bool multi = IsMultiLine(TextString(text)->chars);
@@ -74,10 +86,14 @@
          screen.d.v[1] *= g_screen.m_heightScale;
          if (multi)
 -            DrawLines(font, ((UISString_t*)text->text)->chars, screen.d.v[0], screen.d.v[1], height);
-+            DrawLines(font, TextString(text)->chars, screen.d.v[0], screen.d.v[1], height);
-         else
+-        else
 -            font->DrawText(screen.d.v[0], screen.d.v[1], ((UISString_t*)text->text)->chars);
++            DrawLines(font, TextString(text)->chars, screen.d.v[0], screen.d.v[1], height);
++        else {
++            pcPromptSetAlign(1.0f);  // PC: anchored at its right
 +            font->DrawText(screen.d.v[0], screen.d.v[1], TextString(text)->chars);
++            pcPromptSetAlign(0.0f);  // PC
++        }
      } else {
 -        bool multi = IsMultiLine(((UISString_t*)text->text)->chars);
 +        bool multi = IsMultiLine(TextString(text)->chars);
@@ -95,7 +111,7 @@
      }
  }
  void TibTextDraw(TibTextGraphicDataT*);
-@@ -186,9 +189,9 @@
+@@ -186,9 +196,9 @@
              font->SetColor(color);
              font->SetDepth(g_screen.GetDepthBufferMax());
              font->SetHeight(text->height);
@@ -107,7 +123,7 @@
          break;
      }
      case (unsigned int)-2:
-@@ -197,10 +200,10 @@
+@@ -197,10 +207,10 @@
      case (unsigned int)-3: {
          int font = LibraryInfo[text->library].objects[text->id];
          if (font) {
@@ -120,7 +136,7 @@
          break;
      }
      case 0:
-@@ -216,24 +219,24 @@
+@@ -216,24 +226,24 @@
          text->color1[0] = params[0].value;
          break;
      case 2:
