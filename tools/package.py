@@ -153,7 +153,7 @@ def main():
             sys.exit("%s: no %s; build first (ninja -C %s -j4)" % (folder, f, args.build))
     commit = git("rev-parse", "--short=10", "HEAD")
     exe = open(os.path.join(folder, "moh_frontline.exe"), "rb").read()
-    built = re.search(rb"\0" + commit.encode() + rb"(-modified)?\0", exe)  # PC_GIT_HASH
+    built = re.search(rb"(?<![0-9a-f])" + commit.encode() + rb"(-modified)?\0", exe)  # PC_GIT_HASH
     if built is None:
         message = "the .exe wasn't built from this commit (%s): build again" % commit
         if not args.allow_other_commit:
