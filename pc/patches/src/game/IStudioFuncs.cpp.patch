@@ -13,3 +13,29 @@
          v.Set(-transform->pivot[0], -transform->pivot[1], -transform->pivot[2]);
          g_matStack->PreTranslate(v);
          break;
+@@ -104,8 +104,25 @@
+         TLT_CloseFile(data);
+ }
+ 
++#include <string.h>  // PC
++
++// PC: one player may start a multiplayer match alone, on a full screen (Moh2.cpp's GameLoop). The player-join
++// screen starts the match when every window is decided and `ready >= 2`: its byte code there is
++// `push 2; le` (2 <= ready). It becomes 1. Two or more players go on exactly as before. The bytes are checked,
++// so another revision's script is left alone.
++static void PCAllowSoloMatch(const char* name, unsigned char* data) {
++    static const unsigned char kAt[] = {0x10, 0xff, 0xff, 0xff, 0xf7, 0x1a, 0x10, 0x00, 0x00, 0x00, 0x04, 0x36,
++                                        0x10, 0xff, 0xff, 0xff, 0xf4, 0x1a, 0x10, 0x00, 0x00, 0x00, 0x02, 0x32, 0x1f};
++    const unsigned int kOffset = 0x28da3;
++    if (!data || !strstr(name, "Multiplayer_Main.SCR"))
++        return;
++    if (memcmp(data + kOffset, kAt, sizeof(kAt)) == 0)
++        data[kOffset + 22] = 1;
++}
++
+ void* ResLoadScreen(unsigned short screen, unsigned short resolution) {
+     void* data = TLT_LoadFileFromShellBigFile(ScreenInfo[screen].names[resolution], 0);
++    PCAllowSoloMatch(ScreenInfo[screen].names[resolution], (unsigned char*)data);  // PC
+     if (data)
+         return data;
+     return 0;

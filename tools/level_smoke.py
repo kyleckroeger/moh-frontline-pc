@@ -20,6 +20,13 @@ dumped frame, how much of it is black or magenta.
 The input script: after the level starts, A every 100 frames for a while (intro and objective screens), then
 the main stick forward, a turn left every 150 frames, a strafe every 400, and fire (Mouse1) every 45.
 
+Multiplayer maps alone (--mp-solo; --levels then 7_1 ... 7_8, all eight by default): no --level, the game's own
+menus instead: the Multiplayer screen from the main menu, player 1 joins alone, the map chosen on the match
+settings and PLAY. Then the player walks, turns with the mouse, fires, reloads, jumps, crouches, hits, throws
+grenades and switches weapons, and near the end pauses, chooses QUIT and YES, and on the battle report that follows,
+Return to Main Menu. Passes when the log names the map with one player, the match plays (game state 4), the trace
+shows the player walking and firing, the game starts again after QUIT (the battle report) and nothing crashed or hung.
+
 Transitions (--transition, a list; each gets RUNS/<transition>/<level>/ and its own summary), --at N game updates
 into the level (default 600):
 - end: --end-level N, the level won. Then A and START in turn, every 100 frames: the results, the memory card
@@ -67,8 +74,14 @@ CRASH = re.compile(r"^(Access violation at address|Exception 0x|Aborted)")
 STALL = "lockstep: the game hasn't waited"
 
 
+# The multiplayer maps, in the order the match settings' MAP choice offers them.
+MP_MAPS = ["7_%d" % n for n in range(1, 9)]
+
+
 def level_id(text):
     """'3' or '1_1' -> '1_1'."""
+    if text in MP_MAPS:
+        return text
     if text.isdigit() and 1 <= int(text) <= len(CAMPAIGN):
         return CAMPAIGN[int(text) - 1]
     if text in CAMPAIGN:
@@ -189,6 +202,54 @@ def transition_script(transition, frames, at):
 def load_script(frames):
     """Booting with a save: A every 150 frames through the movies, the main menu's Next Mission and the briefing."""
     return ",".join("%d:a" % f for f in range(300, frames, 150))
+
+
+def mp_solo_script(level, frames):
+    """--mp-solo's input (lockstep frames): the title (START), the main menu's Multiplayer (left of Play), player 1
+    joins (START) and picks PLAY on his dossier; on the match settings MAP is two down, each right is the next map,
+    then up to PLAY and A. The match starts about 150 frames later. Then play, and 2000 frames before the end: pause
+    (START), QUIT (right), A, YES (left), A; the battle report's Return to Main Menu (four down), A."""
+    p = ["1900:start", "2100:left", "2300:a", "2700:start", "3000:a", "3300:down", "3400:down"]
+    f = 3500
+    for _ in range(MP_MAPS.index(level)):
+        p.append("%d:right" % f)
+        f += 100
+    p += ["%d:up" % f, "%d:up" % (f + 100), "%d:a" % (f + 200)]
+    play, quit_at = f + 600, frames - 2000
+    p.append("%d-%d:forward" % (play, quit_at - 300))
+    for i, g in enumerate(range(play + 60, quit_at - 300, 40)):
+        p.append("%d:key=Mouse1" % g)
+        if i % 4 == 0:
+            p.append("%d:mousex=%d" % (g + 20, 400 if (i // 4) % 3 else -900))
+    for i, g in enumerate(range(play + 300, quit_at - 300, 500)):
+        p.append("%d:key=%s" % (g, ("R", "Space", "Left Ctrl", "Q", "Left Ctrl", "F", "Wheel Down")[i % 7]))
+        p.append("%d-%d:strafeleft" % (g + 100, g + 160))
+    q = quit_at
+    p += ["%d:start" % q, "%d:right" % (q + 200), "%d:a" % (q + 300), "%d:left" % (q + 450), "%d:a" % (q + 550)]
+    p += ["%d:down" % (q + 1000 + 100 * i) for i in range(4)] + ["%d:a" % (q + 1500)]
+    return ",".join(p)
+
+
+def check_mp_solo(level, run, programs):
+    """Whether --mp-solo's run played the map alone and got back to the menus: (passed, what happened, coverage)."""
+    import golden  # noqa: E402 (golden imports nothing of this file's)
+    try:
+        with open(os.path.join(run, "out.txt"), errors="replace") as f:
+            log = f.read()
+    except OSError:
+        log = ""
+    if "multiplayer: map %s, 1 player(s)" % level not in log:
+        return False, "the log doesn't name map %s with one player" % level, None
+    if len(programs) < 2:
+        return False, "the game didn't start again after QUIT", None
+    played = [i for i, (u, what, v) in enumerate(programs[0]) if what == "gamestate" and int(v["to"], 16) & 4]
+    if not played:
+        return False, "the match never played", None
+    cov = golden.coverage(os.path.join(run, "trace.txt"))
+    if not cov or cov["distance_m"] < 1.0 or cov["shots"] < 1:
+        return False, "the player didn't walk and fire (%s)" % cov, cov
+    return True, "played alone: %.1f m walked, %d shots, %d grenades; QUIT to the battle report" % (
+        cov["distance_m"], cov["shots"], cov["grenades"]), cov
 
 
 def read_trace(path):
@@ -328,13 +389,13 @@ def run_level(args, level, presses, run=None, extra=(), with_level=True, templat
     cmd += ["--level", level] if with_level else []
     cmd += ["--exit-after", str(frames), "--frame-log", run_win + "\\frames.csv",
             "--dump-frames", run_win + "\\dump", "--dump-every", str(args.dump_every), "--press", presses]
-    if args.transition_tests:
+    if args.transition_tests or args.mp_solo:
         cmd += ["--trace", run_win + "\\trace.txt", "--trace-every", "300"]
     cmd += list(extra)
     cmd += args.extra.split() if args.extra else []
     cmd.append(args.disc)
     start = time.monotonic()
-    result = {"level": level, "index": CAMPAIGN.index(level) + 1}
+    result = {"level": level, "index": (CAMPAIGN + MP_MAPS).index(level) + 1}
     stalled_at = None
     lines = []
     with open(os.path.join(run, "out.txt"), "w") as out:
@@ -458,7 +519,17 @@ def main():
                     "retry, death")
     ap.add_argument("--at", type=int, default=600, help="game updates into the level for the transition")
     ap.add_argument("--load-frames", type=int, default=5000, help="frames for the boot with the save")
+    ap.add_argument("--mp-solo", action="store_true", help="the multiplayer maps (7_1 ... 7_8), each played alone "
+                    "from the game's Multiplayer menu (--frames counts from boot: 12000 by default)")
     args = ap.parse_args()
+    if args.mp_solo:
+        if args.levels == ",".join(CAMPAIGN):
+            args.levels = ",".join(MP_MAPS)
+        if args.frames == 4000:
+            args.frames = 12000
+        bad = [t for t in args.levels.split(",") if t.strip() and t.strip() not in MP_MAPS]
+        if bad or args.transition:
+            ap.error("--mp-solo plays the multiplayer maps (%s), without --transition" % ", ".join(MP_MAPS))
     args.exe_wsl = os.path.abspath(args.exe)
     args.runs = os.path.abspath(args.runs)
     levels = [level_id(t.strip()) for t in args.levels.split(",") if t.strip()]
@@ -471,6 +542,11 @@ def main():
         if t not in TRANSITIONS:
             ap.error("not a transition: %s (%s)" % (t, ", ".join(TRANSITIONS)))
     args.transition_tests = bool(transitions)
+    if args.mp_solo:
+        results = run_all(args, levels, lambda level: run_mp_solo(args, level))
+        write_summary(args.runs, results, summary(results) + "\n" + mp_solo_summary(results))
+        pipeline_seed.report_missing(args.runs)
+        sys.exit(0 if all(r["passed"] for r in results) else 1)
     if not transitions:
         results = run_all(args, levels, lambda level: run_level(args, level, presses))
         write_summary(args.runs, results, summary(results))
@@ -550,6 +626,24 @@ def run_transition(args, level, transition):
     with open(os.path.join(run, "result.json"), "w") as f:
         json.dump(r, f, indent=1)
     return r
+
+
+def run_mp_solo(args, level):
+    r = run_level(args, level, mp_solo_script(level, args.frames), with_level=False)
+    run = os.path.join(args.runs, level)
+    ok = not r["crash"] and not r["stall"] and not r.get("timed_out")
+    passed, what, cov = check_mp_solo(level, run, read_trace(os.path.join(run, "trace.txt")))
+    r["passed"], r["what"], r["coverage"] = passed and ok, what if ok else "crash or hang; " + what, cov
+    with open(os.path.join(run, "result.json"), "w") as f:
+        json.dump(r, f, indent=1)
+    return r
+
+
+def mp_solo_summary(results):
+    out = ["| # | Map | Alone |", "|---|---|---|"]
+    for r in results:
+        out.append("| %d | %s | %s: %s |" % (r["index"], r["level"], "pass" if r["passed"] else "FAIL", r["what"]))
+    return "\n".join(out) + "\n"
 
 
 def transition_summary(transition, results):

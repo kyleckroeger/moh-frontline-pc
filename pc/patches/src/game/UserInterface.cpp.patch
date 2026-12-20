@@ -39,7 +39,33 @@
  extern CScene g_scene;
  extern CScreenFieldMode g_screen;
  extern CViewport g_viewport;
-@@ -316,12 +302,18 @@
+@@ -304,24 +290,44 @@
+                             DrawFragCount(false);
+                             DrawViewportEdge();
+                         } else {
++                            // PC: a match alone is on the whole screen, its HUD at a wider screen's edges as in
++                            // the campaign (pc/widescreen.h); split-screen keeps the game's layout.
++                            const bool pcSolo = g_NumPlayers == 1;
++                            const s32 pcAnchor = pcSolo ? pcWideQueueAnchor(pcWideHud(PC_WIDE_RIGHT)) : 0;
+                             DrawBulletStats();
++                            if (pcSolo)
++                                pcWideQueueAnchor(pcWideHud(PC_WIDE_LEFT));
+                             DrawCompass();
+                             DrawHitStatus();
+                             CPlayerWeaponObject* weapon = player->GetCurrentPlayerWeapon();
++                            if (pcSolo)
++                                pcWideQueueAnchor(pcWideHud(PC_WIDE_RIGHT));
+                             if (weapon)
+                                 DrawWeaponName(weapon->m_weaponName);
+                             DrawViewportEdge();
++                            if (pcSolo)
++                                pcWideQueueAnchor(pcWideHud(PC_WIDE_LEFT));
+                             DrawRadar();
++                            if (pcSolo)
++                                pcWideQueueAnchor(pcWideHud(PC_WIDE_RIGHT));
+                             DrawScore();
++                            if (pcSolo)
++                                pcWideQueueAnchor(pcAnchor);
                          }
                      }
                  } else {
@@ -58,7 +84,7 @@
                  }
              }
          } else {
-@@ -330,8 +322,10 @@
+@@ -330,8 +336,10 @@
                  TempVerts[i].x *= g_screen.m_widthScale;
                  TempVerts[i].y *= g_screen.m_heightScale;
              }
@@ -69,7 +95,25 @@
          }
      }
      firstframe = false;
-@@ -622,7 +616,7 @@
+@@ -385,6 +393,8 @@
+         starSprite->DrawPoly(TempVerts, 4, (CSprite::EPolyPrimType)5);
+     }
+     if (m_timeFade > 0.0f) {
++        if (g_NumPlayers == 1)
++            pcWideQueueAnchor(PC_WIDE_CENTER);  // PC: the time left stays centred (the caller puts the anchor back)
+         float minutes = floor(m_timeLeft);
+         float seconds = m_timeLeft - minutes;
+         if (m_timeFade < 2.0f)
+@@ -460,6 +470,8 @@
+ 
+ void UserInterface::DrawViewportEdge() {
+     static char buffer[255] = ""; // unused; in .data in the original
++    if (g_NumPlayers == 1)
++        return;  // PC: a match alone has the whole screen: no edge borders another view
+     memcpy(TempVerts, LetterBoxVerts, sizeof(_spritepolyvert) * 4);
+     CPlayerObject* player = g_scene.GetPlayer(m_player);
+     CColor color = TeamColor(player->m_team);
+@@ -622,7 +634,7 @@
  void UserInterface::DrawWeaponName(const char* name) {
      if (*name) {
          CPlayerObject* player = g_scene.GetPlayer(m_player);
@@ -78,7 +122,7 @@
          CColor saved;
          saved = font->GetColor();
          unsigned char alpha = 96.0f * m_nameFade * m_alpha;
-@@ -761,7 +755,7 @@
+@@ -761,7 +773,7 @@
          m_compassVelocity *= 0.95f;
      CVector3 forward;
      player->GetForward(forward);
@@ -87,7 +131,7 @@
      if (length != 0.0f) {
          float scale = 1.0f / length;
          forward.d.v[0] *= scale;
-@@ -836,9 +830,9 @@
+@@ -836,9 +848,9 @@
          circleSprite->DrawPoly(TempVerts, 24, (CSprite::EPolyPrimType)3);
      }
      unsigned int health = 0;
@@ -99,7 +143,7 @@
          if (item)
              health = *item;
          if (m_health != health) {
-@@ -987,10 +981,10 @@
+@@ -987,10 +999,10 @@
          m_healthTime = 1.0f;
          m_ammoTime = 1.0f;
      }
