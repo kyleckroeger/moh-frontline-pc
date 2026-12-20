@@ -208,13 +208,16 @@ def unexpected(report, expected):
     that isn't listed, or a first difference sooner than listed."""
     first = report["first_divergence"]
     first_at = (first["segment"], first.get("update_a", 0)) if first else None
+    allowed = expected["first"]
+    if first_at is not None and allowed is not None and report.get("digest"):
+        allowed = (allowed[0], 0)  # a digest tells only the segment
     new = []
     for x in report["shifts"]:
         if first_at is not None and x["segment"] >= first_at[0]:
             break
         if expected["shifts"].get(x["segment"]) != x["shift"]:
             new.append("segment %d (%s) shifted %+d updates" % (x["segment"], x["marker"], x["shift"]))
-    if first_at is not None and (expected["first"] is None or first_at < expected["first"]):
+    if first_at is not None and (allowed is None or first_at < allowed):
         new.append("segment %d differs at update %d: %s" % (first_at[0], first_at[1], first.get("detail", first.get("reason"))))
     return new
 
@@ -324,7 +327,7 @@ def check_route(args, route, expected):
         schedule = ref_path
     else:
         digest = read_digest(digest_path)
-        schedule = os.path.join(run, "digest_schedule.txt")
+        schedule = os.path.join(args.runs, route + ".schedule.txt")  # beside the run, which starts empty
         with open(schedule, "w", newline="\n") as f:
             f.write(digest["schedule"])
         end = int(digest["end"])
@@ -358,13 +361,16 @@ def check_route(args, route, expected):
             "; shifted: " + ", ".join("segment %d %+d" % (s["segment"], s["shift"]) for s in report["shifts"])
             if report["shifts"] else "")
     else:
-        # Only whole segments can be told apart: a segment differs, or it doesn't. The last one is cut
-        # where either run stopped, so it isn't compared.
-        ours = segment_hashes(port)
+        # Only whole segments can be told apart: a segment differs, or it doesn't. One whose own marker or
+        # the next is shifted by other than whole trace periods isn't compared (its records fall elsewhere:
+        # that needs --ref), nor the last one when the port stopped before the digest's end.
         theirs = digest["segs"]
-        report = dict(shifts=[], first_divergence=None)
-        for i, (marker, update, count, h) in enumerate(theirs[:-1]):
-            if i >= len(ours) - 1:
+        ours = segment_hashes(port)
+        whole = end == int(digest["end"]) and len(ours) == len(theirs)
+        report = dict(shifts=[], first_divergence=None, digest=True)
+        for i, (marker, update, count, h) in enumerate(theirs):
+            last = i == len(theirs) - 1
+            if i >= len(ours) or (last and not whole):
                 break
             m2, u2, c2, h2 = ours[i]
             if m2 != marker:
@@ -372,7 +378,19 @@ def check_route(args, route, expected):
                 break
             if u2 != update:
                 report["shifts"].append(dict(segment=i, marker=marker, shift=u2 - update))
-            if (c2, h2) != (count, h) and (u2 - update) % 30 == 0:
+            if last:
+                same_end = u2 == update  # both cut at the same update
+            elif i + 1 < len(ours):
+                next_shift = ours[i + 1][1] - theirs[i + 1][1]
+                same_end = next_shift == u2 - update
+                if not same_end and expected[route]["shifts"].get(i + 1, 0) != next_shift:
+                    # The segment ended elsewhere: something in it went differently.
+                    report["first_divergence"] = dict(
+                        segment=i, update_a=update, detail="ends %+d updates off (digest only: give --ref)" % next_shift)
+                    break
+            else:
+                break
+            if (c2, h2) != (count, h) and (u2 - update) % 30 == 0 and same_end:
                 report["first_divergence"] = dict(segment=i, update_a=update, detail="differs (digest only: give --ref)")
                 break
         new = unexpected(report, expected[route])

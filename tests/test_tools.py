@@ -461,6 +461,21 @@ class ParityCheck(unittest.TestCase):
         late = [l.replace("vi=0", "vi=2") for l in self.TRACE]
         self.assertEqual(parity_check.segment_hashes(late), parity_check.segment_hashes(self.TRACE))
 
+    def test_expected_allows_listed_shifts_and_later_differences(self):
+        expected = dict(shifts={3: 5}, first=(6, 3330))
+        shift = dict(segment=3, marker="E gamestate to=0x2", shift=5)
+        first = dict(segment=6, update_a=3360, detail="x")
+        self.assertEqual(parity_check.unexpected(dict(shifts=[shift], first_divergence=first), expected), [])
+        sooner = dict(segment=6, update_a=3300, detail="x")
+        self.assertEqual(len(parity_check.unexpected(dict(shifts=[shift], first_divergence=sooner), expected)), 1)
+        other = dict(shift, shift=6)
+        self.assertEqual(len(parity_check.unexpected(dict(shifts=[other], first_divergence=None), expected)), 1)
+        # A digest names only the segment, at its start.
+        digest = dict(shifts=[shift], first_divergence=dict(segment=6, update_a=2768), digest=True)
+        self.assertEqual(parity_check.unexpected(digest, expected), [])
+        digest["first_divergence"]["segment"] = 5
+        self.assertEqual(len(parity_check.unexpected(digest, expected)), 1)
+
     def test_schedule_keeps_the_frames_that_slipped(self):
         # The port holds those frames as long (--dvd-schedule), so game time matches after a load.
         lines = ["PT 0 B", "SLIP 2 207", "PT 1 D n=0 vi=4", "PT 1 S pad=0x0000", "SLIP 65 16"]
