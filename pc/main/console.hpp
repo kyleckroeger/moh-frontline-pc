@@ -11,9 +11,9 @@ namespace pc {
 // console of the process that started it, if that has one, and writes there.
 void setUpConsole();
 
-// stdout or stderr as the process had it after setUpConsole, before the log took stderr over
-// (STD_OUTPUT_HANDLE, STD_ERROR_HANDLE or STD_INPUT_HANDLE): what a process started in this one's place should write to.
-// Null if there is none.
+// A copy of stdin, stdout or stderr (STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE) as setUpConsole left them,
+// before the log took stderr over: where this process's output goes, and where a process started in its place should
+// write. Null if there is none (or only NUL).
 HANDLE originalStdHandle(DWORD which);
 
 // Whether output goes anywhere a person or script reads it (a console, a pipe or a file), not only the log.

@@ -26,6 +26,17 @@ void reopen(DWORD which, std::FILE* stream, bool console) {
   SetStdHandle(which, reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stream))));
 }
 
+// A copy of the handle of its own, which stays open whatever later happens to the descriptor it came from (the log's
+// _dup2 onto stderr's closes the handle that was there).
+HANDLE keep(HANDLE handle) {
+  HANDLE copy = nullptr;
+  if (!usable(handle) ||
+      !DuplicateHandle(GetCurrentProcess(), handle, GetCurrentProcess(), &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+    return nullptr;
+  }
+  return copy;
+}
+
 }  // namespace
 
 void setUpConsole() {
@@ -41,19 +52,16 @@ void setUpConsole() {
     if (!hasErr) {
       reopen(STD_ERROR_HANDLE, stderr, console);
     }
-    if (console) {
-      g_out = GetStdHandle(STD_OUTPUT_HANDLE);
-      g_err = GetStdHandle(STD_ERROR_HANDLE);
+    if (!console) {  // NUL is nowhere a person or script reads
+      g_out = hasOut ? keep(GetStdHandle(STD_OUTPUT_HANDLE)) : nullptr;
+      g_err = hasErr ? keep(GetStdHandle(STD_ERROR_HANDLE)) : nullptr;
+      g_in = keep(GetStdHandle(STD_INPUT_HANDLE));
+      return;
     }
   }
-  if (hasOut) {
-    g_out = GetStdHandle(STD_OUTPUT_HANDLE);
-  }
-  if (hasErr) {
-    g_err = GetStdHandle(STD_ERROR_HANDLE);
-  }
-  const HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
-  g_in = usable(in) ? in : nullptr;
+  g_out = keep(GetStdHandle(STD_OUTPUT_HANDLE));
+  g_err = keep(GetStdHandle(STD_ERROR_HANDLE));
+  g_in = keep(GetStdHandle(STD_INPUT_HANDLE));
 }
 
 HANDLE originalStdHandle(DWORD which) {
