@@ -56,8 +56,16 @@ set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPIL
 add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp parity.cpp frame_log.cpp perf_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
   object_blend.cpp blend_math.cpp focus_pause.cpp settings.cpp log_file.cpp disc_check.cpp window_state.cpp
   draw_tags.cpp prompts.cpp keycaps.cpp user_settings.cpp settings_overlay.cpp widescreen.cpp wide_pass.cpp
-  fingerprint.cpp crash.cpp profiler.cpp
+  fingerprint.cpp crash.cpp profiler.cpp console.cpp
   game_memory.cpp game_data.cpp moh_frontline.rc)
+# The commit the build is from (git_version.h, PC_GIT_HASH), checked at every build.
+set(_git_version "${CMAKE_CURRENT_BINARY_DIR}/generated/git_version.h")
+add_custom_target(pc_git_version BYPRODUCTS "${_git_version}"
+  COMMAND "${CMAKE_COMMAND}" -DSOURCE=${PROJECT_SOURCE_DIR} -DOUT=${_git_version}
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/git_version.cmake"
+  COMMENT "Noting the commit" VERBATIM)
+add_dependencies(moh_frontline pc_git_version)
+target_include_directories(moh_frontline PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest;${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.ico;${CMAKE_CURRENT_SOURCE_DIR}/version.h")
 target_link_libraries(moh_frontline PRIVATE moh_game moh_parity pc_sdk
@@ -66,7 +74,9 @@ target_link_libraries(moh_frontline PRIVATE moh_game moh_parity pc_sdk
 
 # The .exe and the DLLs it needs, alone in a folder that runs from anywhere.
 set(_dist "${PROJECT_BINARY_DIR}/moh-frontline")
-set_target_properties(moh_frontline PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_dist}")
+# A Windows program, not a console one, so players get no console window; console.cpp writes to the terminal or pipe
+# it was started from, if any.
+set_target_properties(moh_frontline PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_dist}" WIN32_EXECUTABLE TRUE)
 include("${AURORA_DIR}/cmake/AuroraCopyRuntimeDLLs.cmake")
 aurora_copy_runtime_dlls(moh_frontline)
 

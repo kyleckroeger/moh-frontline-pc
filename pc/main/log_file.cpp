@@ -1,10 +1,13 @@
 // stderr goes into a pipe (named, for its overlapped read end); a thread copies what arrives to the log file and to the stderr the port started with
-// (a console, or the pipe of a test script), so every message anywhere in the port, Aurora or the game is in the log
+// (a console, or the pipe of a test script; none when started from Explorer: console.cpp), so every message anywhere in the port, Aurora or the game is in the log
 // without each of them knowing. When the process ends (_Exit, exit, abort) a TLS callback copies what the thread hadn't
 // yet, since Windows has stopped it by then; a crash handler calls flushLog().
 
 #include "log_file.hpp"
 
+#include "console.hpp"
+
+#include "git_version.h"
 #include "version.h"
 
 #include <cpuid.h>
@@ -193,7 +196,8 @@ void startLog(const std::filesystem::path& userDir, bool append) {
   MEMORYSTATUSEX memory{};
   memory.dwLength = sizeof memory;
   GlobalMemoryStatusEx(&memory);
-  logOnly("%s %s (built %s %s), %s", PC_PRODUCT_NAME, PC_VERSION_STRING, __DATE__, __TIME__, when);
+  logOnly("%s %s (%s, built %s %s), %s", PC_PRODUCT_NAME, PC_VERSION_STRING, PC_GIT_HASH, __DATE__, __TIME__,
+          when);
   logOnly("Windows %s, %s, %llu MB of memory", windowsVersion().c_str(), cpuName().c_str(),
           static_cast<unsigned long long>(memory.ullTotalPhys >> 20));
   int argc = 0;
@@ -209,8 +213,8 @@ void startLog(const std::filesystem::path& userDir, bool append) {
   }
 
   // stderr into the pipe. The console handle is duplicated so it stays valid whatever the C runtime does with fd 2.
-  HANDLE original = GetStdHandle(STD_ERROR_HANDLE);
-  if (original != nullptr && original != INVALID_HANDLE_VALUE) {
+  HANDLE original = originalStdHandle(STD_ERROR_HANDLE);  // null when started from Explorer
+  if (original != nullptr) {
     DuplicateHandle(GetCurrentProcess(), original, GetCurrentProcess(), &g_console, 0, FALSE, DUPLICATE_SAME_ACCESS);
   }
   wchar_t name[96];
@@ -230,11 +234,14 @@ void startLog(const std::filesystem::path& userDir, bool append) {
     return;
   }
   std::fflush(stderr);
+  // stderr's descriptor is 2, or with no console another that console.cpp gave it.
+  const int err = _fileno(stderr);
   const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(write), _O_WRONLY | _O_TEXT);
-  if (fd < 0 || _dup2(fd, 2) != 0) {
+  if (fd < 0 || err < 0 || _dup2(fd, err) != 0) {
     return;
   }
-  SetStdHandle(STD_ERROR_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(2)));
+  _close(fd);
+  SetStdHandle(STD_ERROR_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(err)));
   std::setvbuf(stderr, nullptr, _IONBF, 0);
   HANDLE thread = CreateThread(nullptr, 64 * 1024, copyThread, nullptr, 0, nullptr);
   if (thread != nullptr) {

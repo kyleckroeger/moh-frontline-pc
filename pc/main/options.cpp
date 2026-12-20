@@ -1,7 +1,10 @@
 #include "options.hpp"
 
+#include "console.hpp"
+#include "git_version.h"
 #include "parity.hpp"
 #include "start_level.hpp"
+#include "version.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -31,6 +34,7 @@ good dump, which takes a few seconds.
 Keys and mouse buttons are set in bindings.ini in the user folder, written with the defaults on the
 first run (README: Controls).
 
+  --version          print the version and the commit it was built from, and exit
   --user DIR         keep saves, settings and bindings.ini in DIR
   --fullscreen       start in full screen (Alt+Enter switches; the game remembers the choice)
   --verify-disc      check the disc image's game files against a good dump's, say what's wrong if
@@ -185,6 +189,13 @@ first run (README: Controls).
   std::fprintf(stderr, format, what);
   std::fputs("\n\n", stderr);
   std::fputs(kUsage, stderr);
+  if (!hasOutput()) {  // started from a shortcut, say: nowhere to print, so say it in a message
+    char message[1024];
+    std::snprintf(message, sizeof message, format, what);
+    std::strncat(message, "\n\nmoh_frontline --help in a terminal lists the options.",
+                 sizeof message - std::strlen(message) - 1);
+    MessageBoxA(nullptr, message, "Medal of Honor Frontline", MB_OK | MB_ICONERROR);
+  }
   quit(2);
 }
 
@@ -532,6 +543,9 @@ Options parseOptions(int argc, char** argv) {
       }
     } else if (arg == "--verbose") {
       o.verbose = true;
+    } else if (arg == "--version") {
+      std::printf("%s %s (%s)\n", PC_PRODUCT_NAME, PC_VERSION_STRING, PC_GIT_HASH);
+      quit(0);
     } else if (arg == "--help" || arg == "-h") {
       std::fputs(kUsage, stdout);
       quit(0);

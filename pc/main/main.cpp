@@ -3,6 +3,7 @@
 // pcGameMain by the build, on this thread.
 
 #include "audio_output.hpp"
+#include "console.hpp"
 #include "crash.hpp"
 #include "disc_check.hpp"
 #include "log_file.hpp"
@@ -346,6 +347,7 @@ void setResolution(int height) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  pc::setUpConsole();  // before anything prints
   g_options = pc::parseOptions(argc, argv);
   pcNameHostThread("main");
   if (g_options.cpuCores > 0) {

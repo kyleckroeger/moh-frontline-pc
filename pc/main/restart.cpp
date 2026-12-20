@@ -1,5 +1,7 @@
 #include "restart.hpp"
 
+#include "console.hpp"
+
 #include <pc/os.h>
 #include <pc/restart.h>
 
@@ -149,9 +151,23 @@ void pcRestartGame(void) {
     std::fflush(nullptr);
     std::_Exit(1);
   }
+  // The next process writes where this one's output went before the log took stderr over: a Windows program
+  // inherits no standard handles unless it is given them. Inheritable copies, which CreateProcess passes on.
+  HANDLE stdHandles[3] = {};
+  constexpr DWORD kWhich[3] = {STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+  for (int i = 0; i < 3; ++i) {
+    if (HANDLE original = pc::originalStdHandle(kWhich[i])) {
+      DuplicateHandle(GetCurrentProcess(), original, GetCurrentProcess(), &stdHandles[i], 0, TRUE,
+                      DUPLICATE_SAME_ACCESS);
+    }
+  }
   for (;;) {
     STARTUPINFOA startup{};
     startup.cb = sizeof startup;
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = stdHandles[0];
+    startup.hStdOutput = stdHandles[1];
+    startup.hStdError = stdHandles[2];
     PROCESS_INFORMATION process{};
     std::string command = line;  // CreateProcess may write to it
     if (!CreateProcessA(self, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process)) {
