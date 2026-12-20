@@ -35,15 +35,17 @@
 // and there is no input to predict movement from that the game would follow exactly (collisions, slopes, speed-ups).
 // So objects are drawn partway between the last two updates (object_blend.cpp): a new game frame starts with them
 // where the update before put them (alpha 0) and reaches the last update's places as the next update is due (alpha
-// 1). They show up to one update, 16.7 ms, late. On foot the camera's position isn't blended: it stays where the
-// last update put it, so the world and anything fixed in it are drawn as the update left them, and turning is shown
-// at once as without it. The game reports cuts (pcReportViewCut) and which camera it draws from, and objects aren't
-// blended across a cut, a camera switch, a frame without a view, or a camera jump longer than kMaxCameraStep.
+// 1). They show up to one update, 16.7 ms, late. On foot the camera's position moves to where the next update will
+// put it (Predict, below): the game sets its camera from the player before it moves him, so that position is already
+// known when a frame is drawn, and walking glides without delay, stopping and starting when the game does.
+// --hold-camera-on-foot holds it instead, where the last update put it. The game reports cuts (pcReportViewCut) and
+// which camera it draws from, and objects aren't blended across a cut, a camera switch, a frame without a view, or a
+// camera jump longer than kMaxCameraStep.
 // Riding (the game reports it, pcReportCarried: the player attached to a moving object such as the landing craft, or
 // on a mounted gun in a moving hierarchy), the camera's position is blended like the objects, so that what carries
 // it stays still in the view instead of jumping back a camera step at each new game frame; --hold-camera holds it
 // anyway, for comparing. --extrapolate-motion shows the camera ahead instead: where it would be if it kept the last
-// update's velocity, without the delay but overshooting whenever it stops or turns. --blend-camera blends the
+// update's velocity, overshooting whenever it stops or turns. --blend-camera blends the
 // camera's position always, on foot too: the view a frame was drawn from moved back towards the update before. The
 // correction is one eye-space translation, C = V_shown * V_N^-1 = translate by
 // R_N * (p_N - p_shown), so it goes into the same projection fix as the turn and moves everything drawn from the
@@ -98,6 +100,13 @@ constexpr double kUpdateNs = 1e9 * 1001.0 / 60000.0;
 // The player's pitch limit (CPlayerObject::BeginUpdate).
 constexpr float kPitchLimit = 1.45f;
 
+// Predicting the camera's position (FrameView::predictFlags).
+constexpr u32 kPredictOn = 1;       // the frame is from the player's camera, on foot, the view his own: predict
+constexpr u32 kPredictClamped = 2;  // the predicted move was cut short by a wall
+// How far the predicted eye stays from anything the line test hits, in the game's units: beyond the near plane, with
+// room to spare. The player's capsule (radius 0.4) keeps the real eye at least that far from walls.
+constexpr double kProbeMargin = 0.2;
+
 // The longest camera move between two updates that is still blended, in the game's units. On Omaha Beach
 // (--motion-log) the landing craft moves the camera about 0.04 an update, wading about 0.02 and running up the beach
 // about 0.09, 0.12 at most. The scripted camera cuts the game doesn't report (pcReportViewCut), at the level's start
@@ -125,6 +134,9 @@ struct FrameView {
   f32 step;                 // the update's steps (pcReportUpdateStep)
   DrawTagCounts tags;       // what the draw tag hooks saw (draw_tags.cpp)
   u32 carried;              // PC_CARRIED_*: something carries the camera (pcReportCarried)
+  // On foot: the camera's move to the next update's position, in the world, kept short of walls (pcCameraProbes).
+  f32 predict[3];
+  u32 predictFlags;         // kPredict*
 };
 static_assert(sizeof(FrameView) <= AURORA_FRAME_USER_SIZE);
 
@@ -141,10 +153,11 @@ u32 g_frameCount = 0;
 int64_t g_lastFrameNs = 0;
 std::FILE* g_motionLog = nullptr;
 
-// What --smooth-motion does with the camera's position: holds it where the last update put it (the default: only
-// objects are blended, and the camera too while riding), shows it ahead (--extrapolate-motion), or blends it too
-// (--blend-camera, on foot as well).
-enum class Motion { Off, Hold, Blend, Extrapolate };
+// What --smooth-motion does with the camera's position: on foot moves it to where the next update will put it, and
+// blends it while riding or when the view isn't the player's (the default, Predict); holds it where the last update
+// put it (--hold-camera, also riding; --hold-camera-on-foot, blended riding); shows it ahead without regard to input or
+// walls (--extrapolate-motion); or blends it always (--blend-camera).
+enum class Motion { Off, Hold, Blend, Extrapolate, Predict };
 Motion g_motion = Motion::Off;
 bool g_holdRiding = false;  // --hold-camera: Hold even while riding
 
@@ -197,6 +210,10 @@ int64_t g_presented = 0;
 int64_t g_cuts = 0;          // game frames not blended: a cut, a camera switch or a jump
 int64_t g_backwards = 0;     // frames whose camera position was from earlier than the frame before's
 int64_t g_alphaBins[5]{};    // alpha of moved frames, in fifths
+// Predict: the largest move of the shown camera from one presented frame to the next, and the furthest it was shown
+// from the camera's real path (the lines between the update before's position, this one's and the next one's).
+double g_pathStepMax = 0.0;
+double g_pathOffMax = 0.0;
 int64_t g_blended = 0;        // presented frames with objects blended
 int64_t g_blendBins[5]{};     // their alpha, in fifths
 int64_t g_blendBackwards = 0; // redrawn frames whose alpha was lower than the frame before's of the same game frame
@@ -402,6 +419,12 @@ void printLatency(int64_t t) {
     std::fprintf(stderr, "draws: the last game frame drew %u times (%u merged), %u KB of uniforms\n",
                  stats->drawCallCount, stats->mergedDrawCallCount, stats->lastUniformSize / 1024);
   }
+  if (g_motion == Motion::Predict) {
+    std::fprintf(stderr,
+                 "camera path: the shown position moved %.4f at most from one presented frame to the next; it was "
+                 "%.4f at most off the camera's path\n",
+                 g_pathStepMax, g_pathOffMax);
+  }
   if (g_stickReplays > 0) {
     std::fprintf(stderr,
                  "frames: %.0f/s from the game (%.0f%% with the player's view), %.0f/s redrawn; turning input %.2f ms "
@@ -489,6 +512,149 @@ CameraMove cameraMove(const FrameView& frame) {
   }
   move.blend = true;
   return move;
+}
+
+// --- Predicting the camera's position on foot (game thread) ---
+//
+// The game sets the player's camera from the player before it moves him (Gameloop_Loop, then the scene's update), so a
+// frame is drawn from where the player was an update earlier, and the next update's camera is known as the frame is
+// drawn: the player's camera matrix and place as this update left them (scene.cpp works it out: pcCameraProbes'
+// nextEye). Frames between updates show the camera moving there, so the camera is never behind the player's own
+// movement: on foot it shows where the game has the player at that moment, starting and stopping exactly when he does,
+// with walls, slopes and crouching already the game's. That move is tested against the level all the same, and cut
+// short of anything in its way (kProbeMargin before it). A second line, from this update's eye to where the frame
+// before's move ended, checks what was shown: if it crosses something, the eye was shown past a wall the real eye
+// stopped at (counted, --camera-log and at exit; none expected).
+bool g_predictOn = false;      // --smooth-motion: the probes run (headless too, so golden runs test them)
+std::FILE* g_cameraLog = nullptr;     // --camera-log: a line per game frame (game thread)
+std::FILE* g_presentLog = nullptr;    // and one per presented frame (render worker)
+bool g_pendingLookReported = false;
+Vec3 g_lastTarget{};           // where the frame before's predicted move ended, in the world
+bool g_lastTargetValid = false;
+double g_probeHit[PC_CAMERA_PROBES] = {-2.0, -2.0};  // this frame's probe distances, -1 none, -2 not tested
+double g_rawMove[3]{};         // the last update's camera move, for the log
+int g_checkProbe = -1;         // which probe is the check, and which the predicted move
+int g_predictProbe = -1;
+// Game thread statistics, read at exit.
+std::atomic<int64_t> g_predictFrames = 0, g_clampedFrames = 0, g_checkedFrames = 0, g_crossedFrames = 0;
+
+int cameraProbes(PCCameraProbe* probes, const f32* nextEye) {
+  FrameView& f = g_pending;
+  std::fill(std::begin(f.predict), std::end(f.predict), 0.0f);
+  f.predictFlags = 0;
+  std::fill(std::begin(g_probeHit), std::end(g_probeHit), -2.0);
+  std::fill(std::begin(g_rawMove), std::end(g_rawMove), 0.0);
+  g_checkProbe = g_predictProbe = -1;
+  if (!g_predictOn || !f.hasView) {
+    return 0;
+  }
+  const Vec3 p = cameraPosition(f.view);
+  const Vec3 before = g_lastHasView ? cameraPosition(g_lastView) : p;
+  g_rawMove[0] = p.x - before.x;
+  g_rawMove[1] = p.y - before.y;
+  g_rawMove[2] = p.z - before.z;
+  const double moved =
+      std::sqrt(g_rawMove[0] * g_rawMove[0] + g_rawMove[1] * g_rawMove[1] + g_rawMove[2] * g_rawMove[2]);
+  const bool continuous = g_lastHasView && f.camera == g_lastCamera && g_pendingCut == 0 && moved <= kMaxCameraStep;
+  int n = 0;
+  // The check: the real eye now against where the frame before's move ended, if it went anywhere.
+  if (continuous && g_lastTargetValid) {
+    g_checkProbe = n;
+    PCCameraProbe& probe = probes[n++];
+    probe.from[0] = static_cast<f32>(p.x);
+    probe.from[1] = static_cast<f32>(p.y);
+    probe.from[2] = static_cast<f32>(p.z);
+    probe.to[0] = static_cast<f32>(g_lastTarget.x);
+    probe.to[1] = static_cast<f32>(g_lastTarget.y);
+    probe.to[2] = static_cast<f32>(g_lastTarget.z);
+    probe.distance = -1.0f;
+  }
+  // The player steers his own view: on foot (not carried), alive and not on a gun.
+  const bool steers = g_pendingLookReported &&
+                      (f.look.active || f.look.mouseYawScale != 0.0f || f.look.mousePitchScale != 0.0f);
+  if (!(continuous && nextEye != nullptr && steers && f.carried == 0)) {
+    return n;
+  }
+  const double move[3] = {nextEye[0] - p.x, nextEye[1] - p.y, nextEye[2] - p.z};
+  const double length = std::sqrt(move[0] * move[0] + move[1] * move[1] + move[2] * move[2]);
+  if (!(length <= kMaxCameraStep)) {
+    return n;  // a jump: the next frame is a cut
+  }
+  f.predictFlags |= kPredictOn;
+  for (int i = 0; i < 3; ++i) {
+    f.predict[i] = static_cast<f32>(move[i]);
+  }
+  if (length > 1e-5) {
+    g_predictProbe = n;
+    PCCameraProbe& probe = probes[n++];
+    const double reach = (length + kProbeMargin) / length;
+    probe.from[0] = static_cast<f32>(p.x);
+    probe.from[1] = static_cast<f32>(p.y);
+    probe.from[2] = static_cast<f32>(p.z);
+    probe.to[0] = static_cast<f32>(p.x + move[0] * reach);
+    probe.to[1] = static_cast<f32>(p.y + move[1] * reach);
+    probe.to[2] = static_cast<f32>(p.z + move[2] * reach);
+    probe.distance = -1.0f;
+  }
+  return n;
+}
+
+void cameraProbesDone(const PCCameraProbe* probes, int count) {
+  FrameView& f = g_pending;
+  for (int i = 0; i < count; ++i) {
+    const PCCameraProbe& probe = probes[i];
+    if (i == g_checkProbe) {
+      g_probeHit[0] = probe.distance;
+      continue;
+    }
+    if (i != g_predictProbe) {
+      continue;
+    }
+    g_probeHit[1] = probe.distance;
+    if (probe.distance < 0.0f) {
+      continue;
+    }
+    // Cut short: the eye stays kProbeMargin before the hit. A line that starts inside something (crouched under a
+    // ledge, say) hits at once, and the camera then waits for the update.
+    const double length = std::sqrt(f.predict[0] * f.predict[0] + f.predict[1] * f.predict[1] +
+                                    f.predict[2] * f.predict[2]);
+    const double allowed = std::max(0.0, static_cast<double>(probe.distance) - kProbeMargin);
+    if (length > allowed) {
+      const double scale = length > 0.0 ? allowed / length : 0.0;
+      for (f32& v : f.predict) {
+        v = static_cast<f32>(v * scale);
+      }
+      f.predictFlags |= kPredictClamped;
+    }
+  }
+}
+
+// Game thread, as the frame is handed over: keeps what the next frame's check needs, and logs.
+void finishPrediction() {
+  FrameView& f = g_pending;
+  const Vec3 p = f.hasView ? cameraPosition(f.view) : Vec3{};
+  const bool on = (f.predictFlags & kPredictOn) != 0;
+  if (g_predictOn) {
+    g_predictFrames += on;
+    g_clampedFrames += (f.predictFlags & kPredictClamped) != 0;
+    if (g_probeHit[0] > -2.0) {
+      ++g_checkedFrames;
+      g_crossedFrames += g_probeHit[0] >= 0.0;
+    }
+  }
+  if (g_cameraLog != nullptr) {
+    std::fprintf(g_cameraLog, "%u,%d,%d,%u,%u,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%llx\n", f.frame,
+                 f.hasView ? 1 : 0, f.look.active ? 1 : 0, f.predictFlags, f.cut | (f.carried << 8), p.x, p.y, p.z,
+                 g_rawMove[0], g_rawMove[1], g_rawMove[2], f.predict[0], f.predict[1], f.predict[2], g_probeHit[0],
+                 g_probeHit[1], static_cast<unsigned long long>(f.camera));
+  }
+  // Only a move that went somewhere is checked: one cut short to nothing showed the real eye.
+  g_lastTargetValid = on && (f.predict[0] != 0.0f || f.predict[1] != 0.0f || f.predict[2] != 0.0f);
+  if (g_lastTargetValid) {
+    g_lastTarget = {p.x + f.predict[0], p.y + f.predict[1], p.z + f.predict[2]};
+  }
+  std::fill(std::begin(g_probeHit), std::end(g_probeHit), -2.0);
+  g_pendingLookReported = false;
 }
 
 // The eye-space translation that shows the camera at phase `alpha` of the move (0: the frame before's position, 1:
@@ -630,6 +796,99 @@ void noteCarried(const FrameView& frame, const double shift[3], bool newFrame, b
   g_carriedShown.swap(g_carriedNow);
 }
 
+// Predict (render worker): the camera's path through the frame on hand. Shown at phase t, it is at
+// s + (target - s) * t: it starts where the frame before's path was headed, so it never jumps when a new game frame
+// arrives, and reaches the target as the next update is due. On foot the target is where the next update's camera will
+// be (FrameView::predict), and the frame before's target was this frame's own position: the camera moves at an even
+// pace along the positions the game gives it. Riding, or from a view not the player's, the target is the frame's own
+// position, so the camera glides in one update to where the update put it, as objects do.
+struct CameraPath {
+  Vec3 p{};       // the frame's own position
+  Vec3 s{};       // where the path starts
+  Vec3 target{};
+  bool ahead = false;  // the target is the next update's position
+  bool moves = false;  // it shows anything but p
+};
+CameraPath g_path;
+Vec3 g_prevTarget{};        // the frame before's target, in the world
+bool g_prevTargetValid = false;
+uint64_t g_prevTargetCamera = 0;
+Vec3 g_shownPos{};          // the camera position the last presented frame showed, in the world
+bool g_shownPosValid = false;
+uint64_t g_shownCamera = 0;
+
+Vec3 pathAt(const CameraPath& path, double phase) {
+  const double k = std::clamp(phase, 0.0, 1.0);
+  return {path.s.x + (path.target.x - path.s.x) * k, path.s.y + (path.target.y - path.s.y) * k,
+          path.s.z + (path.target.z - path.s.z) * k};
+}
+
+double distance(const Vec3& a, const Vec3& b) {
+  return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+}
+
+// A new game frame: the path from where the camera is shown now.
+void startPath(const FrameView& frame) {
+  g_path = {};
+  g_prevTargetValid = g_prevTargetValid && frame.hasView;
+  if (!frame.hasView) {
+    return;
+  }
+  g_path.p = cameraPosition(frame.view);
+  g_path.s = g_path.target = g_path.p;
+  const bool keep = g_move.blend && g_prevTargetValid && g_prevTargetCamera == frame.camera &&
+                    distance(g_prevTarget, g_path.p) <= kMaxCameraStep;
+  if (keep) {
+    g_path.s = g_prevTarget;
+    g_path.ahead = (frame.predictFlags & kPredictOn) != 0;
+    if (g_path.ahead) {
+      g_path.target = {g_path.p.x + frame.predict[0], g_path.p.y + frame.predict[1], g_path.p.z + frame.predict[2]};
+    }
+    g_path.moves = distance(g_path.s, g_path.p) > 0.0 || distance(g_path.target, g_path.p) > 0.0;
+  }  // else a cut: shown where the update put it
+  g_prevTarget = g_path.target;
+  g_prevTargetValid = true;
+  g_prevTargetCamera = frame.camera;
+}
+
+// The camera is shown at `shown` in a presented frame.
+void noteShown(const FrameView& frame, const Vec3& shown, int64_t t, double phase, bool newFrame) {
+  const Vec3 p = cameraPosition(frame.view);
+  if (g_shownPosValid && g_shownCamera == frame.camera && frame.hasView) {
+    const double step = distance(shown, g_shownPos);
+    if (step <= 2.0 * kMaxCameraStep) {
+      g_pathStepMax = std::max(g_pathStepMax, step);
+    }
+  }
+  if (g_path.ahead) {
+    // Off the camera's path: the nearer of the lines from the update before's position to this one's, and from this
+    // one's to the next one's. An overshoot past a stop or a corner shows here.
+    const auto off = [&](const Vec3& a, const Vec3& b) {
+      const double ab[3] = {b.x - a.x, b.y - a.y, b.z - a.z};
+      const double ax[3] = {shown.x - a.x, shown.y - a.y, shown.z - a.z};
+      const double length2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+      const double k =
+          length2 > 1e-12 ? std::clamp((ax[0] * ab[0] + ax[1] * ab[1] + ax[2] * ab[2]) / length2, 0.0, 1.0) : 0.0;
+      const double d[3] = {ax[0] - k * ab[0], ax[1] - k * ab[1], ax[2] - k * ab[2]};
+      return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    };
+    double d = off(p, g_path.target);
+    if (frame.hasPrevView) {
+      d = std::min(d, off(cameraPosition(frame.prevView), p));
+    }
+    if (distance(g_path.s, p) <= kMaxCameraStep) {
+      g_pathOffMax = std::max(g_pathOffMax, d);
+    }
+  }
+  if (g_presentLog != nullptr && frame.hasView) {
+    std::fprintf(g_presentLog, "%lld,%u,%.4f,%d,%d,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f\n", static_cast<long long>(t),
+                 frame.frame, phase, newFrame ? 1 : 0, g_path.ahead ? 1 : 0, shown.x, shown.y, shown.z, p.x, p.y, p.z);
+  }
+  g_shownPos = shown;
+  g_shownPosValid = frame.hasView != FALSE;
+  g_shownCamera = frame.camera;
+}
+
 bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   FrameView frame;
   std::memcpy(&frame, user, sizeof(frame));
@@ -652,6 +911,9 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
     // Nor a moved camera.
     std::fill(std::begin(g_lastShift), std::end(g_lastShift), 0.0);
     g_move = g_motion != Motion::Off ? cameraMove(frame) : CameraMove{};
+    if (g_motion == Motion::Predict) {
+      startPath(frame);
+    }
     g_cuts += g_motion != Motion::Off && frame.hasView && !g_move.blend && g_move.length > 0.0;
     g_lastAlpha = -1.0;
     g_carriedFrames += frame.carried != 0;
@@ -667,11 +929,14 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   // Riding starts and ends with a game frame: a frame that starts blending starts where the frame before ended, and
   // one that stops shows its own position, one update on, so the picture never goes back.
   const bool riding = g_motion == Motion::Hold && frame.carried != 0 && !g_holdRiding;
-  const bool cameraMoves = (g_motion != Motion::Hold || riding) && g_move.blend && g_move.length > 0.0;
+  const bool cameraMoves = g_motion == Motion::Predict
+                               ? g_path.moves
+                               : (g_motion != Motion::Hold || riding) && g_move.blend && g_move.length > 0.0;
   g_ridingFrames += newFrame && riding && cameraMoves;
   const bool objects = objectBlendPending(frame.frame);
   const bool moves = cameraMoves || objects;
-  const double alpha = g_motion == Motion::Extrapolate ? 1.0 + phase : phase;
+  const double alpha = g_motion == Motion::Extrapolate || (g_motion == Motion::Predict && g_path.ahead) ? 1.0 + phase
+                                                                                                        : phase;
   // The camera's position at alpha is the update before's moved towards the last one's, so its moment is theirs
   // interpolated: updates aren't handed over exactly an update apart.
   const double updateNs =
@@ -682,6 +947,9 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   const auto asDrawn = [&] {
     if (newFrame) {
       notePresent(t, shownTimeNs, true, frame.frameNs);
+      if (frame.hasView) {
+        noteShown(frame, cameraPosition(frame.view), t, phase, true);
+      }
     }
     if (first) {
       identityFix(fix);
@@ -756,12 +1024,25 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   const float pitch = turnInput ? pitchTarget - frame.look.pitch : 0.0f;
 
   double shift[3];
-  cameraShift(cameraMoves ? g_move : CameraMove{}, alpha, shift);
+  Vec3 shown{};
+  if (g_motion == Motion::Predict) {
+    // C = V_shown * V_N^-1: translate by R_N * (p_N - p_shown).
+    shown = cameraMoves ? pathAt(g_path, phase) : g_path.p;
+    const double d[3] = {g_path.p.x - shown.x, g_path.p.y - shown.y, g_path.p.z - shown.z};
+    for (int r = 0; r < 3; ++r) {
+      shift[r] = cameraMoves ? frame.view[r][0] * d[0] + frame.view[r][1] * d[1] + frame.view[r][2] * d[2] : 0.0;
+    }
+  } else {
+    cameraShift(cameraMoves ? g_move : CameraMove{}, alpha, shift);
+  }
   const bool shiftSame = shift[0] == g_lastShift[0] && shift[1] == g_lastShift[1] && shift[2] == g_lastShift[2];
   const bool objectsSame = !objects || phase == g_lastAlpha;
   if (yaw == g_lastYaw && pitch == g_lastPitch && shiftSame && objectsSame && !first) {
     if (fresh) {
       notePresent(t, shownTimeNs, true, frame.frameNs);
+      if (frame.hasView) {
+        noteShown(frame, cameraPosition(frame.view), t, phase, true);
+      }
     }
     return false;  // it would look the same as what is on screen
   }
@@ -799,6 +1080,16 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
     g_lastPresentNs = t;
   }
   notePresent(t, shownTimeNs, newFrame, frame.frameNs);
+  if (frame.hasView) {
+    if (g_motion != Motion::Predict) {
+      // shown = p_N - R_N^T * shift
+      const Vec3 p = cameraPosition(frame.view);
+      shown = {p.x - (frame.view[0][0] * shift[0] + frame.view[1][0] * shift[1] + frame.view[2][0] * shift[2]),
+               p.y - (frame.view[0][1] * shift[0] + frame.view[1][1] * shift[1] + frame.view[2][1] * shift[2]),
+               p.z - (frame.view[0][2] * shift[0] + frame.view[1][2] * shift[1] + frame.view[2][2] * shift[2])};
+    }
+    noteShown(frame, shown, t, phase, newFrame);
+  }
   if (cameraMoves) {
     ++g_moved;
     g_alphaBins[std::clamp(static_cast<int>(phase * 5.0), 0, 4)]++;
@@ -936,6 +1227,37 @@ std::pair<double, size_t> difference(const std::vector<uint8_t>& a, const std::v
   return {static_cast<double>(sum) / a.size(), differ};
 }
 
+// A redraw between the two game frames, against the nearer of them pixel by pixel: the mean over all colour bytes of
+// min(|redraw - frame|, |redraw - frame before|), and the largest excess of a 64-pixel tile's such mean over the
+// tile's own change between the two frames. Something drawn between the frames where neither has anything like it (a
+// stretched or torn triangle, a smear) makes a tile unlike both by more than they differ from each other.
+std::pair<double, double> nearestDifference(const std::vector<uint8_t>& rgb, uint32_t width, uint32_t height) {
+  constexpr uint32_t kTile = 64;
+  uint64_t total = 0;
+  double worst = -1e9;
+  for (uint32_t ty = 0; ty < height; ty += kTile) {
+    for (uint32_t tx = 0; tx < width; tx += kTile) {
+      uint64_t sum = 0, change = 0, n = 0;
+      for (uint32_t y = ty; y < std::min(ty + kTile, height); ++y) {
+        for (uint32_t x = tx; x < std::min(tx + kTile, width); ++x) {
+          const size_t i = (static_cast<size_t>(y) * width + x) * 3;
+          for (int k = 0; k < 3; ++k) {
+            const int a = std::abs(static_cast<int>(rgb[i + k]) - static_cast<int>(g_testFrame[i + k]));
+            const int b = std::abs(static_cast<int>(rgb[i + k]) - static_cast<int>(g_testPrev[i + k]));
+            sum += std::min(a, b);
+            change += std::abs(static_cast<int>(g_testFrame[i + k]) - static_cast<int>(g_testPrev[i + k]));
+          }
+          n += 3;
+        }
+      }
+      total += sum;
+      worst = std::max(worst, static_cast<double>(sum) / static_cast<double>(n) -
+                                  static_cast<double>(change) / static_cast<double>(n));
+    }
+  }
+  return {static_cast<double>(total) / static_cast<double>(rgb.size()), worst};
+}
+
 // Where alpha 0 differs most from the frame before: the worst 64-pixel tiles, with the game's own frame's difference
 // from the frame before in the same tile (blend_tiles.csv).
 std::FILE* g_testTiles = nullptr;
@@ -995,8 +1317,8 @@ void testCapture(const void* user, int index, const uint8_t* rgba, uint32_t widt
     g_testWidth = width;
     g_testHeight = height;
     const auto [vsPrev, differPrev] = follows ? difference(g_testFrame, g_testPrev) : std::pair<double, size_t>{-1.0, 0};
-    std::fprintf(g_testLog, "%u,game,%u,%d,%.5f,,%.4f,,%zu\n", frame.frame, frame.cut, move.blend ? 1 : 0, move.length,
-                 vsPrev, differPrev);
+    std::fprintf(g_testLog, "%u,game,%u,%d,%.5f,,%.4f,,%zu,,\n", frame.frame, frame.cut, move.blend ? 1 : 0,
+                 move.length, vsPrev, differPrev);
     if (dump) {
       std::snprintf(name, sizeof name, "blend_%06u_game.ppm", frame.frame);
       writePpm(g_testDir / name, g_testFrame, width, height);
@@ -1006,8 +1328,11 @@ void testCapture(const void* user, int index, const uint8_t* rgba, uint32_t widt
     const auto [vsOwn, differOwn] = difference(rgb, g_testFrame);
     const auto [vsPrev, differPrev] =
         consecutive ? difference(rgb, g_testPrev) : std::pair<double, size_t>{-1.0, 0};
-    std::fprintf(g_testLog, "%u,%.3f,%u,%d,%.5f,%.4f,%.4f,%zu,%zu\n", frame.frame, alpha, frame.cut,
-                 move.blend ? 1 : 0, move.length, vsOwn, vsPrev, differOwn, differPrev);
+    const auto [nearest, nearestTile] = consecutive && alpha > 0.0f && alpha < 1.0f
+                                            ? nearestDifference(rgb, width, height)
+                                            : std::pair<double, double>{-1.0, -1.0};
+    std::fprintf(g_testLog, "%u,%.3f,%u,%d,%.5f,%.4f,%.4f,%zu,%zu,%.4f,%.3f\n", frame.frame, alpha, frame.cut,
+                 move.blend ? 1 : 0, move.length, vsOwn, vsPrev, differOwn, differPrev, nearest, nearestTile);
     if (alpha == 0.0f && consecutive && g_testTiles != nullptr) {
       writeTiles(frame.frame, rgb, width, height);
     }
@@ -1033,14 +1358,54 @@ void initMotionLog(const std::string& path) {
   std::fprintf(g_motionLog, "frame,ms,step,view,camera,x,y,z,move,turn_deg,cut,carried\n");
 }
 
+void initCameraPrediction(bool on, const std::string& log) {
+  g_predictOn = on;
+  if (on && !log.empty()) {
+    g_cameraLog = std::fopen(log.c_str(), "w");
+    if (g_cameraLog == nullptr) {
+      std::fprintf(stderr, "can't write %s\n", log.c_str());
+      return;
+    }
+    std::fprintf(g_cameraLog,
+                 "frame,view,look,flags,cut,x,y,z,mx,my,mz,px,py,pz,check_hit,probe_hit,camera\n");
+  }
+}
+
+void printPredictionSummary() {
+  if (!g_predictOn) {
+    return;
+  }
+  std::fprintf(stderr,
+               "camera prediction: %lld game frames predicted, %lld cut short by a wall; %lld checked, %lld shown past "
+               "a wall\n",
+               static_cast<long long>(g_predictFrames.load()), static_cast<long long>(g_clampedFrames.load()),
+               static_cast<long long>(g_checkedFrames.load()), static_cast<long long>(g_crossedFrames.load()));
+  if (g_cameraLog != nullptr) {
+    std::fflush(g_cameraLog);
+  }
+  if (g_presentLog != nullptr) {
+    std::fflush(g_presentLog);
+  }
+}
+
 void initSmoothView(int fps, bool latency, const SmoothMotion& motion) {
   g_latency = latency;
   g_statsNs = now();
-  g_motion = motion.extrapolate ? Motion::Extrapolate
-             : !motion.blend      ? Motion::Off
-             : motion.blendCamera ? Motion::Blend
-                                  : Motion::Hold;
+  g_motion = motion.extrapolate                          ? Motion::Extrapolate
+             : !motion.blend                              ? Motion::Off
+             : motion.blendCamera                         ? Motion::Blend
+             : motion.holdCamera || motion.holdCameraOnFoot ? Motion::Hold
+                                                          : Motion::Predict;
   g_holdRiding = motion.holdCamera;
+  if (!motion.cameraLog.empty() && g_motion != Motion::Off) {
+    const std::string path = motion.cameraLog + ".present.csv";
+    g_presentLog = std::fopen(path.c_str(), "w");
+    if (g_presentLog == nullptr) {
+      std::fprintf(stderr, "can't write %s\n", path.c_str());
+    } else {
+      std::fprintf(g_presentLog, "t_ns,frame,phase,new,ahead,x,y,z,px,py,pz\n");
+    }
+  }
   if (!motion.testAlphas.empty()) {
     // Every game frame is presented as it is, then redrawn at each alpha and read back.
     g_testAlphas = motion.testAlphas;
@@ -1057,7 +1422,9 @@ void initSmoothView(int fps, bool latency, const SmoothMotion& motion) {
       std::fprintf(stderr, "can't write %s\n", path.c_str());
       std::exit(2);
     }
-    std::fprintf(g_testLog, "frame,alpha,cut,blended,move,mad_vs_own,mad_vs_prev,differ_vs_own,differ_vs_prev\n");
+    std::fprintf(g_testLog,
+                 "frame,alpha,cut,blended,move,mad_vs_own,mad_vs_prev,differ_vs_own,differ_vs_prev,mad_nearest,"
+                 "tile_excess_max\n");
     g_testTiles = std::fopen((g_testDir / "blend_tiles.csv").string().c_str(), "w");
     if (g_testTiles != nullptr) {
       std::fprintf(g_testTiles, "frame,x,y,mad_alpha0_vs_prev,mad_game_vs_prev\n");
@@ -1100,6 +1467,7 @@ void attachFrameView() {
   g_pending.step = g_pendingStep;
   g_pending.frame = ++g_frameCount;
   g_pending.tags = takeDrawTagCounts();
+  finishPrediction();
   if (g_motionLog != nullptr) {
     const CameraMove move = cameraMove(g_pending);
     const Vec3 p = cameraPosition(g_pending.view);
@@ -1162,6 +1530,8 @@ void readFreshInput() {
 
 extern "C" void pcReportLook(const PCLook* look) {
   pc::g_pending.look = *look;
+  pc::g_pendingLookReported = true;
+
   pc::g_pendingLookNs = pc::now();
   pc::g_padReady.store(true, std::memory_order_release);
 }
@@ -1177,3 +1547,7 @@ extern "C" void pcReportCarried(u32 how) { pc::g_pending.carried = how; }
 extern "C" void pcReportViewCut(u32 reason) { pc::g_pendingCut |= reason; }
 
 extern "C" void pcReportUpdateStep(f32 step) { pc::g_pendingStep = step; }
+
+extern "C" int pcCameraProbes(PCCameraProbe* probes, const f32* nextEye) { return pc::cameraProbes(probes, nextEye); }
+
+extern "C" void pcCameraProbesDone(const PCCameraProbe* probes, int count) { pc::cameraProbesDone(probes, count); }

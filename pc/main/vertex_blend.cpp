@@ -190,6 +190,8 @@ struct JudderTotals {
   // Tracers: how their segments lined up (before the checks): side offset and how far ahead, in segments.
   std::vector<float> tracerSide, tracerAhead, tracerCos;
   std::vector<float> moves;  // per update, how far elements moved (units of their space), a sample
+  double blendedMoveMax = 0.0;  // the furthest a blended element's vertices moved in one update: how far a redraw
+                                // can stretch it
 };
 JudderTotals g_judder[kVertexKinds];
 constexpr const char* kKindNames[kVertexKinds] = {"particles", "tracers", "faces"};
@@ -211,6 +213,10 @@ void measureJudder() {
     JudderTotals& t = g_judder[kind];
     for (const Element& now : g_elements[kind]) {
       ++t.elements;
+      if (now.blended) {
+        const double d[3] = {now.to[0] - now.from[0], now.to[1] - now.from[1], now.to[2] - now.from[2]};
+        t.blendedMoveMax = std::max(t.blendedMoveMax, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+      }
       const auto found = g_lastElements.find(now.key);
       if (found == g_lastElements.end()) {
         continue;
@@ -585,14 +591,14 @@ void printVertexJudder(std::FILE* out, const char* prefix) {
                  "%sjudder %-9s: %llu elements, %llu followed from the frame before, %llu moving; largest of 4 steps "
                  "an update over their mean (1 even, 4 all at once): blended mean %.2f, median %.2f, 90%% %.2f, 99%% "
                  "%.2f; unblended mean %.2f, median %.2f; seam step over the steps within: mean %.2f, %llu of %llu "
-                 "over 2; move per update median %.3g, 99%% %.3g\n",
+                 "over 2; move per update median %.3g, 99%% %.3g, blended max %.3g\n",
                  prefix, kKindNames[kind], static_cast<unsigned long long>(t.elements),
                  static_cast<unsigned long long>(t.matched), static_cast<unsigned long long>(t.count),
                  t.sumBlended / n, binQuantile(t.blended, t.count, 0.5), binQuantile(t.blended, t.count, 0.9),
                  binQuantile(t.blended, t.count, 0.99), t.sumUnblended / n, binQuantile(t.unblended, t.count, 0.5),
                  t.seams != 0 ? t.seamSum / static_cast<double>(t.seams) : 0.0,
                  static_cast<unsigned long long>(t.seamOver2), static_cast<unsigned long long>(t.seams),
-                 quantile(t.moves, 0.5), quantile(t.moves, 0.99));
+                 quantile(t.moves, 0.5), quantile(t.moves, 0.99), t.blendedMoveMax);
     if (kind == kVertexTracer && !t.tracerCos.empty()) {
       std::fprintf(out,
                    "%s  tracers against the frame before's, %zu: direction cosine 1%% %.5f, median %.5f; side offset "

@@ -15,6 +15,8 @@ struct SmoothMotion {
   bool extrapolate = false;  // --extrapolate-motion: and the camera ahead of the last update
   bool blendCamera = false;  // --blend-camera: and the camera partway too, always, for comparison
   bool holdCamera = false;   // --hold-camera: the camera held even while riding, for comparison
+  bool holdCameraOnFoot = false;  // --hold-camera-on-foot: held on foot, blended riding, for comparison
+  std::string cameraLog;     // --camera-log: and each presented frame's camera position to cameraLog.present.csv
   // --blend-test: redraw every game frame at these alphas instead, read each back and compare it with the game's
   // frames, writing testDir/blend_test.csv and, every testEvery frames, the pictures.
   std::vector<float> testAlphas;
@@ -36,6 +38,12 @@ void initSmoothView(int fps, bool latency, const SmoothMotion& motion);
 bool setPresentRate(int fps);
 // Whether the port paces presenting (above 60 frames a second): then VSync is only whether frames may tear.
 bool presentPaced();
+
+// With --smooth-motion, headless too: test the predicted camera's moves against the level (pcCameraProbes), and with
+// --camera-log write a line per game frame to `log`: the position, the move, the prediction and the probes.
+void initCameraPrediction(bool on, const std::string& log);
+// At exit: how many frames were predicted, cut short by walls, and shown past one (none, if it works).
+void printPredictionSummary();
 
 // --motion-log: write each game frame's camera position, move and cuts to `path`.
 void initMotionLog(const std::string& path);

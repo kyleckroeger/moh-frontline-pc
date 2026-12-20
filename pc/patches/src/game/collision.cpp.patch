@@ -41,7 +41,7 @@
          m_free = p;
      }
  
-@@ -101,6 +111,11 @@
+@@ -101,6 +111,28 @@
  static SClsnContact g_aClsnContacts[300];
  static dwi::CFactory<SClsnContact, SClsnContact*> g_contactPool("Collision Contact Pool", g_aClsnContacts, 300);
  
@@ -50,10 +50,27 @@
 +    return g_aClsnContacts + 300;
 +}
 +
++// PC: the contact pool's state, taken and put back around line tests that must leave no trace (scene.cpp's camera
++// probes): a test takes contacts and frees them again, which writes the pool. Its fields by name, so the compiler
++// still splits the pool into its fields as before (the globals' layout, which fingerprints see, stays the same).
++PC_HOST_STATIC unsigned char pcContactsSaved[sizeof g_aClsnContacts];
++PC_HOST_STATIC SClsnContact* pcContactsFree;
++PC_HOST_STATIC int pcContactsUsed;
++void pcClsnContactsTake() {
++    __builtin_memcpy(pcContactsSaved, g_aClsnContacts, sizeof g_aClsnContacts);
++    pcContactsFree = g_contactPool.m_free;
++    pcContactsUsed = g_contactPool.m_used;
++}
++void pcClsnContactsPutBack() {
++    __builtin_memcpy(g_aClsnContacts, pcContactsSaved, sizeof g_aClsnContacts);
++    g_contactPool.m_free = pcContactsFree;
++    g_contactPool.m_used = pcContactsUsed;
++}
++
  extern "C" int sprintf(char*, const char*, ...);
  
  class CCollision;
-@@ -196,6 +211,9 @@
+@@ -196,6 +228,9 @@
          float start = m_time;
          float lo = 0.0f;
          float hi = start;
@@ -63,7 +80,7 @@
          static const int MAX_NUM_LOOPS = (int)(1.0f / TIME_STEP_EPSILON) + 1;
          int i;
          for (i = 1; i <= MAX_NUM_LOOPS; i++) {
-@@ -232,7 +250,7 @@
+@@ -232,7 +267,7 @@
              sprintf(message, "\n\tContact search failed (inner loop): %d of %d iterations", i, MAX_NUM_LOOPS);
              isCSFWarningEnabled = false;
          }
@@ -72,7 +89,7 @@
          if (controller)
              controller->Halt();
          m_first->AttemptUpdate(0.0f);
-@@ -243,8 +261,8 @@
+@@ -243,8 +278,8 @@
          m_second->AttemptUpdate(0.0f);
          m_second->CommitUpdate();
          g_scene.ExcludeCollision(*m_first, *m_second, 10);

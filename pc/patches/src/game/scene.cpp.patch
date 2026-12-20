@@ -1,6 +1,6 @@
 --- a/src/game/scene.cpp
 +++ b/src/game/scene.cpp
-@@ -51,6 +51,10 @@
+@@ -51,6 +51,12 @@
  static const float MAX_TIME_STEP = 1.0f;
  
  #include "game/CFog.h"
@@ -8,15 +8,19 @@
 +#include <pc/draw_tag.h>  // PC
 +#include <pc/widescreen.h>  // PC
 +#include <string.h>  // PC
++#include "game/CAIFilterGlobal.h"  // PC: pcCameraProbes
++#include "game/CAIFilterRealPosition.h"  // PC
  
  /* inferred view: the event block sent with event 43 */
  struct ExclusionEventView {
-@@ -854,25 +858,70 @@
+@@ -854,25 +860,109 @@
      fog.m_farPlane.Transform(tm);
  }
  
 +
 +static_assert(sizeof(CPlane) * 10 <= sizeof(pcWidePlanes), "pcWidePlanes holds a frustum");  // PC
++void pcClsnContactsTake();  // PC: collision.cpp
++void pcClsnContactsPutBack();
 +
  void CScene::Draw(CViewport& viewport, CScreen& screen, CRenderList& list, CFog& fog) {
      ISceneNode* node2;
@@ -38,6 +42,43 @@
 +                carried |= PC_CARRIED_MOUNTED;
 +        }
 +        pcReportCarried(carried);
++        // and test the lines the predicted camera moves along against the level, leaving no trace (pc/view.h): the
++        // collision code writes the debug profiler's timers and the contact pool, which are put back
++        PCCameraProbe pcProbes[PC_CAMERA_PROBES];
++        // the eye the next update's camera will have: the game sets the camera from the player before moving him
++        // (Gameloop_Loop, then the scene's update), so it is his camera matrix and place as this update left them
++        f32 pcNext[3];
++        const bool pcPlayerCamera = player && camera == &player->m_camera;
++        if (pcPlayerCamera) {
++            CMatrix pcLocal;
++            player->GetTMLocalToWorld(pcLocal);
++            CMatrix pcWorld;
++            pcWorld.Multiply(player->m_cameraTM, pcLocal);
++            const CVector3 pcPos = pcWorld.GetPos();
++            pcNext[0] = pcPos.d.v[0];
++            pcNext[1] = pcPos.d.v[1];
++            pcNext[2] = pcPos.d.v[2];
++        }
++        const int pcProbeCount = pcCameraProbes(pcProbes, pcPlayerCamera ? pcNext : 0);
++        unsigned char pcBins[sizeof g_ProfileBins];
++        if (pcProbeCount > 0) {
++            memcpy(pcBins, g_ProfileBins, sizeof pcBins);
++            pcClsnContactsTake();
++        }
++        for (int i = 0; i < pcProbeCount; i++) {
++            const CAIFilterRealPosition from(pcProbes[i].from[0], pcProbes[i].from[1], pcProbes[i].from[2]);
++            const CAIFilterRealPosition to(pcProbes[i].to[0], pcProbes[i].to[1], pcProbes[i].to[2]);
++            const float dx = pcProbes[i].to[0] - pcProbes[i].from[0];
++            const float dy = pcProbes[i].to[1] - pcProbes[i].from[1];
++            const float dz = pcProbes[i].to[2] - pcProbes[i].from[2];
++            pcProbes[i].distance =
++                CAIFilterGlobal::GetCollisionDistLineToEnvironment(from, to, 0, sqrtf(dx * dx + dy * dy + dz * dz));
++        }
++        if (pcProbeCount > 0) {
++            memcpy(g_ProfileBins, pcBins, sizeof pcBins);
++            pcClsnContactsPutBack();
++            pcCameraProbesDone(pcProbes, pcProbeCount);
++        }
 +        pcDrawBegin();  // and which node draws what (pc/draw_tag.h)
 +    }
      SetupView(context, screen, viewport, fog);
@@ -84,7 +125,7 @@
      static_cast<CWorldObject*>(m_world)->DrawShadows(context);
      ProcessCommands();
  }
-@@ -919,6 +968,9 @@
+@@ -919,6 +1009,9 @@
  
  void CScene::AddNodeExtents(ISceneNode& node) {
      ISceneNode::SExtent extent;

@@ -51,6 +51,8 @@ struct Options {
   bool blendCamera = false;        // the camera blended too, for comparison
   bool holdVertices = false;       // particles, tracers and faces not blended, for comparison
   bool holdCamera = false;         // the camera held even while riding, for comparison
+  bool holdCameraOnFoot = false;   // the camera held on foot (blended riding), for comparison
+  std::string cameraLog;           // write each frame's predicted camera, and each presented frame's camera, here
   bool blendTestObjects = true;    // what --blend-test moves (--blend-test-what)
   bool blendTestCamera = true;
   bool blendTestTurn = true;

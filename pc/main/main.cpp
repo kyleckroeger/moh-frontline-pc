@@ -115,6 +115,7 @@ void log(AuroraLogLevel level, const char* module, const char* message, unsigned
   pc::stopProfiler();
   pc::finishPerfLog();
   pc::finishDrawTags(static_cast<unsigned>(std::max(g_frames, 0)));
+  pc::printPredictionSummary();
   std::fflush(nullptr);
   std::_Exit(code);
 }
@@ -554,6 +555,8 @@ int main(int argc, char** argv) {
     pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
   }
   pc::initMotionLog(g_options.motionLog);
+  // The predicted camera's wall tests run in the game thread, headless too.
+  pc::initCameraPrediction(g_options.smoothMotion && !g_options.extrapolateMotion, g_options.cameraLog);
   pc::initFingerprint(g_options.fingerprint, !g_options.restartState.empty(), g_options.dumpMemory,
                      g_options.fingerprintFull);
   if (g_options.lockstep) {
@@ -588,6 +591,8 @@ int main(int argc, char** argv) {
     motion.testFrom = g_options.blendTestFrom;
     motion.blendCamera = g_options.blendCamera;
     motion.holdCamera = g_options.holdCamera;
+    motion.holdCameraOnFoot = g_options.holdCameraOnFoot;
+    motion.cameraLog = g_options.cameraLog;
     motion.testObjects = g_options.blendTestObjects;
     motion.testCamera = g_options.blendTestCamera;
     motion.testTurn = g_options.blendTestTurn;

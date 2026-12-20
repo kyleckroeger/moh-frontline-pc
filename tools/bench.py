@@ -21,8 +21,10 @@ wall-clock and do suffer from a busy PC. Configurations run interleaved (A B A B
 load hits all of them alike; the spread between repeats is reported as the noise.
 
 Configurations (--configs, comma-separated; extra options are added to each run):
-    default       the defaults: aspect original, no smoothing, msaa 1, aniso 1, the window's height (1080)
-    smooth        --smooth-motion
+    default       the defaults: aspect original, no smoothing (--no-smooth-motion), msaa 1, aniso 1, the window's
+                  height (1080)
+    smooth        --smooth-motion (on foot the camera predicted)
+    smooth-holdcam  --smooth-motion --hold-camera-on-foot (on foot the camera held, as before the prediction)
     fill          --aspect fill (16:9 with the wide pass)
     fill-nowide   --aspect fill --wide-pass off
     fill-smooth   --aspect fill --smooth-motion
@@ -55,8 +57,9 @@ import golden  # noqa: E402
 from level_smoke import windows_path, kill_leftovers  # noqa: E402
 
 CONFIGS = {
-    "default": [],
+    "default": ["--no-smooth-motion"],
     "smooth": ["--smooth-motion"],
+    "smooth-holdcam": ["--smooth-motion", "--hold-camera-on-foot"],
     "smooth-hold": ["--smooth-motion", "--hold-vertices"],  # particles, tracers and faces not blended
     "fill": ["--aspect", "fill", "--wide-pass", "on"],
     "fill-nowide": ["--aspect", "fill", "--wide-pass", "off"],

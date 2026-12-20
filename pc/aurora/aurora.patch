@@ -1,5 +1,5 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..b872084 100644
+index ac91e99..e701ec1 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
 @@ -158,6 +158,9 @@ typedef struct {
@@ -66,7 +66,7 @@ index ac91e99..b872084 100644
 + * is first presented, with waitMicros null: returning true presents the new frame turned by `fix` instead. The hook
 + * runs on the render worker thread.
 + */
-+#define AURORA_FRAME_USER_SIZE 256
++#define AURORA_FRAME_USER_SIZE 320
 +typedef bool (*AuroraReplayHook)(const void* frameUser, float fix[4][4], uint32_t* waitMicros);
 +void aurora_set_frame_user(const void* data, size_t size);
 +void aurora_set_replay_hook(AuroraReplayHook hook);
@@ -687,7 +687,7 @@ index 1920bc8..63160c2 100644
  void encode_op(wgpu::CommandEncoder& encoder, FramePacket& frame, const FrameOp& op);
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..f8cd41a 100644
+index 82e25ea..db3a740 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -697,7 +697,7 @@ index 82e25ea..f8cd41a 100644
  #include "pipeline_cache.hpp"
  #include "readback/readback.hpp"
  #include "recording.hpp"
-@@ -213,6 +214,881 @@ void pace_frame_start() {
+@@ -213,6 +214,886 @@ void pace_frame_start() {
    }
  }
  
@@ -865,7 +865,10 @@ index 82e25ea..f8cd41a 100644
 +constexpr char ReplayScatterSource[] = R"(
 +@group(0) @binding(0) var<storage, read_write> uniforms: array<u32>;
 +@group(0) @binding(1) var<storage, read> input: array<u32>;
-+@group(0) @binding(2) var<storage, read_write> verts: array<u32>;
++// Atomic: a draw's position and normal lerps run in different threads and can write bytes of the same word (an S16
++// position's z and the normal's x), so a byte is written with atomicAnd and atomicOr, never a whole word read and
++// written back over the other's write.
++@group(0) @binding(2) var<storage, read_write> verts: array<atomic<u32>>;
 +@group(0) @binding(3) var<storage, read_write> lerps: array<u32>;
 +
 +fn at(word: u32) -> f32 { return bitcast<f32>(input[word]); }
@@ -877,11 +880,12 @@ index 82e25ea..f8cd41a 100644
 +fn set_byte(addr: u32, b: u32) {
 +    let w = addr >> 2u;
 +    let shift = (addr & 3u) * 8u;
-+    verts[w] = (verts[w] & ~(0xffu << shift)) | ((b & 0xffu) << shift);
++    atomicAnd(&verts[w], ~(0xffu << shift));
++    atomicOr(&verts[w], (b & 0xffu) << shift);
 +}
 +
 +fn get_byte(addr: u32) -> u32 {
-+    return (verts[addr >> 2u] >> ((addr & 3u) * 8u)) & 0xffu;
++    return (atomicLoad(&verts[addr >> 2u]) >> ((addr & 3u) * 8u)) & 0xffu;
 +}
 +
 +// aurora_replay_vertex_lerp. The lerps (6 words each), their from values (header word 39 on), and their to values
@@ -898,7 +902,7 @@ index 82e25ea..f8cd41a 100644
 +    for (var v = 0u; v < n; v++) {
 +        for (var c = 0u; c < count; c++) {
 +            if (kind == 0u) {
-+                lerps[src + v * count + c] = verts[(dst + v * stride) / 4u + c];
++                lerps[src + v * count + c] = atomicLoad(&verts[(dst + v * stride) / 4u + c]);
 +            } else {
 +                let a = dst + v * stride + c * 2u;
 +                let value = i32((get_byte(a) << 24u) | (get_byte(a + 1u) << 16u)) >> 16u;
@@ -927,7 +931,8 @@ index 82e25ea..f8cd41a 100644
 +            let a1 = bitcast<f32>(select(raw, bswap(raw), kind == 0u));
 +            if (kind == 0u) {
 +                // At alpha 1, exactly as drawn.
-+                verts[(dst + v * stride) / 4u + c] = select(bswap(bitcast<u32>(a0 + (a1 - a0) * alpha)), raw, alpha >= 1.0);
++                atomicStore(&verts[(dst + v * stride) / 4u + c],
++                            select(bswap(bitcast<u32>(a0 + (a1 - a0) * alpha)), raw, alpha >= 1.0));
 +            } else {
 +                let x = select(a0 + (a1 - a0) * alpha, a1, alpha >= 1.0);
 +                let value = u32(i32(round(x))) & 0xffffu;
@@ -1579,7 +1584,7 @@ index 82e25ea..f8cd41a 100644
  void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
    auto expected = BufferMapState::Unmapped;
    if (!g_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
-@@ -417,7 +1293,9 @@ void initialize() {
+@@ -417,7 +1298,9 @@ void initialize() {
      };
      out = g_device.CreateBuffer(&descriptor);
    };
@@ -1590,7 +1595,7 @@ index 82e25ea..f8cd41a 100644
                 "Shared Uniform Buffer");
    createBuffer(g_resources.vertexBuffer,
                 wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, VertexBufferSize,
-@@ -524,6 +1402,7 @@ void initialize() {
+@@ -524,6 +1407,7 @@ void initialize() {
    rmlui::initialize_pipeline();
  #endif
    initialize_pipeline_cache();
@@ -1598,7 +1603,7 @@ index 82e25ea..f8cd41a 100644
  }
  
  void shutdown() {
-@@ -539,6 +1418,7 @@ void shutdown() {
+@@ -539,6 +1423,7 @@ void shutdown() {
      g_presentTimes.clear();
    }
    shutdown_pipeline_cache();
@@ -1606,7 +1611,7 @@ index 82e25ea..f8cd41a 100644
    readback::shutdown();
    tex_copy_conv::shutdown();
    tex_palette_conv::shutdown();
-@@ -558,6 +1438,7 @@ void shutdown() {
+@@ -558,6 +1443,7 @@ void shutdown() {
    }
    g_resources.vertexBuffer = {};
    g_resources.uniformBuffer = {};
@@ -1614,7 +1619,7 @@ index 82e25ea..f8cd41a 100644
    g_resources.indexBuffer = {};
    g_resources.storageBuffer = {};
    g_stagingBuffers.fill({});
-@@ -637,6 +1518,12 @@ bool begin_frame() {
+@@ -637,6 +1523,12 @@ bool begin_frame() {
    frame.frameId = g_nextFrameId++;
    frame.frameIndex = g_frameIndex;
    frame.stagingBuffer = *stagingSlot;
@@ -1627,7 +1632,7 @@ index 82e25ea..f8cd41a 100644
    prepare_recording();
    frame.efb = efb::prepare_frame();
    size_t bufferOffset = 0;
-@@ -662,6 +1549,7 @@ bool begin_frame() {
+@@ -662,6 +1554,7 @@ bool begin_frame() {
      constexpr wgpu::CommandEncoderDescriptor EncoderDescriptor{.label = "Redraw encoder"};
      g_framePackets[frameSlot].encoder = g_device.CreateCommandEncoder(&EncoderDescriptor);
      webgpu::gpu_prof::frame_begin(g_framePackets[frameSlot].encoder);
@@ -1635,7 +1640,7 @@ index 82e25ea..f8cd41a 100644
    });
    g_cpuFrameStart = PresentClock::now();
    return true;
-@@ -700,9 +1588,46 @@ void end_frame(EndFrameCallback callback) {
+@@ -700,9 +1593,46 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
@@ -1684,7 +1689,7 @@ index 82e25ea..f8cd41a 100644
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
      packet = {};
-@@ -715,6 +1640,39 @@ void end_frame(EndFrameCallback callback) {
+@@ -715,6 +1645,39 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
@@ -1724,7 +1729,7 @@ index 82e25ea..f8cd41a 100644
  void gpu_synchronize() { render_worker::synchronize(); }
  
  void synchronize() { render_worker::synchronize(); }
-@@ -728,6 +1686,12 @@ void after_present() noexcept {
+@@ -728,6 +1691,12 @@ void after_present() noexcept {
      const double presentPeriodMs = static_cast<double>(g_presentPeriodNs.load(std::memory_order_acquire)) / 1'000'000.0;
      TracyPlot("aurora: presentPeriodMs", presentPeriodMs);
    }

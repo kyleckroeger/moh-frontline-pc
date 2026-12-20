@@ -61,6 +61,26 @@ void pcReportView(const f32 view[3][4], const void* camera);
 #define PC_CARRIED_MOUNTED 2u  /* on a mounted gun that is part of a hierarchy (CHierObject), which can move */
 void pcReportCarried(u32 how);
 
+/* Called by the scene's draw just after pcReportView and pcReportCarried, with
+ * --smooth-motion: on foot, frames between updates move the camera's position
+ * towards where the next update will put it (nextEye), and the host asks here for
+ * lines to test against the level (CAIFilterGlobal::
+ * GetCollisionDistLineToEnvironment: the world and static objects), so that the
+ * prediction never shows the eye in or past a wall. The game fills in each
+ * line's distance to its first hit (-1 for none) and hands them back. The tests
+ * only read the level. nextEye: where the next update's camera will be, if the
+ * frame is drawn from the player's own camera (the game sets the camera from
+ * the player before it moves him, so the camera follows him an update late:
+ * this is his camera matrix and place as this update left them); else null. */
+#define PC_CAMERA_PROBES 2
+typedef struct PCCameraProbe {
+  f32 from[3];
+  f32 to[3];
+  f32 distance;
+} PCCameraProbe;
+int pcCameraProbes(PCCameraProbe* probes, const f32* nextEye);
+void pcCameraProbesDone(const PCCameraProbe* probes, int count);
+
 /* The view jumped this update, so it isn't blended from the last one. */
 #define PC_VIEW_CUT_RESPAWN 1u /* CPlayerObject::Respawn */
 #define PC_VIEW_CUT_PLACE 2u   /* the player placed at a start: objcreate.cpp, propdat.cpp */

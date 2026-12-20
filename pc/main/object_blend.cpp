@@ -2,9 +2,10 @@
 //
 // The game updates 59.94 times a second and its logic is never blended. Frames between updates redraw the last game
 // frame (smooth_view.cpp); here the objects in them are moved partway from where the update before put them to where
-// the last one did. The camera's position isn't, on foot: it stays where the last update put it (or, with
-// --extrapolate-motion, ahead of it), and turning is shown at once from fresh input as before. So blended objects are
-// drawn between half an update and one update behind the camera. Riding, the camera's position is blended too (below).
+// the last one did. The camera's position isn't, on foot: it moves towards where the next update will put it
+// (smooth_view.cpp's prediction; with --hold-camera-on-foot it stays where the last update put it, with
+// --extrapolate-motion ahead of it), and turning is shown at once from fresh input as before. So blended objects are
+// drawn up to one update behind the camera. Riding, the camera's position is blended too (below).
 //
 // Aurora's block table (aurora_set_block_hook) gives every tagged uniform block of a frame (pc/draw_tag.h) with its
 // match in the frame before and both frames' matrices as drawn. Each matrix is model-to-eye, MV = V * W. For an
