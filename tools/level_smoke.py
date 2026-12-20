@@ -264,6 +264,32 @@ def check_transition(transition, level, programs):
     raise ValueError(transition)
 
 
+def first_weapons(path, level):
+    """The player's weapons (slot: rounds, clip and reserve) at the first record after `level` starts playing,
+    in the last process: what the level begins with, carried over or handed out."""
+    current, playing, out = None, False, None
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                p = line.split()
+                if len(p) < 4 or p[0] != "PT":
+                    continue
+                if p[2] == "B":
+                    current, playing, out = None, False, out
+                elif p[2] == "E" and p[3] == "level":
+                    current = "%s_%s" % (p[4].split("=")[1], p[5].split("=")[1])
+                elif p[2] == "E" and p[3] == "gamestate" and current == level and int(p[5].split("=")[1], 16) & 4:
+                    playing, out = True, {}
+                elif p[2] == "W" and playing and out is not None:
+                    v = dict(kv.split("=", 1) for kv in p[3:])
+                    out[int(v["slot"])] = int(v["clip"]) + int(v["reserve"])
+                elif p[2] == "S" and playing and out:
+                    playing = False  # one record only
+    except OSError:
+        pass
+    return out
+
+
 def check_load(level, programs):
     """The boot with the save: the card's progress says the level was won, and the next level plays."""
     if not programs:
@@ -300,7 +326,7 @@ def run_level(args, level, presses, run=None, extra=(), with_level=True, templat
     cmd += ["--exit-after", str(frames), "--frame-log", run_win + "\\frames.csv",
             "--dump-frames", run_win + "\\dump", "--dump-every", str(args.dump_every), "--press", presses]
     if args.transition_tests:
-        cmd += ["--trace", run_win + "\\trace.txt", "--trace-every", "100000"]
+        cmd += ["--trace", run_win + "\\trace.txt", "--trace-every", "300"]
     cmd += list(extra)
     cmd += args.extra.split() if args.extra else []
     cmd.append(args.disc)
@@ -484,10 +510,16 @@ def write_summary(runs, results, text):
     print(text)
 
 
+# Levels whose start can't have the transition: in 6_1 the player rides the landing craft, where nothing hurts
+# him, until near update 6000 (he is armed on the beach); there --at counts from update 6500.
+PLAY_FROM = {"6_1": 6500}
+
+
 def run_transition(args, level, transition):
-    at = args.at
+    at = args.at + PLAY_FROM.get(level, 0)
+    frames = args.frames + PLAY_FROM.get(level, 0)
     flag = {"end": "--end-level", "retry": "--retry-level", "death": "--kill-player"}[transition]
-    r = run_level(args, level, transition_script(transition, args.frames, at), extra=[flag, str(at)])
+    r = run_level(args, level, transition_script(transition, frames, at), extra=[flag, str(at)], frames=frames)
     run = os.path.join(args.runs, level)
     ok = not r["crash"] and not r["stall"] and not r.get("timed_out")
     passed, what = check_transition(transition, level, read_trace(os.path.join(run, "trace.txt")))
@@ -509,6 +541,7 @@ def run_transition(args, level, transition):
         r["load_passed"] = lpassed and lok and bool(saves)
         r["load_what"] = (lwhat if lok else "crash or hang; " + lwhat) if saves else "no save on the card"
         r["passed"] = r["passed"] and r["load_passed"]
+        r["carried"] = first_weapons(os.path.join(run, "trace.txt"), next_level(level))
     with open(os.path.join(run, "result.json"), "w") as f:
         json.dump(r, f, indent=1)
     return r
@@ -522,6 +555,11 @@ def transition_summary(transition, results):
             r["index"], r["level"], "pass" if r.get("transition_passed") else "FAIL",
             r.get("what"), ("%s: %s" % ("pass" if r.get("load_passed") else "FAIL", r.get("load_what")))
             if transition == "end" else ""))
+    if transition == "end":
+        out.append("")
+        out.append("The next level's weapons when it starts (slot: rounds), carried over from the level won:")
+        for r in results:
+            out.append("- %s -> %s: %s" % (r["level"], next_level(r["level"]), r.get("carried")))
     passed = sum(1 for r in results if r.get("passed"))
     out.append("")
     out.append("%s: %d of %d levels passed" % (transition, passed, len(results)))

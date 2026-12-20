@@ -12,6 +12,13 @@ compares, per level: identical, or the first frame that differs, whether game me
 come from) it also plays that build to the first differing frame, dumps both states and names what differs: the
 game's globals by symbol, game memory by region, with pointers decoded.
 
+    python3 tools/golden.py coverage  (the same options) [--heading DEGREES]
+
+`coverage` plays the scripts with the parity trace (--trace) and reports per level what the player did: the first
+shot, rounds fired, reloads, grenades thrown, distance walked, enemies met (within MET_M) and killed, damage taken
+and deaths (coverage.md and coverage.json in the run folder). --heading makes every script start by turning that
+far, to choose a level's HEADING.
+
 Fingerprints count pointers by what they point to (pc/main/fingerprint.cpp), so a build that plays the same as the
 one recorded gives the same files. A golden file holds hashes only: per frame the low 8 bits of the hash of all game
 state; every CHECKPOINT frames and at the end the full hashes, of game memory, the globals and each 4 MB of game
@@ -41,9 +48,25 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GOLDEN = os.path.join(ROOT, "tests", "golden")
 FORMAT = 1
 FRAMES = 6000
-# Levels that need longer to reach play: in 6_1 the landing craft reaches the beach near frame 7000. (6_2 started
-# with --level has an empty rifle, 0/0, so its script never fires a shot: Plan to version 1, Milestone 2.)
+# Levels that need longer to reach play: in 6_1 the landing craft reaches the beach near frame 7000.
 LEVEL_FRAMES = {"6_1": 10000}
+
+# Mouse counts per degree of turn (x: right).
+COUNTS_PER_DEGREE = 18.2
+# Each level's heading: the turn (degrees, right) at the start of play that points its walk somewhere open with
+# enemies, chosen by `coverage` runs of each heading (golden.py coverage --heading). From there the script keeps
+# to it, within WANDER degrees either way, and turns SWEEP degrees every SWEEP_EVERY frames, which gets it out of
+# a dead end.
+HEADING = {"6_2": 270, "1_3": 90, "1_4": 180, "2_2": 90, "3_1": 90, "3_2": 270, "3_3": 270, "4_3": 270, "5_3": 270}
+# Levels whose player starts with something other than a gun in hand: mouse wheel steps (down: positive) at the
+# start of play to one.
+SWITCH = {"2_3": -1}  # 2_3 starts with grenades (slot 33): one step up is the Colt
+WANDER = 35
+# Levels that do better turning further either way: in 4_1 the player is handed his Colt sooner (near frame 2500
+# instead of 3750), whatever the heading.
+LEVEL_WANDER = {"4_1": 90}
+SWEEP = 90
+SWEEP_EVERY = 1600
 CHECKPOINT = 500
 PER_LINE = 64  # per-frame hashes on a line
 
@@ -55,14 +78,16 @@ def level_frames(level):
     return LEVEL_FRAMES.get(level, FRAMES)
 
 
-def golden_script(level, frames=None):
+def golden_script(level, frames=None, heading=None):
     """The level's input script: --press items. Fixed per level (its own seed for turns), played from START.
 
-    Briefing and objective screens: A every 100 frames for 1200 frames. Then it walks forward with pauses, turns
-    with the mouse every 120 frames, looks up and down a little, strafes, fires bursts, reloads, uses, crouches and
-    stands, jumps, throws a grenade, hits with the weapon, switches weapons and back, and aims.
+    Briefing and objective screens: A every 100 frames for 1200 frames. Then it turns to the level's heading and
+    walks forward with pauses, turning with the mouse every 120 frames within WANDER degrees of the heading, and
+    SWEEP degrees further every SWEEP_EVERY frames; it looks up and down a little, strafes, fires bursts, reloads,
+    uses, crouches and stands, jumps, throws a grenade, hits with the weapon, switches weapons and back, and aims.
     """
     frames = frames or level_frames(level)
+    heading = HEADING.get(level, 0) if heading is None else heading
     rng = random.Random("golden:" + level)
     items = []
 
@@ -81,8 +106,24 @@ def golden_script(level, frames=None):
     for f in range(play + 200, frames, 400):
         add(f, side, f + 59)
         side = "straferight" if side == "strafeleft" else "strafeleft"
+    # Turns: to the heading at the start, then within WANDER of it, sweeping on now and then. Mouse counts are
+    # whole, so the script keeps count of where it points.
+    pointing = 0
+    if heading:
+        add(play, "mousex=%d" % round(heading * COUNTS_PER_DEGREE))
+        pointing = round(heading * COUNTS_PER_DEGREE)
+    steps = SWITCH.get(level, 0)
+    for i in range(abs(steps)):
+        add(play + 20 + 15 * i, "key=Wheel Down" if steps > 0 else "key=Wheel Up")
+    base = heading
     for f in range(play + 100, frames, 120):
-        add(f, "mousex=%d" % (rng.choice((-1, 1)) * rng.randrange(150, 900)))
+        if f - play >= SWEEP_EVERY and (f - play) % SWEEP_EVERY < 120:
+            base += SWEEP
+        wander = LEVEL_WANDER.get(level, WANDER)
+        target = round((base + rng.uniform(-wander, wander)) * COUNTS_PER_DEGREE)
+        if target != pointing:
+            add(f, "mousex=%d" % (target - pointing))
+            pointing = target
     for f in range(play + 160, frames, 600):  # look up or down, and back
         pitch = rng.choice((-120, -60, 60, 120))
         add(f, "mousey=%d" % pitch)
@@ -193,8 +234,8 @@ def compare(golden, fps):
     return None
 
 
-def run_level(args, exe, level, run, frames, extra=(), stop=None):
-    """Plays the level's script for frames (stopping at stop, if given) and reads its fingerprints."""
+def run_level(args, exe, level, run, frames, extra=(), stop=None, script=None):
+    """Plays the level's script (or another) for frames (stopping at stop, if given) and reads its fingerprints."""
     shutil.rmtree(run, ignore_errors=True)
     os.makedirs(run)
     if args.template:
@@ -203,7 +244,7 @@ def run_level(args, exe, level, run, frames, extra=(), stop=None):
         os.makedirs(os.path.join(run, "user"))
     run_win = windows_path(run)
     cmd = [exe, "--headless", "--lockstep", "--user", run_win + "\\user", "--level", level, "--exit-after",
-           str(stop or frames), "--fingerprint", run_win + "\\fp.txt", "--press", golden_script(level, frames)]
+           str(stop or frames), "--fingerprint", run_win + "\\fp.txt", "--press", script or golden_script(level, frames)]
     cmd += list(extra)
     cmd.append(args.disc)
     start = time.monotonic()
@@ -310,10 +351,10 @@ def coverage(trace_path, frames_csv=None):
                         out["damage_taken"] += a - b
                         if out["first_damage_frame"] is None:
                             out["first_damage_frame"] = frame_of(update)
-                elif p[3] == "death":
-                    if p[5] == "to=1":
+                elif p[3] in ("death", "respawn"):
+                    if p[3] == "death":
                         out["deaths"] += 1
-                    last_pos = None
+                    last_pos, slots = None, {}  # the player is made again, with his weapons
                 continue
             if play_start is None:
                 continue
@@ -341,7 +382,7 @@ def coverage(trace_path, frames_csv=None):
                             if out["first_shot_frame"] is None:
                                 out["first_shot_frame"] = frame_of(update)
                 slots[slot] = (clip, reserve)
-            elif kind == "A" and v["team"] == "1" and v["kind"] in ("4", "7"):  # an enemy soldier or tank
+            elif kind == "A" and v["team"] == "2" and v["kind"] in ("4", "7"):  # a German soldier or tank
                 ident = v["id"]
                 hp = float_bits(v["hp"])
                 if hp > 0:
@@ -601,6 +642,8 @@ def main():
     ap.add_argument("--reference-exe", help="check: a build of the golden files' commit, to name what differs")
     ap.add_argument("--extra", default="", help="more options for every run, space-separated (for example "
                     "'--window-size 1920x1080 --aspect fill': the same game state is expected)")
+    ap.add_argument("--heading", type=float, help="coverage: every level's script turns this far (degrees, right) "
+                    "at the start, instead of its own HEADING")
     args = ap.parse_args()
     levels = [level_id(t.strip()) for t in args.levels.split(",") if t.strip()]
     if args.action == "script":
@@ -683,10 +726,12 @@ def coverage_runs(args, levels):
     def one(level):
         frames = args.frames or level_frames(level)
         run = os.path.join(args.runs, level)
+        os.makedirs(run, exist_ok=True)
         run_win = windows_path(run)
         r = run_level(args, args.exe, level, run, frames,
                       extra=["--trace", run_win + "\\trace.txt", "--trace-every", str(TRACE_EVERY),
-                             "--frame-log", run_win + "\\frames.csv"])
+                             "--frame-log", run_win + "\\frames.csv"],
+                      script=golden_script(level, frames, args.heading))
         c = coverage(os.path.join(run, "trace.txt"), os.path.join(run, "frames.csv")) or {}
         c["problem"] = r.get("crash") or r.get("killed")
         return level, c

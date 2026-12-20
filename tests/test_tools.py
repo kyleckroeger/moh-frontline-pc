@@ -286,7 +286,7 @@ class Golden(unittest.TestCase):
                          "reserve=%d" % (u, f(x), f(0.0), f(0.0), f(0.0), f(0.0), f(0.0), f(0.0), f(0.0), clip, reserve))
             lines.append("PT %d W slot=6 clip=%d reserve=%d" % (u, clip, reserve))
             lines.append("PT %d W slot=33 clip=1 reserve=%d" % (u, grenades - 1))
-            lines.append("PT %d A i=0 kind=4 id=7 team=1 x=%s y=%s z=%s hp=%s flags=0x0 status=0x0 target=-1"
+            lines.append("PT %d A i=0 kind=4 id=7 team=2 x=%s y=%s z=%s hp=%s flags=0x0 status=0x0 target=-1"
                          % (u, f(x + 10.0), f(0.0), f(0.0), f(float(hp))))
         lines.append("PT 31 E health from=100 to=60")
         with tempfile.TemporaryDirectory() as d:
