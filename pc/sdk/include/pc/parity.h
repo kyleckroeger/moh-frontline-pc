@@ -73,6 +73,7 @@ void pcParityTrace(const char* format, ...);
 /* The trace itself, in the game's code (pc/parity/parity_trace.cpp): a record of the
  * game's state every `every` updates, and events as they happen. */
 void ParityTraceSetEvery(unsigned int every);
+void ParityTraceSetSound(int on);  // the trace prints the sound system's voices (N lines)
 void ParityTraceUpdate(unsigned int update);
 /* A disc read has ended (its callback is about to run), and the retraces since the
  * last pad read, for --dvd-schedule. */

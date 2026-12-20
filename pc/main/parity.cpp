@@ -1,5 +1,7 @@
 #include "parity.hpp"
 
+#include "frame_dump.hpp"
+
 #include <pc/dvd.h>
 #include <pc/os.h>
 #include <pc/parity.h>
@@ -47,6 +49,7 @@ int g_routeMission = 0;
 int g_routeStage = 0;
 
 std::FILE* g_trace = nullptr;
+unsigned g_boot = 0;  // the program's starts before this one (the trace's B lines)
 
 // --dvd-schedule: when each disc read ended in the reference, as the update and the
 // retraces since that update's pad read (the trace's D lines), for this start of the program.
@@ -360,14 +363,20 @@ bool initParity(const Options& options, bool restarted) {
                  options.routeLevel.c_str());
     return false;
   }
+  if (restarted && !options.trace.empty()) {
+    g_boot = bootsSoFar(options.trace);  // before this start's B line
+  }
+  if (!options.pictureUpdates.empty() && (options.trace.empty() || options.dumpDir.empty())) {
+    std::fprintf(stderr, "--picture-updates needs --trace and --dump-frames\n");
+    return false;
+  }
   if (!options.dvdSchedule.empty()) {
     if (options.trace.empty()) {
       // The trace keeps the retrace count of the last pad read, and counts the program's starts.
       std::fprintf(stderr, "--dvd-schedule needs --trace\n");
       return false;
     }
-    const unsigned boot = restarted ? bootsSoFar(options.trace) : 0;  // before this start's B line
-    if (!parseDvdSchedule(options.dvdSchedule, boot)) {
+    if (!parseDvdSchedule(options.dvdSchedule, g_boot)) {
       return false;
     }
     g_dvdScheduled = true;
@@ -381,6 +390,7 @@ bool initParity(const Options& options, bool restarted) {
       return false;
     }
     ParityTraceSetEvery(static_cast<unsigned>(traceEvery));
+    ParityTraceSetSound(options.traceSound ? 1 : 0);
   }
   return true;
 }
@@ -431,6 +441,7 @@ BOOL pcParityPad(PADStatus* status) {
 }
 
 void pcParityBeforePad(void) {
+  pc::picturePadRead(g_boot, g_update);
   if (!g_dvdScheduled || !pcOSIsLockstep()) {
     return;
   }

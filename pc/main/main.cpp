@@ -195,7 +195,10 @@ void onFrame(void*, BOOL black) {
   beginFrame();
 }
 
-void onDisplayCopy() { pc::dumpFrame(g_frames); }
+void onDisplayCopy() {
+  pc::dumpFrame(g_frames);
+  pc::pictureCopy();
+}
 
 // While the game waits for its next update: fresh input, for the game's next
 // controller read and for frames drawn between updates.
@@ -537,7 +540,9 @@ int main(int argc, char** argv) {
   pc::initPerfLog(g_options.perfLog);
   pc::initFrameLog(g_options.frameLog, !g_options.restartState.empty(), pc::restartCounters().logWallMs,
                    pc::restartCounters().logCpuMs);
-  if (g_options.blendTest.empty()) {
+  if (!g_options.pictureUpdates.empty()) {
+    pc::initPictureDump(g_options.dumpDir, g_options.pictureUpdates);
+  } else if (g_options.blendTest.empty()) {
     pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
   }
   pc::initMotionLog(g_options.motionLog);

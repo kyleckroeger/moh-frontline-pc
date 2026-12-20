@@ -168,6 +168,8 @@ first run (README: Controls).
                      It also sets --frame-vsyncs 3 and --seed 0x1234, as its clock probe does
   --trace FILE       for parity tests: write the decomp's parity trace (player, AI, objectives, random
                      generators, level events) to FILE (tools/trace_compare.py compares two)
+  --trace-sound      the trace also gets, every update, each sound voice that changed: what it plays, its
+                     pitch, volume and pan, and its AX voice (the decomp's PT_SOUND)
   --trace-every N    a state record every N updates (default: the script's trace N, or 30)
   --frame-vsyncs N   for parity tests: every game frame lasts exactly N retraces and the game is told N
   --seed S           seed the game's rand with S instead of the clock at boot (decimal or 0x hex). rand
@@ -177,6 +179,10 @@ first run (README: Controls).
                      and streams take as many game updates as there, and hold each frame that took
                      longer there (its SLIP lines) as long, so that the sound system's clocks stand
                      where they stood there at every update
+  --picture-updates U,U...  for picture tests, with --dump-frames DIR and --trace: write the frame shown at
+                     the pad read after each update U (the last one the game copied out since update U's)
+                     to DIR/pic_B_U.ppm, B counting the program's starts, as the decomp's parity trace
+                     prints it from Dolphin (PT_PICTURES; tools/picture_check.py compares them)
   --route-level L    for parity tests: the decomp's level probe: the new game the menus start is level L
                      (MISSION_STAGE, 7_1 to 7_8 a two-player match, or 1_3_carry)
   --profile FILE     sample every thread's stack about every millisecond and write where they spend
@@ -533,6 +539,22 @@ Options parseOptions(int argc, char** argv) {
       o.seed = n;
     } else if (arg == "--dvd-schedule") {
       o.dvdSchedule = value();
+    } else if (arg == "--trace-sound") {
+      o.traceSound = true;
+    } else if (arg == "--picture-updates") {
+      const std::string list = value();
+      size_t at = 0;
+      while (at <= list.size()) {
+        const size_t comma = std::min(list.find(',', at), list.size());
+        const std::string item = list.substr(at, comma - at);
+        char* end = nullptr;
+        const unsigned long n = std::strtoul(item.c_str(), &end, 10);
+        if (item.empty() || *end != '\0') {
+          fail("--picture-updates: not a list of update numbers: %s", list.c_str());
+        }
+        o.pictureUpdates.push_back(static_cast<unsigned>(n));
+        at = comma + 1;
+      }
     } else if (arg == "--route-level") {
       o.routeLevel = value();
       int kind = 0;

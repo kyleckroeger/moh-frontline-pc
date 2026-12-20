@@ -243,6 +243,8 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/level_smoke.py` | Plays every campaign level for a few thousand frames in lockstep with a simple input script and reports, per level, whether it started, crashes, hangs, warnings, CPU time per frame and memory, with frame dumps as PNG |
 | `tools/trace_compare.py` | Compares two parity traces (`--trace`, or the original's in Dolphin's log), lined up at level starts: integers and events exactly, floats within tolerances, with the first difference in context. `--legacy` compares the decomp's older TRACE logs |
 | `tools/msl_math_vectors.py` | Runs the original executable's maths functions in a small Gekko interpreter and writes their results as test values for the port's (`pc/sdk/tests/msl_math_vectors.inc`) |
+| `tools/picture_check.py` | Compares the frames the player sees at chosen updates of the parity routes with the original's in Dolphin (see Pictures and sound against the original) |
+| `tools/sound_check.py` | Compares which sounds start and stop, with pitch, volume and pan, update by update, with the original's in Dolphin (the same section) |
 | `tools/golden.py` | Plays every campaign level with a fixed script and checks that game state stays the same, frame by frame, against `tests/golden` (see below) |
 | `tests/golden` | The golden fingerprints: per level, hashes of game state from a lockstep run (no game data) |
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
@@ -383,6 +385,14 @@ python3 tools/parity_check.py check --exe /mnt/c/.../moh_frontline.exe --disc 'C
 - Integers, flags and events are compared exactly; floats exactly unless `--tol FIELD=EPS` or `--tol-default EPS` (`trace_compare.py`'s).
 - `tests/parity/expected.txt` lists the differences known and explained (by route and segment). The check fails on any other.
 - To record the references, run each route twice in Dolphin with the decomp's parity probes (`docs/Emulator.md` there: `dolphin_boot.py run --until N --tag ROUTE_a`, then `_b`), then `python3 tools/parity_check.py import --logs DOLPHIN_WORK --ref REF`. It checks that the two runs are the same and writes the reference traces and the digests. `parity_check.py list` names the routes and their scripts.
+
+#### Pictures and sound against the original
+
+These need Dolphin and the decomp's parity probes (`docs/Emulator.md` there), and the parity check's Dolphin work folder.
+
+- `python3 tools/picture_check.py dolphin --decomp DECOMP --work WORK` runs each route in Dolphin with the probe that prints the frame buffer (YUYV) after chosen updates (`POINTS` in the script: menus, movies, loading screens, the D-Day boat, pause and play in ten levels). `port --exe EXE --disc DISC --runs RUNS --work WORK` plays the same routes on the port with that run as its `--dvd-schedule`, checks that the traces match and dumps the same frames: `--picture-updates U,...` (with `--trace` and `--dump-frames`) writes `pic_B_UUUUUU.ppm`, the last frame copied out before update U+1 reads the controllers, B counting the program's starts. `compare --runs RUNS --work WORK --sheets DIR` puts the port's frame through the GameCube's copy to the frame buffer (the deflicker filter, then YUV 4:2:2), compares luma and chroma per pixel within `--tol` and writes, per picture, Dolphin's, the port's and the difference side by side.
+- `python3 tools/sound_check.py dolphin|port|compare` (the same options) does the same for sound: with `--trace-sound` the parity trace prints a line for each of EA's sound voices whenever what it plays changes (sound, bank, rate, pitch, volume, pan, effect send, and the AX voice's state, resampling ratio, mix and volume), and `compare` lines the two up by voice and update.
+- Expected differences: movie frames can come an update later on the port (the movie player times frames by the CPU clock and the stream, which lockstep doesn't model), so can streams' starts; Dolphin draws faint lines every 8 pixels over movies (its indirect textures, not the original's); text and the edges of alpha-tested leaves are a little softer in Dolphin; and a sound can end an update apart, by where AX's 5 ms frames fall in the update.
 
 ### Profiling
 

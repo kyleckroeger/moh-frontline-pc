@@ -83,6 +83,8 @@ struct Options {
   long long seed = -1;      // rand's seed; -1: 0x1234 with --input-script, else the game's (the clock at boot)
   std::string routeLevel;   // the decomp's level probe: the new game starts this level (parity.hpp)
   std::string dvdSchedule;  // a reference trace whose disc reads' ends the lockstep run repeats (parity.hpp)
+  bool traceSound = false;  // the parity trace gets the sound system's voices (N lines)
+  std::vector<unsigned> pictureUpdates;  // dump the frame shown after these updates (frame_dump.hpp)
 };
 
 constexpr int kOriginalHeight = 448;  // the game's EFB: 640x448 (NTSC 480 lines less 16 each side)
