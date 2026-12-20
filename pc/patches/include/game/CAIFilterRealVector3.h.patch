@@ -1,0 +1,20 @@
+--- a/include/game/CAIFilterRealVector3.h
++++ b/include/game/CAIFilterRealVector3.h
+@@ -44,6 +44,17 @@
+             z *= 1.0f / length;
+         }
+     }
++#ifdef GAME_ADDR_TYPE
++    // PC: Normalize where MWCC squares components it loads in the same expression, unfused (pcSquare).
++    void NormalizeUnfused() {
++        float length = sqrtf(pcSquare(x) + pcSquare(y) + pcSquare(z));
++        if (length != 0.0f) {
++            x *= 1.0f / length;
++            y *= 1.0f / length;
++            z *= 1.0f / length;
++        }
++    }
++#endif
+     float Dot(const CAIFilterRealVector3& v) const { return x * v.x + y * v.y + z * v.z; } // AIObject
+     void RotateAboutZ(float);
+ } __attribute__((aligned(8)));

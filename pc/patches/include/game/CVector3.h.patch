@@ -23,24 +23,25 @@
      // Inline costs (decision (al), 2026-12-07): under `-inline auto,deferred` with an inline budget CW
      // inlines a function only when its cost is at most 32; player.cpp (BeginUpdate) shows the (fff)
      // constructor and operator= out of line and the copies inlined. The (fff) constructor's body through
-@@ -85,9 +96,25 @@
+@@ -85,9 +96,26 @@
      }
  
      void Set(float ax, float ay, float az) { d.c.x = ax; d.c.y = ay; d.c.z = az; }
 +#ifdef GAME_ADDR_TYPE
-+    // PC: MWCC 1.3.2 never fuses a product whose two operands are the same common subexpression, such as
-+    // one member loaded twice: a vector in memory squares and adds in three roundings each (fmuls, fmuls,
-+    // fmuls, fadds, fadds), as the weak copies of Length and Normalize show. Clang would fuse two of the
-+    // squares into the sums. A vector the compiler keeps in registers does fuse on the GameCube; the few
-+    // such call sites spell it with LengthSqFused.
-+    float LengthSq() const {
-+#pragma clang fp contract(off)
-+        return d.v[0] * d.v[0] + d.v[1] * d.v[1] + d.v[2] * d.v[2];
-+    }
++    // PC: MWCC 1.3.2 doesn't fuse the square of a value it loads from memory (pcSquare): a vector in memory
++    // squares and adds in five roundings (fmuls, fmuls, fmuls, fadds, fadds), as the weak copies of Length and
++    // Normalize show, where clang would fuse two of the squares into the sums. A vector MWCC keeps in registers
++    // (a local whose address isn't taken) does fuse; the original's code shows which, and those call sites use
++    // the ...Fused forms.
++    float LengthSq() const { return pcSquare(d.v[0]) + pcSquare(d.v[1]) + pcSquare(d.v[2]); }
 +    float LengthSquared() const { return LengthSq(); }
 +    float Length() const { return sqrtf(LengthSq()); }
 +    // y*y first, then x and z fused in: MWCC's order for a vector held in registers.
 +    float LengthSqFused() const { return __builtin_fmaf(d.v[2], d.v[2], __builtin_fmaf(d.v[0], d.v[0], d.v[1] * d.v[1])); }
++    float LengthFused() const { return sqrtf(LengthSqFused()); }
++    // x fused onto y*y, z squared and added apart: MWCC's order where it loads z later (thrown_obj, sphere).
++    float LengthSqFusedXY() const { return __builtin_fmaf(d.v[0], d.v[0], d.v[1] * d.v[1]) + pcSquare(d.v[2]); }
++    float LengthFusedXY() const { return sqrtf(LengthSqFusedXY()); }
 +#else
      float LengthSq() const { return d.v[0] * d.v[0] + d.v[1] * d.v[1] + d.v[2] * d.v[2]; }
      float LengthSquared() const { return d.v[0] * d.v[0] + d.v[1] * d.v[1] + d.v[2] * d.v[2]; }
@@ -49,14 +50,14 @@
      // original: returns the length; one divide, then three multiplies.
      float Normalize() {
          float length = Length();
-@@ -98,6 +125,18 @@
+@@ -98,6 +126,18 @@
          }
          return length;
      }
 +#ifdef GAME_ADDR_TYPE
 +    // PC: Normalize for a vector MWCC keeps in registers (see LengthSqFused).
 +    float NormalizeFused() {
-+        float length = sqrtf(LengthSqFused());
++        float length = LengthFused();
 +        if (length != 0.0f) {
 +            d.v[0] *= 1.0f / length;
 +            d.v[1] *= 1.0f / length;
@@ -68,3 +69,21 @@
      float Dot(const CVector3& o) const { return d.v[0] * o.d.v[0] + d.v[1] * o.d.v[1] + d.v[2] * o.d.v[2]; }
      void Cross(const CVector3& a, const CVector3& b) {                         // original
          d.v[0] = a.d.v[1] * b.d.v[2] - a.d.v[2] * b.d.v[1];
+@@ -133,6 +173,17 @@
+             d.v[2] *= 1.0f / length;
+         }
+     }
++#ifdef GAME_ADDR_TYPE
++    // PC: Unitize for a vector MWCC keeps in registers (see LengthSqFused).
++    void UnitizeFused() {
++        float length = LengthFused();
++        if (length != 0.0f) {
++            d.v[0] *= 1.0f / length;
++            d.v[1] *= 1.0f / length;
++            d.v[2] *= 1.0f / length;
++        }
++    }
++#endif
+     // View-only, declared inline and defined by AnimObjFactory (decision (z3); hC3's form).
+     inline void EndianSwap();
+     void Constrain(const CVector3&, float); // a real function (Constrain__8CVector3FRC8CVector3f)

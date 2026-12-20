@@ -173,6 +173,13 @@ PC_INTRINSIC unsigned int pcFloatToUnsigned(double x) {
   if (x < 2147483648.0) return (unsigned int)(int)x;
   return (unsigned int)(int)(x - 2147483648.0) + 0x80000000u;
 }
+/* A square MWCC leaves unfused. With -fp_contract on it fuses a product into the sum around it (fmadds), except a
+ * square of a value it loads from memory: a member, a vector passed by reference or one whose address is taken.
+ * There x*x + y*y is fmuls, fmuls, fadds, where clang would fuse one of them. A product in a function of its own is
+ * never fused with the sum it is in, so a PC patch spells such a square pcSquare(x). */
+PC_INTRINSIC float pcSquare(float x) { return x * x; }
+/* A product MWCC computes once and uses in several expressions (a common subexpression): it adds it unfused. */
+PC_INTRINSIC float pcMul(float a, float b) { return a * b; }
 #undef PC_INTRINSIC
 
 #endif

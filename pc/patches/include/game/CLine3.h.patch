@@ -1,0 +1,20 @@
+--- a/include/game/CLine3.h
++++ b/include/game/CLine3.h
+@@ -64,6 +64,17 @@
+         }
+         return m_lengthSq;
+     }
++#ifdef GAME_ADDR_TYPE
++    // PC: GetLengthSq where MWCC already holds m_dir in registers from an earlier statement, so it fuses the squares
++    // (CVector3::LengthSqFused).
++    float GetLengthSqFused() const {
++        if (!m_lengthSqValid) {
++            m_lengthSq = m_dir.LengthSqFused();
++            m_lengthSqValid = 1;
++        }
++        return m_lengthSq;
++    }
++#endif
+     float GetLength() const {
+         if (!m_lengthValid) {
+             m_length = sqrtf(GetLengthSq());

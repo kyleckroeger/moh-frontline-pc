@@ -262,7 +262,7 @@ The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_
 .\moh_frontline.exe "C:\path\to\disc image.iso"
 ```
 
-It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the GameCube's fused multiply-add rounds as FMA3 does, and the game's movement and collision need the same results. For the same reason the game's `sin`, `atan2`, `pow`, `sqrtf` and so on are the GameCube C library's, not Windows'. The `.exe` isn't signed, so Windows' Smart App Control may block it.
+It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the GameCube's fused multiply-add rounds as FMA3 does, and the game's movement and collision need the same results. Where the GameCube's compiler left a product unfused (the square of a value it loads in the same expression, or a product it computes once and reuses), a PC patch writes it `pcSquare` or `pcMul` (`pc/sdk/include/pc/game_prelude.h`), so clang doesn't fuse it either. For the same reason the game's `sin`, `atan2`, `pow`, `sqrtf` and so on are the GameCube C library's, not Windows'. The `.exe` isn't signed, so Windows' Smart App Control may block it.
 
 ### Automatic builds
 
