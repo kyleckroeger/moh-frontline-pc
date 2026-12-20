@@ -1,0 +1,11 @@
+--- a/src/game/AISplinePath.cpp
++++ b/src/game/AISplinePath.cpp
+@@ -264,7 +264,7 @@
+         m_segment->Expand(1.0f, m_point);
+         CVector3 tangent;
+         m_segment->ExpandDerivative(1.0f, tangent);
+-        tangent.Normalize();
++        tangent.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+         tangent *= 0.25f;
+         m_point += tangent;
+     } else {

@@ -37,6 +37,15 @@
      m_aiObject = new (place) CAISoldierObject(this);
  }
  
+@@ -959,7 +960,7 @@
+     previous.x = x;
+     previous.y = y;
+     previous.z = z;
+-    ai->m_speed = sqrtf(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
++    ai->m_speed = sqrtf(pcSquare(velocity[0]) + pcSquare(velocity[1]) + pcSquare(velocity[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     CVector3 upper(game->m_soldier->m_aimMatrix.pos);
+     position = upper;
+     ai->SetUpperLocation((CAIFilterRealPosition&)position);
 @@ -1025,8 +1026,8 @@
  
  CAIFilterTankObject::CAIFilterTankObject() {
@@ -48,3 +57,21 @@
      m_aiObject = new (place) CAITankObject(this);
  }
  
+@@ -1167,7 +1168,7 @@
+     previous.x = x;
+     previous.y = y;
+     previous.z = z;
+-    ai->m_speed = sqrtf(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
++    ai->m_speed = sqrtf(pcSquare(velocity[0]) + pcSquare(velocity[1]) + pcSquare(velocity[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     BSGO_Tank* basic = static_cast<BSGO_Tank*>(m_user);
+     ai->m_health = basic->m_health;
+ }
+@@ -1267,7 +1268,7 @@
+     previous.x = x;
+     previous.y = y;
+     previous.z = z;
+-    ai->m_speed = sqrtf(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
++    ai->m_speed = sqrtf(pcSquare(velocity[0]) + pcSquare(velocity[1]) + pcSquare(velocity[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     BSGO_Player* basic = static_cast<BSGO_Player*>(m_user);
+     ai->m_health = basic->m_health;
+ }

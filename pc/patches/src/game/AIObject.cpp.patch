@@ -9,3 +9,79 @@
      float volume;
      int notSound51;
      int value;
+@@ -1040,7 +1040,7 @@
+     direction.x = start.x - end.x;
+     direction.y = start.y - end.y;
+     direction.z = start.z - end.z;
+-    float length = sqrtf(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
++    float length = sqrtf(pcSquare(direction.x) + pcSquare(direction.y) + pcSquare(direction.z));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (length != 0.0f) {
+         direction.x *= 1.0f / length;
+         direction.y *= 1.0f / length;
+@@ -1191,7 +1191,7 @@
+     direction.x = m_arbitraryPoint.x - m_position.x;
+     direction.y = m_arbitraryPoint.y - m_position.y;
+     direction.z = m_arbitraryPoint.z - m_position.z;
+-    float length = sqrtf(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
++    float length = sqrtf(pcSquare(direction.x) + pcSquare(direction.y) + pcSquare(direction.z));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (length != 0.0f) {
+         direction.x *= 1.0f / length;
+         direction.y *= 1.0f / length;
+@@ -1271,7 +1271,7 @@
+     direction.x = m_position.x - m_arbitraryPoint.x;
+     direction.y = m_position.y - m_arbitraryPoint.y;
+     direction.z = m_position.z - m_arbitraryPoint.z;
+-    float length = sqrtf(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
++    float length = sqrtf(pcSquare(direction.x) + pcSquare(direction.y) + pcSquare(direction.z));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (length != 0.0f) {
+         direction.x *= 1.0f / length;
+         direction.y *= 1.0f / length;
+@@ -1344,7 +1344,7 @@
+     direction.x = position.x - m_walkDestination.x;
+     direction.y = position.y - m_walkDestination.y;
+     direction.z = position.z - m_walkDestination.z;
+-    float length = sqrtf(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
++    float length = sqrtf(pcSquare(direction.x) + pcSquare(direction.y) + pcSquare(direction.z));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (length != 0.0f) {
+         direction.x *= 1.0f / length;
+         direction.y *= 1.0f / length;
+@@ -2273,8 +2273,8 @@
+     direction.x -= eye.x;
+     direction.y -= eye.y;
+     direction.z -= eye.z;
+-    direction.Normalize();
+-    look.Normalize();
++    direction.NormalizeUnfused();  // PC: unfused, as MWCC (pcSquare)
++    look.NormalizeUnfused();  // PC: unfused, as MWCC (pcSquare)
+     float dot = direction.x * look.x + direction.y * look.y + direction.z * look.z;
+     if (dot < (float)cos(angle))
+         return false;
+@@ -2469,8 +2469,8 @@
+     float sideways = m_seekDirection.x;
+     m_seekDirection.x = m_seekDirection.y;
+     m_seekDirection.y = -sideways;
+-    float length = sqrtf(m_seekDirection.x * m_seekDirection.x + m_seekDirection.y * m_seekDirection.y +
+-                         m_seekDirection.z * m_seekDirection.z);
++    float length = sqrtf(pcSquare(m_seekDirection.x) + pcSquare(m_seekDirection.y) +  // PC: unfused, as MWCC squares a value from memory (pcSquare)
++                         pcSquare(m_seekDirection.z));
+     if (length != 0.0f) {
+         m_seekDirection.x *= 1.0f / length;
+         m_seekDirection.y *= 1.0f / length;
+@@ -2592,7 +2592,7 @@
+                 delta.d.v[0] = m_target->m_position.x - position.x;
+                 delta.d.v[1] = m_target->m_position.y - position.y;
+                 delta.d.v[2] = m_target->m_position.z - position.z;
+-                delta.Normalize();
++                delta.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+                 if (delta.Dot(forward) < 0.866f)
+                     continue;
+             }
+@@ -2639,7 +2639,7 @@
+         delta.d.v[0] = m_target->m_position.x - position.x;
+         delta.d.v[1] = m_target->m_position.y - position.y;
+         delta.d.v[2] = m_target->m_position.z - position.z;
+-        delta.Normalize();
++        delta.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+         if (delta.Dot(forward) < 0.866f)
+             return true;
+     }

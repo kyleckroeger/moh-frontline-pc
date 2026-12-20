@@ -488,6 +488,24 @@
          }
          break;
      case 10:
+@@ -2580,7 +2585,7 @@
+             node->GetPosition(targetPos);
+             isFloat = true;
+             selfPos -= targetPos;
+-            fresult = sqrtf(selfPos.d.v[0] * selfPos.d.v[0] + selfPos.d.v[1] * selfPos.d.v[1] + selfPos.d.v[2] * selfPos.d.v[2]);
++            fresult = sqrtf(pcSquare(selfPos.d.v[0]) + pcSquare(selfPos.d.v[1]) + pcSquare(selfPos.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+         }
+         break;
+     case 12:
+@@ -2754,7 +2759,7 @@
+                     selfPos.Set(pos.x, pos.y, pos.z);
+                     node->GetPosition(targetPos);
+                     selfPos -= targetPos;
+-                    fresult = sqrtf(selfPos.d.v[0] * selfPos.d.v[0] + selfPos.d.v[1] * selfPos.d.v[1] + selfPos.d.v[2] * selfPos.d.v[2]);
++                    fresult = sqrtf(pcSquare(selfPos.d.v[0]) + pcSquare(selfPos.d.v[1]) + pcSquare(selfPos.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+                 }
+             }
+         }
 @@ -2808,14 +2813,14 @@
      case 29:
          if (self)
@@ -656,6 +674,15 @@
          break;
      }
      switch (info) {
+@@ -3819,7 +3824,7 @@
+         g_pBSObject->basic->GetSceneNode()->GetPosition(position);
+         CVector3 dir(waypoint->core.position[0], waypoint->core.position[1], waypoint->core.position[2]);
+         dir -= position;
+-        dir.Normalize();
++        dir.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+         float ahead = front.Dot(dir);
+         float side = right.Dot(dir);
+         if (side < 0.7071f)
 @@ -3871,7 +3876,7 @@
      case 4: {
          ((ISceneNode*)object)->GetAIDoodad();
@@ -701,6 +728,18 @@
      *stack -= g_pBuiltInFunctions[g_iCurrentBIFIndex].argumentCount;
  }
  
+@@ -4285,9 +4290,9 @@
+     CVector3 up(0.0f, 0.0f, 1.0f);
+     CVector3 side;
+     side.Cross(dir, up);
+-    side.Unitize();
++    side.UnitizeFused();  // PC: fused, as MWCC does for a vector in registers
+     up.Cross(side, dir);
+-    up.Unitize();
++    up.UnitizeFused();  // PC: fused, as MWCC does for a vector in registers
+     float spread = 0.5f * accuracy;
+     float a = MathFunRandomReal(-spread, spread);
+     float b = MathFunRandomReal(-spread, spread);
 @@ -4302,8 +4307,8 @@
      int count = g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount;
      int crc = *(*stack - (count - 1));
