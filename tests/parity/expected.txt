@@ -11,14 +11,14 @@
 # counts more pad reads on the port. The routes wait for input at absolute updates, so the menus
 # line up again and every level starts at the same update as in Dolphin.
 #
-# The first differences below are floats that grow from there (the player's position); integers and
-# events match up to them. MWCC 1.3.2 doesn't fuse a product that is a common subexpression (the square
-# of a value it loads in the same expression, or a product it reuses), while clang fuses within an
-# expression: the squares in the fp_contract files were checked one by one against the original's code
-# and written pcSquare, pcMul or with CVector3's ...Fused forms where they differed. Three results that
-# depend on what memory held before then made 26 routes match to the end (the PC hazards list of the
-# decomp): shared animation transition records that the original swaps once per pointer, the stale stack
-# word GetWayPointInfo's info 4 returns, and the explosion's hit block that the copy reuses.
+# Every route matches the original's trace to its end. Floats are compared exactly: MWCC 1.3.2
+# doesn't fuse a product that is a common subexpression (the square of a value it loads in the same
+# expression, or a product it reuses), while clang fuses within an expression, so the products in the
+# fp_contract files were checked against the original's code and written pcSquare, pcMul or with
+# CVector3's ...Fused forms where they differed. Three results of the original depend on what memory
+# held before, and the port reproduces them (the PC hazards list of the decomp): shared animation
+# transition records that it swaps once per pointer, the stale stack word GetWayPointInfo's info 4
+# returns, and the explosion's hit block that its copy reuses.
 m1_opening shift 3 +5
 route_1_2 shift 3 +5
 route_1_4 shift 3 +5
@@ -48,7 +48,3 @@ route_7_7 shift 3 +5
 route_7_8 shift 3 +5
 route_menu shift 3 +5
 route_quit_1_2 shift 3 +5
-
-route_1_4 first 8 5700
-route_2_2 first 8 5400
-route_7_3 first 6 5850

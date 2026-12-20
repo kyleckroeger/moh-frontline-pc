@@ -21,7 +21,27 @@
      float fB0 = m_dir.Dot(kDiff);
      float fB1 = -other.m_dir.Dot(kDiff);
      float fC = kDiff.Dot(kDiff);
-@@ -268,7 +270,7 @@
+@@ -232,7 +234,8 @@
+                     fSqrDist = fA00 + fA11 + fC + 2.0f * (fA01 + fB0 + fB1);
+                 } else {
+                     fT = -fTmp / fA01;
+-                    fSqrDist = fA00 + 2.0f * fB0 + fC + fT * (fA11 * fT + 2.0f * (fA01 + fB1));
++                    // PC: as MWCC, which adds the outer product unfused (pcMul)
++                    fSqrDist = fA00 + 2.0f * fB0 + fC + pcMul(fT, fA11 * fT + 2.0f * (fA01 + fB1));
+                 }
+             }
+         } else {
+@@ -251,7 +254,8 @@
+                     fSqrDist = fA11 + 2.0f * fB1 + fC;
+                 } else {
+                     fT = -fB0 / fA01;
+-                    fSqrDist = fC + fT * (2.0f * fB1 + fA11 * fT);
++                    // PC: as MWCC, which rounds both products and fuses only 2.0f * fB1 (pcMul)
++                    fSqrDist = fC + pcMul(fT, 2.0f * fB1 + pcMul(fA11, fT));
+                 }
+             }
+         }
+@@ -268,7 +272,7 @@
          diff.d.v[0] = point.d.v[0] - m_start.d.v[0];
          diff.d.v[1] = point.d.v[1] - m_start.d.v[1];
          diff.d.v[2] = point.d.v[2] - m_start.d.v[2];
