@@ -17,9 +17,10 @@
 // The weapon in hand is drawn fixed to the view (AuroraSetViewLocked), so it is blended in eye space as it is: X0 =
 // MV_{N-1}. Skinned objects' bones are blended slot by slot: each is a matrix of its own.
 //
-// What is blended: props, vehicles and their parts (PC_DRAW_STATIC) and soldiers and the weapon (PC_DRAW_SKINNED).
-// Not: the world and decals (they follow the camera, which isn't blended), the sky (it only turns), particles,
-// tracers and morphing faces (their vertices are rebuilt by the CPU each update: a later phase). Nor what didn't move.
+// What is blended: props, vehicles and their parts (PC_DRAW_STATIC), soldiers and the weapon (PC_DRAW_SKINNED) and
+// particle systems' emitters (PC_DRAW_PARTICLES). Not: the world and decals (they follow the camera, which isn't
+// blended), the sky (it only turns), tracers (drawn in the world). Nor what didn't move. The vertices that particles,
+// tracers and morphing faces rebuild on the CPU each update are moved by vertex_blend.cpp, in the same redraws.
 //
 // Whole objects or nothing: blocks are grouped by the node that drew them (the tag's object bits), and an object isn't
 // blended at all if one of its matrices moved more than kWorldLimits allow in one update (2 units, 45 degrees: from
@@ -46,6 +47,7 @@
 
 #include "blend_math.hpp"
 #include "smooth_view.hpp"
+#include "vertex_blend.hpp"
 
 #include <pc/draw_tag.h>
 
@@ -287,7 +289,8 @@ void load(const float (*m)[4], double out[3][4]) {
 
 bool blendable(const AuroraDrawBlock& block) {
   const uint32_t kind = static_cast<uint32_t>(block.tag >> 56);
-  return (kind == PC_DRAW_STATIC || kind == PC_DRAW_SKINNED) && (block.tag & ((uint64_t{1} << 56) - 1)) != 0 &&
+  return (kind == PC_DRAW_STATIC || kind == PC_DRAW_SKINNED || kind == PC_DRAW_PARTICLES) &&
+         (block.tag & ((uint64_t{1} << 56) - 1)) != 0 &&
          (block.flags & AURORA_BLOCK_PERSPECTIVE) && !(block.flags & AURORA_BLOCK_ROTATION_ONLY) &&
          block.uniforms >= 0 && block.posLoaded != 0;
 }
@@ -710,7 +713,9 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
   }
 }
 
-bool objectBlendPending(unsigned frame) { return g_on && frame == g_planFrame && !g_copies.empty(); }
+bool objectBlendPending(unsigned frame) {
+  return g_on && frame == g_planFrame && (!g_copies.empty() || vertexBlendPending(frame));
+}
 
 const std::vector<CarriedSample>& carriedSamples() { return g_carriedSamples; }
 
@@ -784,6 +789,7 @@ uint32_t writeObjectBlend(unsigned frame, double alpha) {
   }
   alpha = std::clamp(alpha, 0.0, 1.0);
   const Timer timer{g_times.writeUs, g_times.writeMaxUs, g_times.writes};
+  writeVertexBlend(frame, alpha);  // particles, tracers and faces
   g_writtenBlocks += g_counts.blocks;
   // At alpha 1 the frame's own floats, as they were: the picture is the game's.
   const bool own = alpha >= 1.0;

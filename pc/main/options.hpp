@@ -47,6 +47,7 @@ struct Options {
   bool smoothMotionGiven = false;  // on the command line; else settings.ini's smooth_motion
   bool extrapolateMotion = false;  // the camera ahead of the last update
   bool blendCamera = false;        // the camera blended too, for comparison
+  bool holdVertices = false;       // particles, tracers and faces not blended, for comparison
   bool holdCamera = false;         // the camera held even while riding, for comparison
   bool blendTestObjects = true;    // what --blend-test moves (--blend-test-what)
   bool blendTestCamera = true;

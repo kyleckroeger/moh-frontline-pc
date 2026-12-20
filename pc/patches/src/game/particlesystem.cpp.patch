@@ -26,19 +26,94 @@
          Node* next;
          unsigned char unknown[12];
      };
-@@ -1178,6 +1179,7 @@
+@@ -894,6 +895,7 @@
+ }
+ 
+ void CParticleSystemManager::BeginUpdate(float dt) {
++    pcParticleUpdate(dt);  // PC: for the update before's corners (pc/draw_tag.h)
+     g_bPaused = dt > 0.0f;
+     m_currentTicks += dt;
+     CObjectPool<CInstancedParticleSystem>::Node* node = m_instanced.m_used;
+@@ -1096,7 +1098,12 @@
+ 
+     g_CurrentSeed = seed;
+     float zero = 0.0f, one = 1.0f;
++    /* PC: with --smooth-motion, each particle's corners an update before too (pc/draw_tag.h): the same particle, the
++       same random numbers, at the time of the update before. */
++    const float pcStep = pcVertexFromOn ? pcParticleStep(now) : 0.0f;
+     for (int gen = (int)m_emitTicks; (float)gen <= endTime; gen += delay) {
++        /* PC: a generation emitted since the update before has no place then: it appears where it is. */
++        const bool pcFrom = pcStep > 0.0f && seconds - pcStep / 60.0f >= 0.0f;
+         float emit2 = emitTime * emitTime;
+         float seconds2 = seconds * seconds;
+         force.Scale(drift, seconds2);
+@@ -1122,7 +1129,8 @@
+             ((float*)&color)[3] = youth * (birth.d.v[3] + ((float*)&birthRange)[3] * mixA) + age * (((float*)&deathBase)[3] + ((float*)&deathRange)[3] * mixB);
+             size.d.v[0] = sizeLow.d.v[0] + ((float*)&sizeRange)[0] * RandomFloat();
+             size.d.v[1] = sizeLow.d.v[1] + sizeRange.d.v[1] * RandomFloat();
+-            float angle = age * (rotLow + rotRange * RandomFloat());
++            float pcRot = rotLow + rotRange * RandomFloat();  // PC: kept for the update before's angle
++            float angle = age * pcRot;
+             ((float*)&centre)[0] = ((float*)&offset)[0] + (((float*)&spawn)[0] + (vel.d.v[0] * seconds + force.d.v[0]));
+             ((float*)&centre)[1] = ((float*)&offset)[1] + (((float*)&spawn)[1] + (vel.d.v[1] * seconds + force.d.v[1]));
+             ((float*)&centre)[2] = offset.d.v[2] + (spawn.d.v[2] + (((float*)&vel)[2] * seconds + ((float*)&force)[2]));
+@@ -1175,9 +1183,50 @@
+             z0 = ((float*)&centre)[2] - ((float*)&a)[2];
+             z1 = ((float*)&centre)[2] + ((float*)&a)[2];
+             Quad(x0, y0, z0, x1, y1, z1, x1, y1, z1, x0, y0, z0, b, color, zero, one);
++            if (pcFrom) {
++                /* PC: the same corners at the update before's time, as above */
++                const float s1 = seconds - pcStep / 60.0f;
++                const float g1 = age - pcStep / life;
++                const float k1 = s1 * s1;
++                const float scale1 = 0.5f * (growth * g1 + 1.0f);
++                float c1[3], a1[3], b1[3];
++                for (int k = 0; k < 3; k++)
++                    c1[k] = ((float*)&offset)[k] + (((float*)&spawn)[k] + (((float*)&vel)[k] * s1 + ((float*)&drift)[k] * k1));
++                if (!rotate) {
++                    for (int k = 0; k < 3; k++) {
++                        a1[k] = ((float*)&right)[k] * (scale1 * ((float*)&size)[0]);
++                        b1[k] = ((float*)&up)[k] * (scale1 * ((float*)&size)[1]);
++                    }
++                } else {
++                    float angle1 = g1 * pcRot;
++                    float sn = sin(angle1), cs = cos(angle1), t = 1.0f - cs;
++                    const float* ax = (float*)&axis;
++                    float m1[3][3] = {
++                        {t * ax[0] * ax[0] + cs, t * ax[0] * ax[1] - sn * ax[2], t * ax[0] * ax[2] + sn * ax[1]},
++                        {t * ax[0] * ax[1] + sn * ax[2], t * ax[1] * ax[1] + cs, t * ax[1] * ax[2] - sn * ax[0]},
++                        {t * ax[0] * ax[2] - sn * ax[1], t * ax[1] * ax[2] + sn * ax[0], t * ax[2] * ax[2] + cs}};
++                    const float* r = (float*)&right;
++                    const float* u = (float*)&up;
++                    for (int k = 0; k < 3; k++) {
++                        a1[k] = scale1 * ((float*)&size)[0] * (r[0] * m1[k][0] + r[1] * m1[k][1] + r[2] * m1[k][2]);
++                        b1[k] = scale1 * ((float*)&size)[1] * (u[0] * m1[k][0] + u[1] * m1[k][1] + u[2] * m1[k][2]);
++                    }
++                }
++                float q[12];
++                for (int k = 0; k < 3; k++) {
++                    q[k] = c1[k] - a1[k] + b1[k];
++                    q[3 + k] = c1[k] + a1[k] + b1[k];
++                    q[6 + k] = c1[k] + a1[k] - b1[k];
++                    q[9 + k] = c1[k] - a1[k] - b1[k];
++                }
++                pcVertexFromQuad(q);
++            }
  
              g_ParticleCounter++;
          }
 +        GXEnd();
++        if (pcFrom)
++            pcVertexFromFlush(count * 4, (u32)gen);  // PC
          seconds += secondsStep;
          age += ageStep;
          emitTime += emitStep;
-@@ -1197,7 +1199,9 @@
+@@ -1197,7 +1246,10 @@
          load = false;
      if (load)
          m_textureBin->m_texture.Load(packet, 0);
-+    pcDrawObject(this, PC_DRAW_PARTICLES, pc::stableAddr32(m_textureBin));  // PC: the system is its own bin
++    /* PC: the system is its own bin; its start time tells a system from the pool used again from the one before */
++    pcDrawObject(this, PC_DRAW_PARTICLES, pc::stableAddr32(m_textureBin) ^ pcFloatBits(m_activationTicks));
      RenderSystem(packet);
 +    pcDrawUntag();  // PC
  }

@@ -82,6 +82,8 @@ first run (README: Controls).
   --blend-camera     with --smooth-motion, for comparison: move the camera between updates too, as
                      objects (one update late), always, not only while riding
   --hold-camera      with --smooth-motion, for comparison: hold the camera's position even while riding
+  --hold-vertices    with --smooth-motion, for comparison: leave particles, tracers and faces as each
+                     update drew them (their vertices step 60 times a second)
   --motion-log FILE  write each game frame's camera position, how far it moved and any cut to FILE
   --block-log FILE   with --smooth-motion: write each game frame's draws, how many carry the object they
                      draw and match the frame before's, to FILE, and at exit how far objects moved
@@ -403,6 +405,8 @@ Options parseOptions(int argc, char** argv) {
       o.smoothMotionGiven = true;
     } else if (arg == "--extrapolate-motion") {
       o.extrapolateMotion = true;
+    } else if (arg == "--hold-vertices") {
+      o.holdVertices = true;
     } else if (arg == "--blend-camera") {
       o.blendCamera = true;
       o.smoothMotion = true;

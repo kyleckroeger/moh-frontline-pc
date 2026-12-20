@@ -29,6 +29,7 @@
 
 #include "object_blend.hpp"
 #include "smooth_view.hpp"
+#include "vertex_blend.hpp"
 
 #include <aurora/aurora.h>
 #include <dolphin/gx/GXAurora.h>
@@ -511,6 +512,7 @@ void printDistributions(std::FILE* out, const Totals& counts, const Distribution
 // Render worker: a finished frame's blocks, matched with the frame before's.
 void blockHook(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev) {
   planObjectBlend(frame, prev);
+  planVertexBlend(frame, prev, lastBlendCounts().cut);
   if (g_log == nullptr && !g_latency) {
     return;  // nothing to count for
   }
@@ -690,6 +692,7 @@ void blockHook(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev) {
         std::fprintf(g_log, "#reject,%u,%06x,%u,%u,%.4g,%.4g,%016llx\n", known ? info.frame : 0u, r.object, r.reason,
                      r.kind, r.move, r.turn, static_cast<unsigned long long>(r.tag));
       }
+      printVertexBlendLine(g_log, known ? info.frame : 0u);
     }
     for (const Delta& delta : g_deltas) {
       if (delta.category != kWeapon && (delta.move > kJumpMove || delta.turn > kJumpTurn)) {
@@ -778,9 +781,13 @@ void finishDrawTags(unsigned lastFrame) {
   printSummary(stderr, g_totals, "");
   printDistributions(stderr, g_totals, g_distributions, "");
   printBlendChecks(stderr);
+  printVertexJudder(stderr, "");
+  printLightSteps(stderr, "");
   if (g_log != nullptr) {
     printSummary(g_log, g_totals, "# ");
     printDistributions(g_log, g_totals, g_distributions, "# ");
+    printVertexJudder(g_log, "# ");
+    printLightSteps(g_log, "# ");
     std::fclose(g_log);
     g_log = nullptr;
   }
@@ -790,6 +797,7 @@ void finishDrawTags(unsigned lastFrame) {
 
 extern "C" void pcDrawBeginImpl(void) {
   using namespace pc;
+  lightFrame();
   g_node = nullptr;
   g_packets.nextFrame();
   g_draws.nextFrame();

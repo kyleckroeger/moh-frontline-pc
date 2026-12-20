@@ -68,6 +68,7 @@
 #include "blend_math.hpp"
 #include "mouse.hpp"
 #include "object_blend.hpp"
+#include "vertex_blend.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/gfx.h>
@@ -380,6 +381,11 @@ void printLatency(int64_t t) {
                  static_cast<long long>(g_blendBins[3]), static_cast<long long>(g_blendBins[4]),
                  static_cast<long long>(g_blendBackwards), times.planUs, times.planMaxUs, times.writeUs,
                  times.writeMaxUs, times.blocksPerWrite);
+    const VertexBlendTimes vertex = takeVertexBlendTimes();
+    if (vertex.plans != 0) {
+      std::fprintf(stderr, "vertices: planning %.1f us a game frame (%.1f at most), %.0f vertices moved\n",
+                   vertex.planUs, vertex.planMaxUs, vertex.verticesPerPlan);
+    }
   }
   if (objectBlendOn() && g_carriedFrames > 0) {
     std::fprintf(stderr,

@@ -1,5 +1,5 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..844baf1 100644
+index ac91e99..b872084 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
 @@ -158,6 +158,9 @@ typedef struct {
@@ -49,7 +49,7 @@ index ac91e99..844baf1 100644
  } AuroraConfig;
  
  typedef struct {
-@@ -198,6 +231,124 @@ const AuroraEvent* aurora_update();
+@@ -198,6 +231,174 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -162,7 +162,57 @@ index ac91e99..844baf1 100644
 +  const AuroraBlockHashes* hashes;  // one for each of uniforms
 +  uint32_t uniformCount;
 +  uint32_t matchNs;  // how long numbering and matching took
++  // Tagged draws whose positions are in their vertices (GX_DIRECT): particles, tracers, morphing faces.
++  const struct AuroraVertexDraw* vertexDraws;
++  uint32_t vertexDrawCount;
++  const uint8_t* vertexBytes;  // their vertices as drawn (big-endian, as the GPU reads them)
++  const float* vertexFrom;     // AuroraSetVertexFrom's positions, 3 floats a vertex
 +} AuroraBlockFrame;
++/* A tagged draw with direct positions, recorded with the block table. Its vertices are `vtxCount` of `stride` bytes at
++ * `offset` in the vertex buffer, as AuroraBlockFrame.vertexBytes holds them from `bytes` on. */
++typedef struct AuroraVertexDraw {
++  uint64_t tag;
++  int32_t block;       // the uniform block it draws with, in AuroraBlockFrame.blocks; -1 if none
++  uint32_t offset;     // in the vertex buffer, bytes
++  uint32_t bytes;      // in AuroraBlockFrame.vertexBytes; UINT32_MAX if not kept (aurora_keep_vertex_from_bytes)
++  uint32_t vtxCount;
++  int32_t from;        // AuroraSetVertexFrom: its positions before, from AuroraBlockFrame.vertexFrom[3 * from]; else -1
++  uint32_t fromKey;    // and the key given with them
++  uint16_t stride;
++  uint8_t posOffset;   // the position's offset in a vertex
++  uint8_t posType;     // GXCompType
++  uint8_t posCount;    // components: 2 or 3
++  uint8_t posFrac;
++  uint8_t nrmOffset;   // the normal's, 0xFF if it has no direct normal (GX_NRM_XYZ)
++  uint8_t nrmType;
++  uint8_t prim;        // GXPrimitive
++} AuroraVertexDraw;
++/** From a replay hook or a replay test hook, as it returns true for a redraw, like aurora_replay_copy: also move
++ * vertices in the frame's vertex buffer, each from `from` to where the frame drew it at `alpha` (1: exactly as drawn).
++ * A lerp writes `count` values a vertex for `vertices` vertices, `stride` bytes apart, from byte `dst` on.
++ * AURORA_LERP_F32: big-endian floats (dst a multiple of 4); AURORA_LERP_S16: big-endian 16-bit integers, rounded, at
++ * any byte. Its `from` values are `data` (floats) from `src` on, `count` a vertex. Where the frame drew them is read on
++ * the GPU, from the vertices themselves, by the first redraw that uses these lerps. `lerps` and `data` are read only
++ * when `id` differs from the last call's, so a hook keeps them for all the redraws of a frame, and passes a new id for
++ * each new frame. The lerps stay in the vertex buffer: a later redraw of the same frame must lerp again, or at alpha 1. */
++#define AURORA_LERP_F32 0u
++#define AURORA_LERP_S16 1u
++typedef struct AuroraVertexLerp {
++  uint32_t dst;
++  uint32_t src;
++  uint32_t vertices;
++  uint16_t stride;
++  uint8_t count;
++  uint8_t type;
++} AuroraVertexLerp;
++/** The block table keeps no copy of the vertices of a draw given AuroraSetVertexFrom (its AuroraVertexDraw.bytes is
++ * then UINT32_MAX), unless this is set, to measure them. */
++void aurora_keep_vertex_from_bytes(bool keep);
++/** Which draws AuroraBlockFrame.vertexDraws holds: bit k set for draws whose AuroraSetDrawTag tag has k in its top
++ * byte (k < 32). None by default. */
++void aurora_record_vertex_draws(uint32_t kinds);
++void aurora_replay_vertex_lerp(const AuroraVertexLerp* lerps, uint32_t count, uint64_t id, const float* data,
++                               uint32_t floats, float alpha);
 +typedef void (*AuroraBlockHook)(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev);
 +void aurora_set_block_hook(AuroraBlockHook hook);
 +
@@ -218,7 +268,7 @@ index 94504b1..995aa0a 100644
  #ifdef __cplusplus
  }
 diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
-index 60a64be..9da3e76 100644
+index 60a64be..8ff48d4 100644
 --- a/include/dolphin/gx/GXAurora.h
 +++ b/include/dolphin/gx/GXAurora.h
 @@ -13,6 +13,29 @@ extern "C" {
@@ -251,7 +301,7 @@ index 60a64be..9da3e76 100644
  /**
   * Sets the actual render viewport in native framebuffer coordinates.
   * Must be followed by six f32 values: left, top, width, height, nearz, farz.
-@@ -111,6 +134,28 @@ extern "C" {
+@@ -111,6 +134,32 @@ extern "C" {
  /** Sets whether subsequent draws wait for pipeline compilation. Followed by a u8 boolean. */
  #define GX_AURORA_SET_DRAWS_BLOCKING 0x0042
  
@@ -277,10 +327,14 @@ index 60a64be..9da3e76 100644
 +/** Saves (0) or puts back (1) the command processor's GX state (AuroraGXSandboxBegin and End). Followed by a u8. */
 +#define GX_AURORA_STATE_SAVE_RESTORE 0x0048
 +
++/** The positions the last draw's vertices had an update before (AuroraSetVertexFrom). Followed by a u32 key, a u32
++ * count and count * 3 floats in the host's byte order. */
++#define GX_AURORA_SET_VERTEX_FROM 0x0049
++
  /**
   * Asynchronous readback of EFB points.
   *
-@@ -202,6 +247,37 @@ void AuroraGXSync(void);
+@@ -202,6 +251,44 @@ void AuroraGXSync(void);
   */
  void AuroraSetDrawsBlocking(bool blocking);
  
@@ -312,6 +366,13 @@ index 60a64be..9da3e76 100644
 +void AuroraGXSandboxBegin(void);
 +void AuroraGXSandboxEnd(void);
 +
++/**
++ * For the block table (aurora_set_block_hook): the positions the vertices of the last draw had an update before, 3
++ * floats each, for redraws between updates to move them from. Only for a tagged draw with direct float positions,
++ * made just before, with `count` vertices; otherwise ignored. `key` is the caller's, handed back with them.
++ */
++void AuroraSetVertexFrom(const f32* positions, u32 count, u32 key);
++
 +/** Leaves out the draws and EFB clears that follow, while following every other GX state change. Defaults to false. */
 +void AuroraSetDiscardDraws(bool discard);
 +
@@ -319,7 +380,7 @@ index 60a64be..9da3e76 100644
   * Sets the actual render viewport in native framebuffer coordinates.
   * Overrides the automatically scaled values set by the logical GXSetViewport.
 diff --git a/lib/aurora.cpp b/lib/aurora.cpp
-index 0806828..f36d664 100644
+index 0806828..4d74d32 100644
 --- a/lib/aurora.cpp
 +++ b/lib/aurora.cpp
 @@ -1,3 +1,4 @@
@@ -347,7 +408,7 @@ index 0806828..f36d664 100644
    gfx::end_frame([](wgpu::CommandEncoder& encoder, std::vector<gfx::AfterSubmitCallback> callbacks) {
      constexpr wgpu::CommandBufferDescriptor cmdBufDescriptor{.label = "Redraw command buffer"};
      const auto commands = encoder.Finish(&cmdBufDescriptor);
-@@ -361,6 +366,19 @@ void aurora_shutdown() { aurora::shutdown(); }
+@@ -361,6 +366,25 @@ void aurora_shutdown() { aurora::shutdown(); }
  const AuroraEvent* aurora_update() { return aurora::update(); }
  bool aurora_begin_frame() { return aurora::begin_frame(); }
  void aurora_end_frame() { aurora::end_frame(); }
@@ -363,6 +424,12 @@ index 0806828..f36d664 100644
 +void aurora_replay_copy(const AuroraReplayCopy* copies, uint32_t count, uint64_t copiesId, const void* data,
 +                        uint32_t size) {
 +  aurora::gfx::replay_copy(copies, count, copiesId, data, size);
++}
++void aurora_keep_vertex_from_bytes(bool keep) { aurora::gfx::keep_vertex_from_bytes(keep); }
++void aurora_record_vertex_draws(uint32_t kinds) { aurora::gfx::record_vertex_draws(kinds); }
++void aurora_replay_vertex_lerp(const AuroraVertexLerp* lerps, uint32_t count, uint64_t id, const float* data,
++                               uint32_t floats, float alpha) {
++  aurora::gfx::replay_vertex_lerp(lerps, count, id, data, floats, alpha);
 +}
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
@@ -381,10 +448,10 @@ index 24b537e..c87a7f9 100644
      Log.error("Failed to open file at idx: {}", fileNo);
  
 diff --git a/lib/dolphin/gx/GXAurora.cpp b/lib/dolphin/gx/GXAurora.cpp
-index 6cfb354..8805d17 100644
+index 6cfb354..9185e8d 100644
 --- a/lib/dolphin/gx/GXAurora.cpp
 +++ b/lib/dolphin/gx/GXAurora.cpp
-@@ -56,6 +56,55 @@ void AuroraSetDrawsBlocking(bool blocking) {
+@@ -56,6 +56,62 @@ void AuroraSetDrawsBlocking(bool blocking) {
    GX_WRITE_U8(blocking);
  }
  
@@ -430,6 +497,13 @@ index 6cfb354..8805d17 100644
 +void AuroraSetDiscardDraws(bool discard) {
 +  GX_WRITE_AURORA(GX_AURORA_SET_DISCARD_DRAWS);
 +  GX_WRITE_U8(discard);
++}
++
++void AuroraSetVertexFrom(const f32* positions, u32 count, u32 key) {
++  GX_WRITE_AURORA(GX_AURORA_SET_VERTEX_FROM);
++  GX_WRITE_U32(key);
++  GX_WRITE_U32(count);
++  aurora::gx::fifo::write_data(positions, count * 3 * sizeof(f32));
 +}
 +
 +void AuroraSetDrawTag(u64 tag) {
@@ -613,7 +687,7 @@ index 1920bc8..63160c2 100644
  void encode_op(wgpu::CommandEncoder& encoder, FramePacket& frame, const FrameOp& op);
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..5b7ec5d 100644
+index 82e25ea..f8cd41a 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -623,7 +697,7 @@ index 82e25ea..5b7ec5d 100644
  #include "pipeline_cache.hpp"
  #include "readback/readback.hpp"
  #include "recording.hpp"
-@@ -213,6 +214,669 @@ void pace_frame_start() {
+@@ -213,6 +214,881 @@ void pace_frame_start() {
    }
  }
  
@@ -772,6 +846,16 @@ index 82e25ea..5b7ec5d 100644
 +  uint32_t size = 0;
 +};
 +std::optional<ReplayCopies> g_replayCopies;
++// aurora_replay_vertex_lerp: the hook's vertex lerps for the redraw it is asking for.
++struct ReplayLerps {
++  const AuroraVertexLerp* lerps = nullptr;
++  uint32_t count = 0;
++  uint64_t id = 0;
++  const float* data = nullptr;
++  uint32_t floats = 0;
++  float alpha = 1.0f;
++};
++std::optional<ReplayLerps> g_replayLerps;
 +
 +// A redraw's changes to the frame's uniforms are made on the GPU, by one compute dispatch: every perspective
 +// projection times the fix, and the hook's copies. Hundreds of small buffer writes or copies a redraw (a projection
@@ -781,8 +865,87 @@ index 82e25ea..5b7ec5d 100644
 +constexpr char ReplayScatterSource[] = R"(
 +@group(0) @binding(0) var<storage, read_write> uniforms: array<u32>;
 +@group(0) @binding(1) var<storage, read> input: array<u32>;
++@group(0) @binding(2) var<storage, read_write> verts: array<u32>;
++@group(0) @binding(3) var<storage, read_write> lerps: array<u32>;
 +
 +fn at(word: u32) -> f32 { return bitcast<f32>(input[word]); }
++
++fn bswap(v: u32) -> u32 {
++    return (v >> 24u) | ((v >> 8u) & 0xff00u) | ((v << 8u) & 0xff0000u) | (v << 24u);
++}
++
++fn set_byte(addr: u32, b: u32) {
++    let w = addr >> 2u;
++    let shift = (addr & 3u) * 8u;
++    verts[w] = (verts[w] & ~(0xffu << shift)) | ((b & 0xffu) << shift);
++}
++
++fn get_byte(addr: u32) -> u32 {
++    return (verts[addr >> 2u] >> ((addr & 3u) * 8u)) & 0xffu;
++}
++
++// aurora_replay_vertex_lerp. The lerps (6 words each), their from values (header word 39 on), and their to values
++// (word 40 on, at the same places): the vertices as the frame drew them, read by cs_snapshot before any lerp writes
++// them. F32 values are kept as drawn (big-endian), S16 ones as floats.
++fn snapshot_vertices(l: u32) {
++    let e = l * 6u;
++    let dst = lerps[e];
++    let src = input[40] + lerps[e + 1u];
++    let n = lerps[e + 2u];
++    let stride = lerps[e + 3u];
++    let count = lerps[e + 4u];
++    let kind = lerps[e + 5u];
++    for (var v = 0u; v < n; v++) {
++        for (var c = 0u; c < count; c++) {
++            if (kind == 0u) {
++                lerps[src + v * count + c] = verts[(dst + v * stride) / 4u + c];
++            } else {
++                let a = dst + v * stride + c * 2u;
++                let value = i32((get_byte(a) << 24u) | (get_byte(a + 1u) << 16u)) >> 16u;
++                lerps[src + v * count + c] = bitcast<u32>(f32(value));
++            }
++        }
++    }
++}
++
++// One lerp's vertices, from and to at alpha (header word 38).
++fn lerp_vertices(l: u32) {
++    let alpha = at(38u);
++    let e = l * 6u;
++    let dst = lerps[e];
++    let fromAt = input[39] + lerps[e + 1u];
++    let toAt = input[40] + lerps[e + 1u];
++    let n = lerps[e + 2u];
++    let stride = lerps[e + 3u];
++    let count = lerps[e + 4u];
++    let kind = lerps[e + 5u];
++    for (var v = 0u; v < n; v++) {
++        for (var c = 0u; c < count; c++) {
++            let i = v * count + c;
++            let a0 = bitcast<f32>(lerps[fromAt + i]);
++            let raw = lerps[toAt + i];
++            let a1 = bitcast<f32>(select(raw, bswap(raw), kind == 0u));
++            if (kind == 0u) {
++                // At alpha 1, exactly as drawn.
++                verts[(dst + v * stride) / 4u + c] = select(bswap(bitcast<u32>(a0 + (a1 - a0) * alpha)), raw, alpha >= 1.0);
++            } else {
++                let x = select(a0 + (a1 - a0) * alpha, a1, alpha >= 1.0);
++                let value = u32(i32(round(x))) & 0xffffu;
++                let a = dst + v * stride + c * 2u;
++                set_byte(a, value >> 8u);
++                set_byte(a + 1u, value);
++            }
++        }
++    }
++}
++
++@compute @workgroup_size(64, 1, 1)
++fn cs_snapshot(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
++    let index = id.y * groups.x * 64u + id.x;
++    if (index < input[37]) {
++        snapshot_vertices(index);
++    }
++}
 +
 +@compute @workgroup_size(64, 1, 1)
 +fn cs_main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
@@ -805,6 +968,9 @@ index 82e25ea..5b7ec5d 100644
 +    }
 +    let k = index - projCount;
 +    if (k >= input[34]) {
++        if (k - input[34] < input[37]) {
++            lerp_vertices(k - input[34]);
++        }
 +        return;
 +    }
 +    let e = input[35] + k * 3u;
@@ -819,9 +985,11 @@ index 82e25ea..5b7ec5d 100644
 +constexpr uint32_t ScatterHeaderWords = 64;
 +constexpr uint32_t ScatterProjectionWords = 18;  // dst, rotation only, the projection
 +constexpr uint32_t ScatterCopyWords = 3;         // dst, src, words
++constexpr uint32_t ScatterLerpWords = 6;         // AuroraVertexLerp
 +
 +struct ReplayScatter {
 +  wgpu::ComputePipeline pipeline;
++  wgpu::ComputePipeline snapshot;  // cs_snapshot
 +  wgpu::BindGroupLayout layout;
 +  wgpu::Buffer input;
 +  wgpu::BindGroup bindGroup;
@@ -833,6 +1001,15 @@ index 82e25ea..5b7ec5d 100644
 +  uint64_t copiesId = 0;
 +  uint32_t copyCount = 0;
 +  std::vector<uint32_t> staging;
++  // aurora_replay_vertex_lerp's lerps and their data, in a buffer of their own.
++  wgpu::Buffer lerps;
++  uint32_t lerpCapacity = 0;  // words
++  bool lerpsValid = false;
++  uint64_t lerpsId = 0;
++  uint32_t lerpCount = 0;
++  uint32_t lerpDataBase = 0;  // where the from values start, in words
++  uint32_t lerpToBase = 0;    // and the to values
++  bool snapshotDue = false;   // the to values are still to be read
 +};
 +ReplayScatter g_scatter;
 +
@@ -852,6 +1029,16 @@ index 82e25ea..5b7ec5d 100644
 +          .binding = 1,
 +          .visibility = wgpu::ShaderStage::Compute,
 +          .buffer = wgpu::BufferBindingLayout{.type = wgpu::BufferBindingType::ReadOnlyStorage},
++      },
++      wgpu::BindGroupLayoutEntry{
++          .binding = 2,
++          .visibility = wgpu::ShaderStage::Compute,
++          .buffer = wgpu::BufferBindingLayout{.type = wgpu::BufferBindingType::Storage},
++      },
++      wgpu::BindGroupLayoutEntry{
++          .binding = 3,
++          .visibility = wgpu::ShaderStage::Compute,
++          .buffer = wgpu::BufferBindingLayout{.type = wgpu::BufferBindingType::Storage},
 +      },
 +  };
 +  const wgpu::BindGroupLayoutDescriptor layoutDescriptor{
@@ -877,12 +1064,47 @@ index 82e25ea..5b7ec5d 100644
 +      .compute = wgpu::ComputeState{.module = module, .entryPoint = "cs_main"},
 +  };
 +  g_scatter.pipeline = g_device.CreateComputePipeline(&pipelineDescriptor);
++  const wgpu::ComputePipelineDescriptor snapshotDescriptor{
++      .label = "Replay Scatter Snapshot",
++      .layout = pipelineLayout,
++      .compute = wgpu::ComputeState{.module = module, .entryPoint = "cs_snapshot"},
++  };
++  g_scatter.snapshot = g_device.CreateComputePipeline(&snapshotDescriptor);
 +}
 +
-+// Room in `input` for this many words of data, projections and copies. Growing it loses what it held.
-+void reserve_scatter(uint32_t dataWords, uint32_t projections, uint32_t copies) {
++// Room in `input` for this many words of data, projections and copies, and in `lerps` for this many words. Growing
++// either loses what they held.
++void reserve_scatter(uint32_t dataWords, uint32_t projections, uint32_t copies, uint32_t lerpWords) {
++  if (dataWords <= g_scatter.dataCapacity && projections <= g_scatter.projectionCapacity &&
++      copies <= g_scatter.copyCapacity && lerpWords <= g_scatter.lerpCapacity && g_scatter.input) {
++    return;
++  }
++  if (lerpWords > g_scatter.lerpCapacity || !g_scatter.lerps) {
++    g_scatter.lerpCapacity = std::max(lerpWords + lerpWords / 2, 16384u);
++    const wgpu::BufferDescriptor lerpDescriptor{
++        .label = "Replay Scatter Lerps",
++        .usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst,
++        .size = static_cast<uint64_t>(g_scatter.lerpCapacity) * 4,
++    };
++    g_scatter.lerps = g_device.CreateBuffer(&lerpDescriptor);
++    g_scatter.lerpsValid = false;
++  }
 +  if (dataWords <= g_scatter.dataCapacity && projections <= g_scatter.projectionCapacity &&
 +      copies <= g_scatter.copyCapacity && g_scatter.input) {
++    // Only the lerps grew: the input keeps what it holds.
++    const std::array entries{
++        wgpu::BindGroupEntry{.binding = 0, .buffer = resources().uniformBuffer, .size = UniformBufferSize},
++        wgpu::BindGroupEntry{.binding = 1, .buffer = g_scatter.input, .size = g_scatter.input.GetSize()},
++        wgpu::BindGroupEntry{.binding = 2, .buffer = resources().vertexBuffer, .size = VertexBufferSize},
++        wgpu::BindGroupEntry{.binding = 3, .buffer = g_scatter.lerps, .size = g_scatter.lerps.GetSize()},
++    };
++    const wgpu::BindGroupDescriptor bindGroupDescriptor{
++        .label = "Replay Scatter Bind Group",
++        .layout = g_scatter.layout,
++        .entryCount = entries.size(),
++        .entries = entries.data(),
++    };
++    g_scatter.bindGroup = g_device.CreateBindGroup(&bindGroupDescriptor);
 +    return;
 +  }
 +  const auto grow = [](uint32_t need, uint32_t have, uint32_t least) {
@@ -900,6 +1122,8 @@ index 82e25ea..5b7ec5d 100644
 +  const std::array entries{
 +      wgpu::BindGroupEntry{.binding = 0, .buffer = resources().uniformBuffer, .size = UniformBufferSize},
 +      wgpu::BindGroupEntry{.binding = 1, .buffer = g_scatter.input, .size = descriptor.size},
++      wgpu::BindGroupEntry{.binding = 2, .buffer = resources().vertexBuffer, .size = VertexBufferSize},
++      wgpu::BindGroupEntry{.binding = 3, .buffer = g_scatter.lerps, .size = g_scatter.lerps.GetSize()},
 +  };
 +  const wgpu::BindGroupDescriptor bindGroupDescriptor{
 +      .label = "Replay Scatter Bind Group",
@@ -922,7 +1146,38 @@ index 82e25ea..5b7ec5d 100644
 +  const uint32_t copyCount = copies ? copies->count : 0;
 +  const uint32_t dataWords = copies ? (copies->size + 3) / 4 : 0;
 +  const auto projectionCount = static_cast<uint32_t>(frame.projections.size());
-+  reserve_scatter(dataWords, projectionCount, copyCount);
++  const auto& lerps = g_replayLerps;
++  // The lerps, their from values, and room for their to values.
++  const uint32_t lerpWords = lerps ? lerps->count * ScatterLerpWords + 2 * lerps->floats : 0;
++  reserve_scatter(dataWords, projectionCount, copyCount, lerpWords);
++  if (lerps && (!g_scatter.lerpsValid || g_scatter.lerpsId != lerps->id)) {
++    // Written once for all the redraws of a frame; the first of them reads the to values (cs_snapshot).
++    static std::vector<uint32_t> words;
++    words.resize(static_cast<size_t>(lerps->count) * ScatterLerpWords);
++    for (uint32_t i = 0; i < lerps->count; ++i) {
++      const auto& lerp = lerps->lerps[i];
++      uint32_t* out = words.data() + i * ScatterLerpWords;
++      out[0] = lerp.dst;
++      out[1] = lerp.src;
++      out[2] = lerp.vertices;
++      out[3] = lerp.stride;
++      out[4] = lerp.count;
++      out[5] = lerp.type;
++    }
++    if (!words.empty()) {
++      g_queue.WriteBuffer(g_scatter.lerps, 0, words.data(), words.size() * 4);
++    }
++    if (lerps->floats != 0) {
++      g_queue.WriteBuffer(g_scatter.lerps, static_cast<uint64_t>(words.size()) * 4, lerps->data,
++                          static_cast<uint64_t>(lerps->floats) * 4);
++    }
++    g_scatter.lerpsValid = true;
++    g_scatter.lerpsId = lerps->id;
++    g_scatter.lerpDataBase = lerps->count * ScatterLerpWords;
++    g_scatter.lerpToBase = g_scatter.lerpDataBase + lerps->floats;
++    g_scatter.snapshotDue = lerps->count != 0;
++  }
++  g_scatter.lerpCount = lerps ? lerps->count : 0;
 +  auto& staging = g_scatter.staging;
 +  if (g_scatter.projectionsFrame != frame.frameId) {
 +    staging.resize(static_cast<size_t>(projectionCount) * ScatterProjectionWords);
@@ -970,19 +1225,31 @@ index 82e25ea..5b7ec5d 100644
 +  staging[34] = g_scatter.copyCount;
 +  staging[35] = scatter_copy_base();
 +  staging[36] = ScatterHeaderWords;
++  staging[37] = g_scatter.lerpCount;
++  const float alpha = lerps ? lerps->alpha : 1.0f;
++  std::memcpy(&staging[38], &alpha, sizeof(alpha));
++  staging[39] = g_scatter.lerpDataBase;
++  staging[40] = g_scatter.lerpToBase;
 +  if (dataWords != 0) {
 +    std::memcpy(staging.data() + ScatterHeaderWords, copies->data, copies->size);
 +  }
 +  g_queue.WriteBuffer(g_scatter.input, 0, staging.data(), staging.size() * 4);
-+  const uint32_t threads = g_scatter.projectionCount + g_scatter.copyCount;
++  const uint32_t threads = g_scatter.projectionCount + g_scatter.copyCount + g_scatter.lerpCount;
 +  if (threads == 0) {
 +    return;
 +  }
 +  constexpr wgpu::ComputePassDescriptor passDescriptor{.label = "Replay Scatter"};
 +  const auto pass = encoder.BeginComputePass(&passDescriptor);
-+  pass.SetPipeline(g_scatter.pipeline);
 +  pass.SetBindGroup(0, g_scatter.bindGroup);
 +  constexpr uint32_t MaxX = 65535;
++  if (g_scatter.snapshotDue && g_scatter.lerpCount != 0) {
++    // The vertices as the frame drew them, before any lerp moves them. Each dispatch sees the one before's writes.
++    pass.SetPipeline(g_scatter.snapshot);
++    const uint32_t lerpGroups = (g_scatter.lerpCount + 63) / 64;
++    pass.DispatchWorkgroups(std::min(lerpGroups, MaxX), (lerpGroups + MaxX - 1) / MaxX);
++    g_scatter.snapshotDue = false;
++  }
++  pass.SetPipeline(g_scatter.pipeline);
 +  const uint32_t groups = (threads + 63) / 64;
 +  pass.DispatchWorkgroups(std::min(groups, MaxX), (groups + MaxX - 1) / MaxX);
 +  pass.End();
@@ -997,6 +1264,7 @@ index 82e25ea..5b7ec5d 100644
 +  auto timing = present ? gpu_timer::begin(encoder) : gpu_timer::Timing{};
 +  encode_scatter(encoder, frame, fix);
 +  g_replayCopies.reset();
++  g_replayLerps.reset();
 +  for (const auto& op : frame.ops) {
 +    // Readbacks were answered by the frame itself.
 +    if (op.type != FrameOpType::Readback) {
@@ -1091,6 +1359,7 @@ index 82e25ea..5b7ec5d 100644
 +  float fix[4][4]{};
 +  if (!fixes(frame.user.data(), -1, fix)) {
 +    g_replayCopies.reset();
++  g_replayLerps.reset();
 +    return;
 +  }
 +  capture_replay(frame, -1);
@@ -1102,6 +1371,7 @@ index 82e25ea..5b7ec5d 100644
 +    std::memset(fix, 0, sizeof(fix));
 +  }
 +  g_replayCopies.reset();
++  g_replayLerps.reset();
 +  // As the frame left them, for anything the next frame reads, such as copies of the picture.
 +  fixes(frame.user.data(), -2, fix);
 +  Mat4x4<float> identity{};
@@ -1121,6 +1391,9 @@ index 82e25ea..5b7ec5d 100644
 +  std::vector<AuroraBlockUniforms> uniforms;
 +  std::vector<AuroraBlockHashes> hashes;
 +  std::array<uint8_t, AURORA_FRAME_USER_SIZE> user{};
++  std::vector<AuroraVertexDraw> vertexDraws;
++  std::vector<uint8_t> vertexBytes;
++  std::vector<float> vertexFrom;
 +};
 +
 +// Open addressing from (tag, ordinal) to a block, filled once a frame. Entries of older fills count as empty, so
@@ -1197,7 +1470,8 @@ index 82e25ea..5b7ec5d 100644
 +// both to the hook.
 +void match_blocks(std::vector<AuroraDrawBlock>&& blocks, std::vector<Mat3x4<float>>&& matrices,
 +                  std::vector<AuroraBlockUniforms>&& uniforms, std::vector<AuroraBlockHashes>&& hashes,
-+                  const std::array<uint8_t, AURORA_FRAME_USER_SIZE>& user) {
++                  const std::array<uint8_t, AURORA_FRAME_USER_SIZE>& user, std::vector<AuroraVertexDraw>&& vertexDraws,
++                  std::vector<uint8_t>&& vertexBytes, std::vector<float>&& vertexFrom) {
 +  ZoneScopedN("Match blocks");
 +  const auto hook = g_blockHook.load(std::memory_order_acquire);
 +  if (hook == nullptr) {
@@ -1246,6 +1520,10 @@ index 82e25ea..5b7ec5d 100644
 +      .hashes = hashes.data(),
 +      .uniformCount = static_cast<uint32_t>(uniforms.size()),
 +      .matchNs = matchNs,
++      .vertexDraws = vertexDraws.data(),
++      .vertexDrawCount = static_cast<uint32_t>(vertexDraws.size()),
++      .vertexBytes = vertexBytes.data(),
++      .vertexFrom = vertexFrom.data(),
 +  };
 +  const AuroraBlockFrame prev{
 +      .user = g_prevBlocks.user.data(),
@@ -1256,6 +1534,10 @@ index 82e25ea..5b7ec5d 100644
 +      .uniforms = g_prevBlocks.uniforms.data(),
 +      .hashes = g_prevBlocks.hashes.data(),
 +      .uniformCount = static_cast<uint32_t>(g_prevBlocks.uniforms.size()),
++      .vertexDraws = g_prevBlocks.vertexDraws.data(),
++      .vertexDrawCount = static_cast<uint32_t>(g_prevBlocks.vertexDraws.size()),
++      .vertexBytes = g_prevBlocks.vertexBytes.data(),
++      .vertexFrom = g_prevBlocks.vertexFrom.data(),
 +  };
 +  hook(&frame, g_hasPrevBlocks ? &prev : nullptr);
 +  // This frame's table becomes the frame before's.
@@ -1264,6 +1546,9 @@ index 82e25ea..5b7ec5d 100644
 +  g_prevBlocks.matrices.swap(matrices);
 +  g_prevBlocks.uniforms.swap(uniforms);
 +  g_prevBlocks.hashes.swap(hashes);
++  g_prevBlocks.vertexDraws.swap(vertexDraws);
++  g_prevBlocks.vertexBytes.swap(vertexBytes);
++  g_prevBlocks.vertexFrom.swap(vertexFrom);
 +  g_prevBlocks.user = user;
 +  g_hasPrevBlocks = true;
 +}
@@ -1287,13 +1572,14 @@ index 82e25ea..5b7ec5d 100644
 +    return std::chrono::microseconds{0};
 +  }
 +  g_replayCopies.reset();
++  g_replayLerps.reset();
 +  return std::chrono::microseconds{waitMicros};
 +}
 +
  void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
    auto expected = BufferMapState::Unmapped;
    if (!g_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
-@@ -417,7 +1081,9 @@ void initialize() {
+@@ -417,7 +1293,9 @@ void initialize() {
      };
      out = g_device.CreateBuffer(&descriptor);
    };
@@ -1304,7 +1590,7 @@ index 82e25ea..5b7ec5d 100644
                 "Shared Uniform Buffer");
    createBuffer(g_resources.vertexBuffer,
                 wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, VertexBufferSize,
-@@ -524,6 +1190,7 @@ void initialize() {
+@@ -524,6 +1402,7 @@ void initialize() {
    rmlui::initialize_pipeline();
  #endif
    initialize_pipeline_cache();
@@ -1312,7 +1598,7 @@ index 82e25ea..5b7ec5d 100644
  }
  
  void shutdown() {
-@@ -539,6 +1206,7 @@ void shutdown() {
+@@ -539,6 +1418,7 @@ void shutdown() {
      g_presentTimes.clear();
    }
    shutdown_pipeline_cache();
@@ -1320,7 +1606,7 @@ index 82e25ea..5b7ec5d 100644
    readback::shutdown();
    tex_copy_conv::shutdown();
    tex_palette_conv::shutdown();
-@@ -558,6 +1226,7 @@ void shutdown() {
+@@ -558,6 +1438,7 @@ void shutdown() {
    }
    g_resources.vertexBuffer = {};
    g_resources.uniformBuffer = {};
@@ -1328,7 +1614,7 @@ index 82e25ea..5b7ec5d 100644
    g_resources.indexBuffer = {};
    g_resources.storageBuffer = {};
    g_stagingBuffers.fill({});
-@@ -637,6 +1306,12 @@ bool begin_frame() {
+@@ -637,6 +1518,12 @@ bool begin_frame() {
    frame.frameId = g_nextFrameId++;
    frame.frameIndex = g_frameIndex;
    frame.stagingBuffer = *stagingSlot;
@@ -1341,7 +1627,7 @@ index 82e25ea..5b7ec5d 100644
    prepare_recording();
    frame.efb = efb::prepare_frame();
    size_t bufferOffset = 0;
-@@ -662,6 +1337,7 @@ bool begin_frame() {
+@@ -662,6 +1549,7 @@ bool begin_frame() {
      constexpr wgpu::CommandEncoderDescriptor EncoderDescriptor{.label = "Redraw encoder"};
      g_framePackets[frameSlot].encoder = g_device.CreateCommandEncoder(&EncoderDescriptor);
      webgpu::gpu_prof::frame_begin(g_framePackets[frameSlot].encoder);
@@ -1349,7 +1635,7 @@ index 82e25ea..5b7ec5d 100644
    });
    g_cpuFrameStart = PresentClock::now();
    return true;
-@@ -700,9 +1376,44 @@ void end_frame(EndFrameCallback callback) {
+@@ -700,9 +1588,46 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
@@ -1359,13 +1645,14 @@ index 82e25ea..5b7ec5d 100644
 +    // game's path anyway.
 +    match_blocks(std::move(packet.blocks), std::move(packet.blockMatrices), std::move(packet.blockUniforms),
 +                 std::move(packet.blockHashes),
-+                 packet.user);
++                 packet.user, std::move(packet.vertexDraws), std::move(packet.vertexBytes),
++                 std::move(packet.vertexFrom));
 +    if (g_replayTestHook.load(std::memory_order_acquire) != nullptr) {
 +      for (const auto& request : packet.presents) {
 +        present::submit(request);
 +      }
 +      test_replays(packet);
-     }
++    }
 +    // The replay hook may turn the new frame before it is first presented: it is then drawn again, turned.
 +    const auto hook = g_replayTestHook.load(std::memory_order_acquire) == nullptr
 +                          ? g_replayHook.load(std::memory_order_acquire)
@@ -1375,6 +1662,7 @@ index 82e25ea..5b7ec5d 100644
 +    const bool turn = hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
 +    if (!turn) {
 +      g_replayCopies.reset();
++  g_replayLerps.reset();
 +    }
 +    if (hook != nullptr) {
 +      g_replayFrame.emplace(std::move(packet));
@@ -1391,12 +1679,12 @@ index 82e25ea..5b7ec5d 100644
 +        present::submit(request);
 +      }
 +      g_replayFrameShown = hook != nullptr;
-+    }
+     }
 +    gpu_timer::end(gpu_timer::g_frameTiming, false);
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
      packet = {};
-@@ -715,6 +1426,33 @@ void end_frame(EndFrameCallback callback) {
+@@ -715,6 +1640,39 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
@@ -1418,6 +1706,12 @@ index 82e25ea..5b7ec5d 100644
 +  g_replayCopies = ReplayCopies{copies, count, copiesId, data, size};
 +}
 +
++void replay_vertex_lerp(const AuroraVertexLerp* lerps, uint32_t count, uint64_t id, const float* data, uint32_t floats,
++                        float alpha) noexcept {
++  // A new frame's lerps read their to values from its vertices: lerps of the frame before can't be used any more.
++  g_replayLerps = ReplayLerps{lerps, count, id, data, floats, alpha};
++}
++
 +void set_block_hook(AuroraBlockHook hook) noexcept { g_blockHook.store(hook, std::memory_order_release); }
 +
 +bool recording_blocks() noexcept { return g_blockHook.load(std::memory_order_relaxed) != nullptr; }
@@ -1430,7 +1724,7 @@ index 82e25ea..5b7ec5d 100644
  void gpu_synchronize() { render_worker::synchronize(); }
  
  void synchronize() { render_worker::synchronize(); }
-@@ -728,6 +1466,12 @@ void after_present() noexcept {
+@@ -728,6 +1686,12 @@ void after_present() noexcept {
      const double presentPeriodMs = static_cast<double>(g_presentPeriodNs.load(std::memory_order_acquire)) / 1'000'000.0;
      TracyPlot("aurora: presentPeriodMs", presentPeriodMs);
    }
@@ -1444,7 +1738,7 @@ index 82e25ea..5b7ec5d 100644
    g_presentTimes.push_back(now);
    prune_present_times(now);
 diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
-index 9e1152c..45756eb 100644
+index 9e1152c..a1830eb 100644
 --- a/lib/gfx/frame.hpp
 +++ b/lib/gfx/frame.hpp
 @@ -3,6 +3,8 @@
@@ -1456,7 +1750,7 @@ index 9e1152c..45756eb 100644
  #include <optional>
  
  namespace aurora::gfx::detail {
-@@ -39,4 +41,11 @@ uint32_t current_frame() noexcept;
+@@ -39,4 +41,13 @@ uint32_t current_frame() noexcept;
  void gpu_synchronize();
  void after_present() noexcept;
  float calculate_fps() noexcept;
@@ -1467,9 +1761,11 @@ index 9e1152c..45756eb 100644
 +void set_block_hook(AuroraBlockHook hook) noexcept;
 +void replay_copy(const AuroraReplayCopy* copies, uint32_t count, uint64_t copiesId, const void* data,
 +                 uint32_t size) noexcept;
++void replay_vertex_lerp(const AuroraVertexLerp* lerps, uint32_t count, uint64_t id, const float* data, uint32_t floats,
++                        float alpha) noexcept;
  } // namespace aurora::gfx
 diff --git a/lib/gfx/frame_packet.hpp b/lib/gfx/frame_packet.hpp
-index a49f144..b68e03c 100644
+index a49f144..bbe7f73 100644
 --- a/lib/gfx/frame_packet.hpp
 +++ b/lib/gfx/frame_packet.hpp
 @@ -208,6 +208,13 @@ struct FrameOp {
@@ -1486,7 +1782,7 @@ index a49f144..b68e03c 100644
  struct FramePacket {
    efb::State efb;
    RenderPassList renderPasses;
-@@ -233,6 +240,15 @@ struct FramePacket {
+@@ -233,6 +240,19 @@ struct FramePacket {
    size_t stagingBuffer = 0;
    StagingHighWater copied;
    AuroraStats stats{};
@@ -1499,6 +1795,10 @@ index a49f144..b68e03c 100644
 +  std::vector<Mat3x4<float>> blockMatrices;
 +  std::vector<AuroraBlockUniforms> blockUniforms;
 +  std::vector<AuroraBlockHashes> blockHashes;
++  // And its tagged draws with direct positions, their vertices, and the positions given them by AuroraSetVertexFrom.
++  std::vector<AuroraVertexDraw> vertexDraws;
++  std::vector<uint8_t> vertexBytes;
++  std::vector<float> vertexFrom;
  };
  
  } // namespace aurora::gfx::detail
@@ -1803,10 +2103,18 @@ index ee960cb..3d7c3cb 100644
  bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
  
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..e45337a 100644
+index c2e51f5..1fabfce 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
-@@ -970,7 +970,8 @@ void push_draw_command(clear::DrawData data) {
+@@ -1,5 +1,7 @@
+ #include "recording.hpp"
+ 
++#include <atomic>
++
+ #include "encoding.hpp"
+ #include "frame.hpp"
+ #include "lru_cache.hpp"
+@@ -970,7 +972,8 @@ void push_draw_command(clear::DrawData data) {
  
  template <>
  PipelineRef pipeline_ref(const clear::PipelineConfig& config) {
@@ -1816,7 +2124,7 @@ index c2e51f5..e45337a 100644
  }
  
  static bool push_clear_draw(ClipRect rect, bool clearColor, bool clearAlpha, bool clearDepth,
-@@ -1452,7 +1453,8 @@ void push_draw_command(rmlui::DrawData data) {
+@@ -1452,7 +1455,8 @@ void push_draw_command(rmlui::DrawData data) {
  
  template <>
  PipelineRef pipeline_ref(const gx::PipelineConfig& config) {
@@ -1826,7 +2134,7 @@ index c2e51f5..e45337a 100644
  }
  
  #ifdef AURORA_ENABLE_RMLUI
-@@ -1500,6 +1502,36 @@ Range push_uniform(const uint8_t* data, size_t length) {
+@@ -1500,6 +1504,94 @@ Range push_uniform(const uint8_t* data, size_t length) {
    return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
  }
  
@@ -1852,6 +2160,64 @@ index c2e51f5..e45337a 100644
 +  }
 +}
 +
++namespace {
++bool sLastDrawRecorded = false;  // the last draw was recorded by record_vertex_draw
++std::atomic_bool sKeepFromBytes = false;
++} // namespace
++
++void keep_vertex_from_bytes(bool keep) noexcept { sKeepFromBytes.store(keep, std::memory_order_relaxed); }
++
++namespace {
++std::atomic_uint32_t sVertexDrawKinds = 0;
++} // namespace
++
++void record_vertex_draws(uint32_t kinds) noexcept { sVertexDrawKinds.store(kinds, std::memory_order_relaxed); }
++
++bool vertex_draw_kind_recorded(uint32_t kind) noexcept {
++  return kind < 32 && (sVertexDrawKinds.load(std::memory_order_relaxed) >> kind & 1) != 0;
++}
++
++void record_vertex_draw(const AuroraVertexDraw& draw, const uint8_t* bytes, size_t size) {
++  if (!g_recorder.active()) {
++    return;
++  }
++  auto& frame = current_frame_packet();
++  auto& recorded = frame.vertexDraws.emplace_back(draw);
++  recorded.block = frame.blocks.empty() ? -1 : static_cast<int32_t>(frame.blocks.size() - 1);
++  recorded.bytes = static_cast<uint32_t>(frame.vertexBytes.size());
++  recorded.from = -1;
++  recorded.fromKey = 0;
++  frame.vertexBytes.insert(frame.vertexBytes.end(), bytes, bytes + size);
++  sLastDrawRecorded = true;
++}
++
++void record_vertex_from(const uint8_t* positions, uint32_t count, uint32_t key) {
++  if (!g_recorder.active() || !sLastDrawRecorded) {
++    return;
++  }
++  auto& frame = current_frame_packet();
++  if (frame.vertexDraws.empty()) {
++    return;
++  }
++  auto& draw = frame.vertexDraws.back();
++  if (draw.from >= 0 || draw.vtxCount != count || draw.posCount != 3 || draw.posType != 4 /* GX_F32 */) {
++    return;
++  }
++  draw.from = static_cast<int32_t>(frame.vertexFrom.size() / 3);
++  draw.fromKey = key;
++  const size_t at = frame.vertexFrom.size();
++  frame.vertexFrom.resize(at + 3 * static_cast<size_t>(count));
++  std::memcpy(frame.vertexFrom.data() + at, positions, 3 * static_cast<size_t>(count) * sizeof(float));
++  // Its vertices aren't needed: where it is drawn is read on the GPU (aurora_replay_vertex_lerp).
++  if (!sKeepFromBytes.load(std::memory_order_relaxed) &&
++      draw.bytes + static_cast<size_t>(draw.vtxCount) * draw.stride == frame.vertexBytes.size()) {
++    frame.vertexBytes.resize(draw.bytes);
++    draw.bytes = UINT32_MAX;
++  }
++}
++
++void note_unrecorded_draw() { sLastDrawRecorded = false; }
++
 +void set_frame_user(const void* data, size_t size) {
 +  if (check_recording("aurora_set_frame_user")) {
 +    auto& user = current_frame_packet().user;
@@ -1864,10 +2230,10 @@ index c2e51f5..e45337a 100644
    ZoneScoped;
    if (!check_recording("push_storage")) {
 diff --git a/lib/gfx/recording.hpp b/lib/gfx/recording.hpp
-index 15f52cd..d4d28c3 100644
+index 15f52cd..2a59eef 100644
 --- a/lib/gfx/recording.hpp
 +++ b/lib/gfx/recording.hpp
-@@ -91,6 +91,14 @@ Range push_indices(ArrayRef<T> data, size_t alignment) {
+@@ -91,6 +91,26 @@ Range push_indices(ArrayRef<T> data, size_t alignment) {
    return push_indices(reinterpret_cast<const uint8_t*>(data.data()), data.size() * sizeof(T), alignment);
  }
  Range push_uniform(const uint8_t* data, size_t length);
@@ -1879,6 +2245,18 @@ index 15f52cd..d4d28c3 100644
 +// `uniforms`: for tagged blocks, the block's position, texture and normal matrices as pushed; else null.
 +void record_block(const AuroraDrawBlock& block, const Mat3x4<float>* matrices, uint32_t count,
 +                  const AuroraBlockUniforms* uniforms, const AuroraBlockHashes* hashes);
++// A tagged draw with direct positions and its vertex bytes; and the positions its vertices had before, for the last one
++// recorded if it was the last draw (AuroraSetVertexFrom).
++void record_vertex_draw(const AuroraVertexDraw& draw, const uint8_t* bytes, size_t size);
++// `positions`: count * 3 floats, in the host's byte order.
++void record_vertex_from(const uint8_t* positions, uint32_t count, uint32_t key);
++// aurora_keep_vertex_from_bytes.
++void keep_vertex_from_bytes(bool keep) noexcept;
++// aurora_record_vertex_draws: whether draws whose tag's top byte is `kind` are recorded.
++void record_vertex_draws(uint32_t kinds) noexcept;
++bool vertex_draw_kind_recorded(uint32_t kind) noexcept;
++// Any draw: a draw that isn't recorded ends the last recorded one's chance of AuroraSetVertexFrom.
++void note_unrecorded_draw();
  template <typename T>
  Range push_uniform(const T& data) {
    return push_uniform(reinterpret_cast<const uint8_t*>(&data), sizeof(T));
@@ -2069,7 +2447,7 @@ index f90454e..256f769 100644
    } else if (maxAnisotropy > 1) {
      magFilter = wgpu::FilterMode::Linear;
 diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
-index e846a89..9571be9 100644
+index e846a89..23e871a 100644
 --- a/lib/gx/command_processor.cpp
 +++ b/lib/gx/command_processor.cpp
 @@ -1,3 +1,4 @@
@@ -2077,7 +2455,62 @@ index e846a89..9571be9 100644
  #include "command_processor.hpp"
  
  #include "../gfx/recording.hpp"
-@@ -524,7 +525,7 @@ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader&
+@@ -510,6 +511,54 @@ static constexpr u16 trunc_vtx_count(GXPrimitive prim, u16 vtxCount) noexcept {
+   }
+ }
+ 
++// The block table (aurora_set_block_hook): a tagged draw with direct positions is recorded with its vertices, for
++// redraws between updates to move them.
++static void record_vertex_draw(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, u32 vtxSize, const gfx::Range& range,
++                               const u8* data) noexcept {
++  if (g_gxState.drawTag == 0 || g_gxState.vtxDesc[GX_VA_POS] != GX_DIRECT || !gfx::recording_blocks() ||
++      !gfx::vertex_draw_kind_recorded(static_cast<uint32_t>(g_gxState.drawTag >> 56))) {
++    gfx::note_unrecorded_draw();
++    return;
++  }
++  const auto& vtxFmt = g_gxState.vtxFmts[fmt];
++  u32 offset = 0;
++  AuroraVertexDraw draw{
++      .tag = g_gxState.drawTag,
++      .offset = range.offset,
++      .vtxCount = vtxCount,
++      .stride = static_cast<u16>(vtxSize),
++      .nrmOffset = 0xFF,
++      .prim = static_cast<u8>(prim),
++  };
++  for (int i = GX_VA_PNMTXIDX; i <= GX_VA_TEX7; ++i) {
++    const auto& attrFmt = vtxFmt.attrs[i];
++    const auto attr = static_cast<GXAttr>(i);
++    if (i == GX_VA_POS) {
++      draw.posOffset = static_cast<u8>(offset);
++      draw.posType = static_cast<u8>(attrFmt.type);
++      draw.posCount = static_cast<u8>(comp_cnt_count(attr, attrFmt.cnt));
++      draw.posFrac = attrFmt.frac;
++    } else if (i == GX_VA_NRM && g_gxState.vtxDesc[i] == GX_DIRECT && attrFmt.cnt == GX_NRM_XYZ) {
++      draw.nrmOffset = static_cast<u8>(offset);
++      draw.nrmType = static_cast<u8>(attrFmt.type);
++    }
++    switch (g_gxState.vtxDesc[i]) {
++    case GX_NONE:
++      break;
++    case GX_DIRECT:
++      offset += comp_type_size(attr, attrFmt.type) * comp_cnt_count(attr, attrFmt.cnt);
++      break;
++    case GX_INDEX8:
++      offset += i == GX_VA_NRM && attrFmt.cnt == GX_NRM_NBT3 ? 3 : 1;
++      break;
++    case GX_INDEX16:
++      offset += i == GX_VA_NRM && attrFmt.cnt == GX_NRM_NBT3 ? 6 : 2;
++      break;
++    }
++  }
++  gfx::record_vertex_draw(draw, data, static_cast<size_t>(vtxCount) * vtxSize);
++}
++
+ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader& reader) noexcept {
+   ZoneScoped;
+   u32 vtxSize;
+@@ -524,7 +573,7 @@ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader&
    const auto vertexData = reader.take(totalVtxBytes);
  
    vtxCount = trunc_vtx_count(prim, vtxCount);
@@ -2086,7 +2519,20 @@ index e846a89..9571be9 100644
      UNLIKELY { return; }
  
    const bool cleanState = g_gxState.dirty == 0 && fmt == sDrawCache.lastDrawFmt && sDrawCache.lineMode == 0 &&
-@@ -714,6 +715,43 @@ void handle_aurora(ByteReader& reader) noexcept {
+@@ -567,10 +616,12 @@ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader&
+     lastDraw->vtxCount += vtxCount;
+     lastDraw->indexCount += numIndices;
+     gfx::detail::increment_merged_draw_count();
++    record_vertex_draw(prim, fmt, vtxCount, vtxSize, vertRange, vertexData.data());
+     return;
+   }
+ 
+   handle_draw_unmerged(prim, fmt, vtxCount, vertRange);
++  record_vertex_draw(prim, fmt, vtxCount, vtxSize, vertRange, vertexData.data());
+ }
+ 
+ static void handle_draw(u8 cmd, ByteReader& reader) noexcept {
+@@ -714,6 +765,50 @@ void handle_aurora(ByteReader& reader) noexcept {
        g_gxState.clamp = clamp;
        g_gxState.dirty |= DirtyPipeline;
      }
@@ -2102,6 +2548,13 @@ index e846a89..9571be9 100644
 +      g_gxState.tagPosLoaded = 0;
 +      g_gxState.tagNrmLoaded = 0;
 +      g_gxState.dirty |= DirtyUniform;
++    }
++  } else if (subCmd == GX_AURORA_SET_VERTEX_FROM) {
++    const u32 key = reader.read<u32>();
++    const u32 count = reader.read<u32>();
++    const auto data = reader.take(static_cast<size_t>(count) * 3 * sizeof(f32));
++    if (!g_gxState.discardDraws && gfx::recording_blocks()) {
++      gfx::record_vertex_from(data.data(), count, key);
 +    }
 +  } else if (subCmd == GX_AURORA_SET_DISCARD_DRAWS) {
 +    g_gxState.discardDraws = reader.read<u8>() != 0;
@@ -2130,7 +2583,7 @@ index e846a89..9571be9 100644
    } else if (subCmd == GX_AURORA_SET_DRAWS_BLOCKING) {
      const bool blocking = reader.read<u8>() != 0;
      if (g_gxState.drawsBlocking != blocking) {
-@@ -795,6 +833,9 @@ void handle_aurora(ByteReader& reader) noexcept {
+@@ -795,7 +890,11 @@ void handle_aurora(ByteReader& reader) noexcept {
      }
      const u32 totalVtxBytes = vtxCount * vtxSize;
      const auto vertexData = reader.take(totalVtxBytes);
@@ -2138,9 +2591,11 @@ index e846a89..9571be9 100644
 +      return;
 +    }
      const gfx::Range vertRange = gfx::push_verts(vertexData.data(), vertexData.size(), 4);
++    gfx::note_unrecorded_draw();
      if (indexCount != 0) {
        push_gx_draw(prim, fmt, vtxCount, vertRange, idxRange, indexCount);
-@@ -817,6 +858,9 @@ void handle_aurora(ByteReader& reader) noexcept {
+     }
+@@ -817,6 +916,9 @@ void handle_aurora(ByteReader& reader) noexcept {
      };
      const GXColor color{reader.read<u8>(), reader.read<u8>(), reader.read<u8>(), reader.read<u8>()};
      const auto z = reader.read<u32>();

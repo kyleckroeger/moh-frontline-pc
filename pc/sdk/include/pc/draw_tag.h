@@ -83,6 +83,33 @@ static inline void pcDrawKind(u32 kind) { if (pcDrawTagsOn) pcDrawKindImpl(kind)
 /* Done: what follows is untagged. */
 static inline void pcDrawUntag(void) { if (pcDrawTagsOn) pcDrawKindImpl(PC_DRAW_UNTAGGED); }
 
+/* Vertices that move between updates (pc/main/vertex_blend.cpp): particles hand over where each of their corners was
+ * at the update before, worked out alike, after each generation's draw. All of it writes only the host's tables. */
+extern BOOL pcVertexFromOn;
+/* The particle manager's step this update (CParticleSystemManager::BeginUpdate), in its ticks. */
+void pcParticleUpdate(float dt);
+/* The step back to the update before for a draw at `now`: 0 when there is none (paused). */
+float pcParticleStep(float now);
+/* A particle's four corners at the update before, 12 floats, in the order the draw gives them. */
+void pcVertexFromQuad(const float* corners);
+/* The draw just made had `count` vertices: hand the corners given since the last flush to it, keyed by `key`. */
+void pcVertexFromFlush(u32 count, u32 key);
+/* --block-log: a light the world is lit by this frame, its place in the world and colour, to measure how lights
+ * change from one update to the next. */
+void pcLightSeenImpl(const void* light, const float* position, const float* color);
+static inline void pcLightSeen(const void* light, const float* position, const float* color) {
+  if (pcVertexFromOn) pcLightSeenImpl(light, position, color);
+}
+/* A float's bits, for tags. */
+static inline u32 pcFloatBits(float f) {
+  union {
+    float f;
+    u32 u;
+  } v;
+  v.f = f;
+  return v.u;
+}
+
 #ifdef __cplusplus
 }
 #endif

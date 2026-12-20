@@ -57,6 +57,7 @@ from level_smoke import windows_path, kill_leftovers  # noqa: E402
 CONFIGS = {
     "default": [],
     "smooth": ["--smooth-motion"],
+    "smooth-hold": ["--smooth-motion", "--hold-vertices"],  # particles, tracers and faces not blended
     "fill": ["--aspect", "fill", "--wide-pass", "on"],
     "fill-nowide": ["--aspect", "fill", "--wide-pass", "off"],
     "fill-smooth": ["--aspect", "fill", "--wide-pass", "on", "--smooth-motion"],

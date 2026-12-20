@@ -336,7 +336,7 @@
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_S8, 0);
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
-@@ -1005,16 +957,17 @@
+@@ -1005,19 +957,21 @@
                  g_CurrMaterial = 0;
                  next = ((unsigned int*)t->m_data)[index++];
              }
@@ -359,7 +359,11 @@
                  GXInitLightColor(&light->m_light, color);
                  CVector3 position;
                  light->GetPosition(position);
-@@ -1042,15 +995,15 @@
++                pcLightSeen(light, position.d.v, light->m_color);  // PC: --block-log's light check (pc/draw_tag.h)
+                 CVector3 eye;
+                 PSMTXMultVec(g_WorldToCameraGCMatrix, (Vec*)&position, (Vec*)&eye);
+                 GXLoadNrmMtxImm(g_WorldToCameraGCMatrix, i * 3);
+@@ -1042,15 +996,15 @@
              if (list) {
                  if (mat != g_CurrMaterial) {
                      g_CurrMaterial = mat;
@@ -378,7 +382,7 @@
                      } else {
                          GXSetNumTexGens(0);
                          GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-@@ -1058,7 +1011,6 @@
+@@ -1058,7 +1012,6 @@
                          GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_DIVIDE_2, GX_TRUE, GX_TEVPREV);
                      }
                  }
@@ -386,7 +390,7 @@
                  int format = list->m_flags & 1;
                  if (format != prevVertFormat) {
                      if (format != 1) {
-@@ -1074,7 +1026,9 @@
+@@ -1074,7 +1027,9 @@
                      }
                      prevVertFormat = format;
                  }
@@ -397,7 +401,7 @@
              }
              Mtx identity;
              PSMTXIdentity(identity);
-@@ -1085,6 +1039,7 @@
+@@ -1085,6 +1040,7 @@
          t = t->m_next;
          index = 0;
      }

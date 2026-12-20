@@ -29,6 +29,7 @@
 #include "profiler.hpp"
 #include "restart.hpp"
 #include "object_blend.hpp"
+#include "vertex_blend.hpp"
 #include "smooth_view.hpp"
 #include "start_level.hpp"
 
@@ -577,6 +578,9 @@ int main(int argc, char** argv) {
     if (g_options.smoothMotion) {
       pc::initDrawTags(g_options.blockLog, g_options.latency);  // which object each draw is
       pc::initObjectBlend(!g_options.blendTest.empty());       // to move objects between updates
+      if (!g_options.holdVertices) {
+        pc::initVertexBlend(!g_options.blockLog.empty());  // and particles, tracers and faces
+      }
     }
     pc::initSmoothView(presentRate(info.window, g_options.fps), g_options.latency, motion);
   }
