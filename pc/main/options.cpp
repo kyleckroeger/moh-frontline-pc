@@ -149,8 +149,8 @@ first run (README: Controls).
                      script does, and go on to the results screen
   --retry-level N    for tests, with --level: end the level after N game updates and play it again, as
                      after dying
-  --kill-player N    for tests, with --level: after N game updates the player falls to his death, as from
-                     a great height, and the game goes on as it does after any death
+  --kill-player N    for tests, with --level: after N game updates a bullet kills the player, and the game
+                     goes on as it does after any death
   --frame-log FILE   for tests: write each presented frame's time, the process's CPU time and memory, and
                      the game updates into a --level level, to FILE as CSV
   --input-script FILE  for parity tests: play the decomp's route script FILE (research/movies/route_*.txt)

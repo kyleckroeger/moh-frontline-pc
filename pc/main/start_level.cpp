@@ -112,7 +112,7 @@ int pcEndLevel(void) {
     return 0;
   }
   if (g_killAfter != 0 && g_updates == g_killAfter) {
-    std::fprintf(stderr, "--kill-player: the player falls to his death after %d updates\n", g_updates);
+    std::fprintf(stderr, "--kill-player: a bullet kills the player after %d updates\n", g_updates);
     return 2;
   }
   return -1;

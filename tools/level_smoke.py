@@ -31,7 +31,7 @@ into the level (default 600):
   first choice, Next Mission, starts the next level. Passes when it does.
 - retry: --retry-level N, the level lost and played again, in the same process. Passes when it starts again and
   plays.
-- death: --kill-player N, a fatal fall. Passes when the player dies, the level starts again (in the same process)
+- death: --kill-player N, a fatal hit. Passes when the player dies, the level starts again (in the same process)
   and the player is back with full health.
 Each run writes the parity trace's events (--trace; trace.txt), which say what the game did: the level, the game
 state (2: menus, 4: playing, 1: ending the level), the player's death and return, a level won.
