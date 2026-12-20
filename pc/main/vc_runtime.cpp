@@ -86,7 +86,7 @@ struct Check {
   bool missing = false;  // else too old
   bool notFound = false;  // missing: not there at all, rather than there but unusable
   std::wstring dll;      // the DLL that is missing or too old
-  std::wstring path;     // where it was found
+  std::wstring path;     // where a too old one was found
   std::wstring version;  // its version, if found
 };
 
@@ -130,14 +130,13 @@ Check check(int pass) {
     result.missing = test.rfind(L"missing", 0) == 0;
     result.notFound = result.missing;
     result.dll = result.missing ? L"vcruntime140.dll" : L"msvcp140.dll";
-    result.path = L"C:\\Windows\\System32\\" + result.dll;
     result.version = result.missing ? L"" : L"14.40.33810";
     note(L"check %d: %ls %ls (MOH_TEST_VCRT=%ls)", pass, result.dll.c_str(),
          result.missing ? L"missing" : L"too old: 14.40.33810", test.c_str());
     return result;
   }
   std::vector<HMODULE> loaded;
-  std::wstring lowest;
+  std::wstring version;  // vcruntime140.dll's, which the installer is named for
   // A damaged DLL is reported here, not in Windows' own "Bad Image" box.
   DWORD errorMode = 0;
   SetThreadErrorMode(SEM_FAILCRITICALERRORS, &errorMode);
@@ -159,8 +158,8 @@ Check check(int pass) {
       result.version = info.dwSignature != 0 ? versionText(info) : L"unknown";
       break;
     }
-    if (lowest.empty()) {
-      lowest = versionText(info);  // vcruntime140.dll's, which the installer names
+    if (version.empty()) {
+      version = versionText(info);
     }
   }
   SetThreadErrorMode(errorMode, nullptr);
@@ -169,11 +168,11 @@ Check check(int pass) {
     for (HMODULE module : loaded) {
       FreeLibrary(module);
     }
-    note(L"check %d: %ls %ls%ls", pass, result.dll.c_str(), result.missing ? L"missing" : L"too old: ",
-         result.version.c_str());
+    note(L"check %d: %ls %ls%ls %ls", pass, result.dll.c_str(), result.missing ? L"missing" : L"too old: ",
+         result.version.c_str(), result.path.c_str());
   } else {
-    std::snprintf(g_summary, sizeof g_summary, "%ls (needs %d.%d)", lowest.c_str(), kNeedMajor, kNeedMinor);
-    note(L"check %d: ok, %ls", pass, lowest.c_str());
+    std::snprintf(g_summary, sizeof g_summary, "%ls (needs %d.%d)", version.c_str(), kNeedMajor, kNeedMinor);
+    note(L"check %d: ok, %ls", pass, version.c_str());
   }
   return result;
 }
