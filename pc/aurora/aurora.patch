@@ -2924,7 +2924,7 @@ index bccde64..67ff543 100644
  }
  } // namespace aurora::gx
 diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
-index 97f886f..7166e27 100644
+index 97f886f..056bc6c 100644
 --- a/lib/webgpu/gpu.cpp
 +++ b/lib/webgpu/gpu.cpp
 @@ -5,6 +5,8 @@
@@ -2976,13 +2976,50 @@ index 97f886f..7166e27 100644
  
  namespace {
  
-@@ -85,6 +101,63 @@ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
+@@ -85,6 +101,100 @@ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
    Log.report(wgpu_log_level(type), "WebGPU message: {}", message);
  }
  
++// Vulkan's validation layer (VK_LAYER_KHRONOS_validation): installed with the Vulkan SDK, or found through
++// VK_ADD_LAYER_PATH. Without it, the Vulkan loader would fail to create an instance that asks for it.
++static bool vulkan_validation_layer_installed() {
++#ifdef _WIN32
++  HMODULE vulkan = LoadLibraryExA("vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
++  if (vulkan == nullptr) {
++    return false;
++  }
++  struct LayerProperties {  // VkLayerProperties
++    char layerName[256];
++    uint32_t specVersion;
++    uint32_t implementationVersion;
++    char description[256];
++  };
++  using Enumerate = int32_t(__stdcall*)(uint32_t*, LayerProperties*);
++  const auto enumerate = reinterpret_cast<Enumerate>(GetProcAddress(vulkan, "vkEnumerateInstanceLayerProperties"));
++  bool found = false;
++  uint32_t count = 0;
++  if (enumerate != nullptr && enumerate(&count, nullptr) == 0 && count > 0) {
++    std::vector<LayerProperties> layers(count);
++    if (enumerate(&count, layers.data()) >= 0) {
++      for (uint32_t i = 0; i < count && i < layers.size(); ++i) {
++        found = found || std::string_view{layers[i].layerName} == "VK_LAYER_KHRONOS_validation";
++      }
++    }
++  }
++  FreeLibrary(vulkan);
++  return found;
++#else
++  return true;
++#endif
++}
++
 +// D3D12's debug layer comes with Windows' optional Graphics Tools. Without it, asking Dawn for backend validation
-+// makes creating a DXGI factory fail, and with it every D3D12 adapter.
-+static bool backend_debug_layers_installed() {
++// makes creating a DXGI factory fail, and with it every D3D12 adapter. Vulkan's is its validation layer. The
++// level is the instance's, so it follows the backend tried first.
++static bool backend_debug_layers_installed(AuroraBackend backend) {
++  if (backend == BACKEND_VULKAN) {
++    return vulkan_validation_layer_installed();
++  }
 +#ifdef _WIN32
 +  char system[MAX_PATH];
 +  const UINT length = GetSystemDirectoryA(system, MAX_PATH);
@@ -3040,7 +3077,7 @@ index 97f886f..7166e27 100644
  constexpr std::string_view resampleShaderSource = R"(
  struct Uniforms {
      sampler_mode: u32,
-@@ -210,6 +283,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
+@@ -210,6 +320,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
        return wgpu::PresentMode::FifoRelaxed;
      }
    } else {
@@ -3050,20 +3087,23 @@ index 97f886f..7166e27 100644
      // Dawn only disables CAMetalLayer displaySyncEnabled for Immediate on Metal
      if (g_backendType != wgpu::BackendType::Metal && supports(wgpu::PresentMode::Mailbox)) {
        return wgpu::PresentMode::Mailbox;
-@@ -736,6 +812,12 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -736,6 +849,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
  #else
      dawnInstanceDescriptor.backendValidationLevel = dawn::native::BackendValidationLevel::Disabled;
  #endif
-+    if (g_config.gpuValidation && backend_debug_layers_installed()) {
++    if (g_config.gpuValidation && backend_debug_layers_installed(auroraBackend)) {
 +      dawnInstanceDescriptor.backendValidationLevel = dawn::native::BackendValidationLevel::Full;
++      Log.warn("GPU validation: with the {} debug layer too", auroraBackend == BACKEND_VULKAN ? "Vulkan" : "D3D12");
 +    } else if (g_config.gpuValidation) {
-+      Log.warn("GPU validation: no D3D12 debug layer installed (Windows' Graphics Tools), so only WebGPU's own "
-+               "checks run");
++      Log.warn("GPU validation: {}, so only WebGPU's own checks run",
++               auroraBackend == BACKEND_VULKAN
++                   ? "Vulkan's validation layer isn't installed (the Vulkan SDK, or VK_ADD_LAYER_PATH)"
++                   : "no D3D12 debug layer installed (Windows' Graphics Tools)");
 +    }
      dawnInstanceDescriptor.SetLoggingCallback(wgpu_log);
  #ifdef TRACY_ENABLE
      dawnInstanceDescriptor.platform = tracy_dawn_platform();
-@@ -766,12 +848,32 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -766,12 +888,32 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      return false;
    }
    {
@@ -3097,7 +3137,7 @@ index 97f886f..7166e27 100644
      Log.info("Requesting adapter\n  Feature level: {}\n  Power preference: {}\n  Backend: {}\n  Compatible surface: {}",
               magic_enum::enum_name(options.featureLevel), magic_enum::enum_name(options.powerPreference),
               magic_enum::enum_name(options.backendType), static_cast<bool>(options.compatibleSurface));
-@@ -876,6 +978,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -876,6 +1018,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      g_astcTexturesSupported = false;
      g_textureComponentSwizzleSupported = false;
      g_dualSourceBlendingSupported = false;
@@ -3105,7 +3145,7 @@ index 97f886f..7166e27 100644
      wgpu::SupportedFeatures supportedFeatures;
      g_adapter.GetFeatures(&supportedFeatures);
      for (size_t i = 0; i < supportedFeatures.featureCount; ++i) {
-@@ -896,11 +999,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -896,11 +1039,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
          }
          requiredFeatures.push_back(feature);
        }
@@ -3124,7 +3164,7 @@ index 97f886f..7166e27 100644
      }
      std::string featureList;
      for (auto featureName : requiredFeatures) {
-@@ -919,7 +1026,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -919,7 +1066,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
            store_to_cache(key.data(), key.size(), value.data(), value.size(), nullptr);
          });
  
@@ -3133,7 +3173,7 @@ index 97f886f..7166e27 100644
  #if _WIN32
          "use_dxc",
  #ifndef NDEBUG
-@@ -927,7 +1034,6 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -927,7 +1074,6 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
  #endif
  #endif
  #ifdef NDEBUG
@@ -3141,7 +3181,7 @@ index 97f886f..7166e27 100644
          "disable_robustness",
  #endif
  #ifndef ANDROID
-@@ -937,6 +1043,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -937,6 +1083,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
          "enable_immediate_error_handling",
          "gl_allow_context_on_multi_threads",
      };
@@ -3153,7 +3193,7 @@ index 97f886f..7166e27 100644
      constexpr std::array disableToggles{
          "timestamp_quantization",
          // Adreno strikes again!
-@@ -961,7 +1072,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -961,7 +1112,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      });
      deviceDescriptor.SetUncapturedErrorCallback(
          [](const wgpu::Device& device, wgpu::ErrorType type, wgpu::StringView message) {
@@ -3164,7 +3204,7 @@ index 97f886f..7166e27 100644
              FATAL("WebGPU error {}: {}", underlying(type), message);
            } else {
              Log.warn("WebGPU error {}: {}", underlying(type), message);
-@@ -1075,3 +1188,8 @@ void aurora_enable_vsync(const bool enabled) {
+@@ -1075,3 +1228,8 @@ void aurora_enable_vsync(const bool enabled) {
    aurora::webgpu::g_vsyncEnabled.store(enabled, std::memory_order_release);
    aurora::gfx::present::set_vsync(enabled);
  }
