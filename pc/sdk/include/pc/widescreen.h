@@ -56,6 +56,14 @@ void pcWideLinkEnd(void);
  * bounds (in the game's 640x448), with the sprite's own state put back. */
 void pcWidePillarFill(f32 left, f32 top, f32 right, f32 bottom);
 
+/* CScreen::Flip: the colour the next frame is cleared to, as r, g, b, changed in
+ * place. Most levels clear to magenta, which the game's own view never shows: the
+ * sky covers it. A wider or taller view sees past the sky's edge, so with
+ * aspect = fill a magenta clear becomes `fog`, the level's fog colour, which the
+ * distant sky and world fade to. The game's own clear colour (game memory) is
+ * unchanged. */
+void pcWideClearColor(u8 rgb[3], const u8 fog[3]);
+
 /* The render list has been drawn and is reused: the notes are for the next frame. */
 void pcWideListKicked(void);
 

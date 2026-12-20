@@ -13,6 +13,7 @@ namespace {
 std::unordered_map<const void*, s32> g_tags;
 s32 g_sent = PC_WIDE_CENTER;  // the anchor Aurora was last sent
 bool g_hudEdges = true;
+bool g_fill = false;  // aspect = fill
 
 void send(s32 anchor) {
   const s32 aurora = anchor == PC_WIDE_PILLAR ? PC_WIDE_CENTER : anchor;
@@ -27,6 +28,7 @@ void send(s32 anchor) {
 namespace pc {
 
 void setAspect(bool fill) {
+  g_fill = fill;
   AuroraSetViewportPolicy(fill ? AURORA_VIEWPORT_STRETCH : AURORA_VIEWPORT_FIT);
   AuroraSetWidescreen(fill);
 }
@@ -107,6 +109,15 @@ void pcWidePillarFill(f32 left, f32 top, f32 right, f32 bottom) {
   GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO);
   GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
   GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
+}
+
+void pcWideClearColor(u8 rgb[3], const u8 fog[3]) {
+  const bool magenta = rgb[0] >= 0xE0 && rgb[1] <= 0x20 && rgb[2] >= 0xE0;
+  if (g_fill && magenta) {
+    rgb[0] = fog[0];
+    rgb[1] = fog[1];
+    rgb[2] = fog[2];
+  }
 }
 
 void pcWideListKicked(void) { g_tags.clear(); }

@@ -1,15 +1,31 @@
 --- a/src/game/Screen.cpp
 +++ b/src/game/Screen.cpp
-@@ -22,6 +22,8 @@
+@@ -22,8 +22,13 @@
  
  #include <dolphin/gx.h>
  #include <dolphin/vi.h>
 +#include <pc/os.h>
 +#include <pc/parity.h>
++#include <pc/widescreen.h>
  
  #include "game/CScreen.h"
++#include "game/CFog.h"  // PC
++extern CFog g_fog;      // PC: Moh2.cpp
  
-@@ -192,8 +194,19 @@
+ extern "C" void MEM_free(void*);
+ void* DWI_allocalign(const char*, int, int, int);
+@@ -176,6 +181,10 @@
+     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+     GXSetColorUpdate(m_clear != 0);
+     GXColor color = {m_clearColor.r, m_clearColor.g, m_clearColor.b, 0};
++    {  // PC: past the sky's edge on a wider screen, the fog's colour rather than magenta (pc/widescreen.h)
++        const u8 pcFog[3] = {g_fog.m_color.r, g_fog.m_color.g, g_fog.m_color.b};
++        pcWideClearColor(&color.r, pcFog);
++    }
+     GXSetCopyClear(color, 0xffffff);
+     GXCopyDisp(m_copyBuffer, GX_TRUE);
+     GXDrawDone();
+@@ -192,8 +201,19 @@
  
  int CScreen::Wait() {
      while (g_bSwap == 1) {
