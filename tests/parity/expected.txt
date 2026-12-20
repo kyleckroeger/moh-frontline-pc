@@ -11,14 +11,13 @@
 # counts more pad reads on the port. The routes wait for input at absolute updates, so the menus
 # line up again and every level starts at the same update as in Dolphin.
 #
-# The first differences below are floats a bit or so apart that grow from there (the player's or an
-# AI soldier's position or angle; integers and events still match up to them, except route_3_2's).
-# Known cause, partly fixed: MWCC 1.3.2 doesn't fuse a multiply-add whose product squares one
-# common subexpression (a value loaded from memory twice, or an expression used twice), while it
-# fuses the same square of a value it keeps in a register; clang fuses both (-ffp-contract=on).
-# CVector3's lengths and the player's velocity follow MWCC now; about 200 more such squares in
-# other files (collision, AI, sound) still differ, and need checking one by one against the ELF.
-# The libm work (sin/cos/atan2/pow bit for bit) changed none of these first differences.
+# The first differences below are floats that grow from there (an AI soldier's or the player's position)
+# or, on route_3_2, a different draw count of rand; integers and events match up to them. MWCC 1.3.2
+# doesn't fuse a product that is a common subexpression (the square of a value it loads in the same
+# expression, or a product it reuses), while clang fuses within an expression: the squares in the
+# fp_contract files were checked one by one against the original's code and written pcSquare, pcMul or
+# with CVector3's ...Fused forms where they differed, which made 20 routes match to the end. What is left
+# starts elsewhere: route_4_1's first difference is a soldier who moves 0.003 on the port at update 2813.
 m1_opening shift 3 +5
 route_1_2 shift 3 +5
 route_1_4 shift 3 +5
@@ -49,41 +48,12 @@ route_7_8 shift 3 +5
 route_menu shift 3 +5
 route_quit_1_2 shift 3 +5
 
-# player yaw 1 ulp on a camera path; per update, an AI x 1 ulp at 2936
-m1_opening first 5 3150
-# AI x/y; the player dies 417 updates sooner after it
 route_1_4 first 6 3690
-# player x, last bits
-route_2_1 first 6 3450
-# AI x
 route_2_2 first 6 3450
-# player x
-route_3_1 first 6 3330
-# rand draws 450 against 442, floats still exact (a timing difference, not traced further)
 route_3_2 first 8 5880
-# player x, last bits
-route_3_3 first 6 3360
-# player yaw 1 ulp; per update, an AI z 1 ulp at 2758
-route_4_1 first 6 2790
-# player z, last bits
-route_4_2 first 6 3360
-# AI x
+route_4_1 first 6 2820
 route_5_3 first 6 3360
-# player pitch 1 ulp
-route_5_4 first 6 2820
-# player yaw 1 ulp on a camera path
-route_6_1 first 5 3150
-# AI x
+route_5_4 first 6 3000
 route_carry_1_3 first 6 3420
-# player z 1 ulp
-route_7_1 first 6 5400
-# player z, last bits
-route_7_2 first 6 5820
-# player x, last bits
-route_7_3 first 6 3660
-# player y
-route_7_4 first 6 3420
-# player y 1 ulp
-route_7_7 first 6 5400
-# AI x, in the third start of the program
+route_7_3 first 6 5850
 route_quit_1_2 first 20 7710
