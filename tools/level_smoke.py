@@ -52,6 +52,9 @@ import threading
 import time
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pipeline_seed  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The campaign in play order (start_level.cpp).
@@ -471,6 +474,7 @@ def main():
     if not transitions:
         results = run_all(args, levels, lambda level: run_level(args, level, presses))
         write_summary(args.runs, results, summary(results))
+        pipeline_seed.report_missing(args.runs)
         return
     root = args.runs
     failed = 0
@@ -480,6 +484,7 @@ def main():
         results = run_all(args, levels, lambda level, t=t: run_transition(args, level, t))
         failed += sum(1 for r in results if not r["passed"])
         write_summary(args.runs, results, summary(results) + "\n" + transition_summary(t, results))
+    pipeline_seed.report_missing(root)
     sys.exit(1 if failed else 0)
 
 

@@ -12,18 +12,19 @@ This repository contains no game data and never will. The port reads the game's 
 
 ## Playing
 
-There is no release to download yet: for now the game has to be built (see Building). These are the steps as they will be for a release.
+There is no release to download yet: for now the game has to be built (see Building). These are the steps as they will be for a release: a zip, `moh-frontline-VERSION-COMMIT-windows-x64.zip`, from the repository's Releases page (see Release package).
 
 ### What you need
 
 - Windows 10 or 11, 64-bit.
 - A processor with FMA3 instructions: Intel Haswell (2013), AMD Piledriver (2012) or later. The game checks this when it starts and says so if yours lacks them.
 - A graphics card with Direct3D 12 or Vulkan. Only an NVIDIA RTX 2080 has been tried.
+- The Microsoft Visual C++ Redistributable for Visual Studio 2015-2022, x64, which most PCs already have. Some of the libraries the port ships (SDL, Dawn, the shader compiler, nod) are built with Visual C++ and need it: if Windows says `VCRUNTIME140.dll` or `MSVCP140.dll` was not found, install it from [aka.ms/vs/17/release/vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 - A disc image of your own *Medal of Honor: Frontline* disc, USA, revision 0: `.iso`, `.gcm`, `.rvz`, `.wia`, `.ciso`, `.gcz`, `.wbfs` or `.tgc`, as Dolphin or a disc dumper writes it. Other regions and revisions aren't supported.
 
 ### Starting the game
 
-Run `moh_frontline.exe`. The first time, it asks for your disc image in a file dialog and remembers it in `settings.ini`. It then checks the image: the game ID and revision, and a hash of the game's files against a good dump's (a few seconds, once per image; the result is kept with the image's size and date). A wrong game, region or revision is named in a message, with what the port expects. A damaged or modified image gets a message with the expected and actual hashes, and you can choose another or play anyway. `moh_frontline.exe --verify-disc IMAGE` runs the same check and prints the result.
+Unzip the release into a folder of its own, anywhere, and run `moh_frontline.exe` (`PLAYING.txt` in the zip is a short version of this section). The first time, it asks for your disc image in a file dialog and remembers it in `settings.ini`. It then checks the image: the game ID and revision, and a hash of the game's files against a good dump's (a few seconds, once per image; the result is kept with the image's size and date). A wrong game, region or revision is named in a message, with what the port expects. A damaged or modified image gets a message with the expected and actual hashes, and you can choose another or play anyway. `moh_frontline.exe --verify-disc IMAGE` runs the same check and prints the result.
 
 You can also give the image on the command line, which overrides the remembered one:
 
@@ -32,6 +33,14 @@ You can also give the image on the command line, which overrides the remembered 
 ```
 
 The `.exe` isn't signed yet, so Windows' Smart App Control may block it.
+
+The game is a Windows program, not a console one, so no console window opens with it; what it reports goes to the log (see Where files are kept). Started from a terminal, it writes there too, and with its output redirected (`> out.txt`, a pipe), there. A terminal doesn't wait for a Windows program, so the prompt comes back at once and the output appears after it; in PowerShell, `| Out-Host` waits for it and sets `$LASTEXITCODE`:
+
+```powershell
+.\moh_frontline.exe --verify-disc "C:\path\to\disc image.iso" | Out-Host
+```
+
+A mistake on the command line (an unknown option, say) with nowhere to print it, as from a shortcut, is shown in a message. `--version` prints the version and the commit the `.exe` was built from, which the log's first line names too.
 
 ### Keyboard and mouse
 
@@ -89,7 +98,6 @@ Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the f
 - No person has played the game through on the port yet, and nothing has been compared with the original. Expect problems.
 - The picture is 4:3 by default, with black bars on wider screens. Picture shape: Fill in the settings overlay (or `aspect = fill`, `--aspect fill`) fills any window shape instead; it's being tested before it becomes the default.
 - Sound plays but hasn't been checked by ear.
-- A console window opens alongside the game, showing what goes into the log.
 - Controllers work through the game's own button layouts, but are untested and can't be adjusted.
 - Only one graphics card has been tried.
 
@@ -240,6 +248,9 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |
 | `tools/make_icon.py` | Draws the placeholder icon, `pc/main/moh_frontline.ico`: a plain star, no game artwork. Replace the `.ico` to use your own |
+| `tools/package.py` | Builds the release zips from the build's release folder (see Release package) |
+| `tools/pipeline_seed.py` | Adds the pipelines test runs used to `pc/aurora/initial_pipeline_cache.db` (see Graphics) |
+| `pc/release/PLAYING.txt` | The short "how to start" text in the release zip |
 | `.github/workflows/build.yml` | The automatic build on GitHub (see Automatic builds) |
 | `THIRD_PARTY_NOTICES.md` | The third-party software in a release, its licenses and what they ask of a release |
 
@@ -264,9 +275,18 @@ The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_
 
 It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the GameCube's fused multiply-add rounds as FMA3 does, and the game's movement and collision need the same results. Where the GameCube's compiler left a product unfused (the square of a value it loads in the same expression, or a product it computes once and reuses), a PC patch writes it `pcSquare` or `pcMul` (`pc/sdk/include/pc/game_prelude.h`), so clang doesn't fuse it either. For the same reason the game's `sin`, `atan2`, `pow`, `sqrtf` and so on are the GameCube C library's, not Windows'. The `.exe` isn't signed, so Windows' Smart App Control may block it.
 
+### Release package
+
+`python3 tools/package.py` turns the release folder into the zips a release ships, in `build/package`:
+
+- `moh-frontline-VERSION-COMMIT-windows-x64.zip`: a folder of that name holding `moh_frontline.exe`, its DLLs, `initial_pipeline_cache.db`, `PLAYING.txt` (from `pc/release`), `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and the `licenses` folder. About 21 MB (49 MB unzipped). No game data, and no `settings.ini` or `bindings.ini`: the game writes those in the user folder on its first run.
+- `moh-frontline-VERSION-COMMIT-windows-x64-debug.zip`: `moh_frontline.debug`, about 19 MB, for symbolising a player's crash backtrace or dump: unzip it next to that release's `.exe`.
+
+VERSION is `PC_VERSION_STRING` in `pc/main/version.h`; COMMIT is the commit, which the `.exe` carries too (the log's first line, `--version`). The tool refuses an `.exe` built from another commit than the one checked out, warns if it was built with uncommitted changes, and checks that every DLL the `.exe` and its DLLs load is in the folder or comes with Windows (or is the Visual C++ runtime, which players install: see What you need).
+
 ### Automatic builds
 
-GitHub Actions builds every push and pull request the same way (`.github/workflows/build.yml`): the `.exe` is cross-compiled on Linux with the same llvm-mingw, checked against its SHA-256, and the Python tests run there. The test programs it builds are Windows programs, so `ctest` runs them on a Windows runner. Each run keeps the release folder and, separately, `moh_frontline.debug` as downloadable artifacts for 7 days. No game data is involved. If the decomp submodule's repository is ever made private, add a repository secret `DECOMP_TOKEN` holding a token that can read it.
+GitHub Actions builds every push and pull request the same way (`.github/workflows/build.yml`): the `.exe` is cross-compiled on Linux with the same llvm-mingw, checked against its SHA-256, and the Python tests run there. The test programs it builds are Windows programs, so `ctest` runs them on a Windows runner. Each run keeps the release folder as a downloadable artifact, for 7 days on `main` and 3 on other branches, and on `main` `moh_frontline.debug` separately for 7 days: artifacts count against the repository's storage. Started by hand (Actions, Build, Run workflow) or for a version tag, the run also builds the release zips (Release package below) and keeps them 14 days; a tag `v*` then makes a draft release on the Releases page with them, once the tests pass, to check and publish by hand. No game data is involved. If the decomp submodule's repository is ever made private, add a repository secret `DECOMP_TOKEN` holding a token that can read it.
 
 ### Resolution
 
@@ -289,7 +309,7 @@ The port keeps 20 ms of sound queued for the sound device, so a new sound waits 
 
 - `--backend d3d12` or `vulkan` picks the graphics API, or `backend = vulkan` in `settings.ini`; `auto`, the default, takes Direct3D 12 and falls back to Vulkan. If the chosen one can't start, the game falls back the same way, so a driver that misbehaves on one has a way out.
 - `--msaa 4` (or `msaa = 4`) smooths jagged edges with 4x multisampling; `1`, the default, draws as the GameCube did. `--aniso N` (or `aniso = N`; 2, 4, 8 or 16) adds anisotropic filtering, so textures seen at a slant (floors, roads) stay sharp; `1`, the default, filters as the game asks.
-- Shaders: Aurora compiles a pipeline for every combination of drawing state the game uses, and would leave a draw out until its pipeline is ready. The port never leaves one out: a draw whose pipeline isn't compiled waits for it. To keep that from ever being a hitch, every pipeline the game is known to use is compiled before the game starts: the user folder's `pipeline_cache.db` remembers each one, and `initial_pipeline_cache.db` next to the `.exe` gives a new install all those that the test runs have found (`tools/pipeline_seed.py` collects them from runs' user folders). The first start compiles them in about a second; after that Dawn's cache (`dawn_cache.db`) makes it take a few milliseconds. `--skip-uncompiled-draws` brings back Aurora's way, for comparison. The frame log (`--frame-log`) counts the pipelines compiled, draws that needed one not ready, draws left out, and the time spent compiling and waiting.
+- Shaders: Aurora compiles a pipeline for every combination of drawing state the game uses, and would leave a draw out until its pipeline is ready. The port never leaves one out: a draw whose pipeline isn't compiled waits for it. To keep that from ever being a hitch, every pipeline the game is known to use is compiled before the game starts: the user folder's `pipeline_cache.db` remembers each one, and `initial_pipeline_cache.db` next to the `.exe` gives a new install all those that the test runs have found (`tools/pipeline_seed.py` collects them from runs' user folders). `tools/golden.py`, `tools/level_smoke.py` and `tools/parity_check.py` end by saying how many pipelines their runs used that the seed lacks, and the command that adds them. The first start compiles them in about a second; after that Dawn's cache (`dawn_cache.db`) makes it take a few milliseconds. `--skip-uncompiled-draws` brings back Aurora's way, for comparison. The frame log (`--frame-log`) counts the pipelines compiled, draws that needed one not ready, draws left out, and the time spent compiling and waiting.
 - The caches go in the user folder, so test runs with `--user` each have their own and never touch the player's.
 - For tests: `--warp` draws with WARP, Windows' software renderer, instead of the graphics card, and `--gpu-validation` checks every graphics call and logs each kind of error once (Dawn's own checks, which release builds skip; and the driver-level checks of the D3D12 SDK layers or Vulkan's validation layer where they're installed). `python3 tools/frame_compare.py A B` compares two folders of `--dump-frames` pictures, as from the same lockstep run on two backends, within a tolerance.
 

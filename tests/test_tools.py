@@ -16,7 +16,9 @@ import golden  # noqa: E402
 import layout_check  # noqa: E402
 import level_smoke  # noqa: E402
 import make_icon  # noqa: E402
+import package  # noqa: E402
 import parity_check  # noqa: E402
+import pipeline_seed  # noqa: E402
 import proto_check  # noqa: E402
 import sdk_surface  # noqa: E402
 import trace_compare  # noqa: E402
@@ -359,6 +361,44 @@ class Release(unittest.TestCase):
         for kept in (ROOT / "pc/licenses").iterdir():
             self.assertIn("`%s`" % kept.name, notices)
             self.assertIn(kept.stem, cmake)
+
+
+    def test_package_finds_what_the_exe_loads(self):
+        exe = ROOT / "build/windows/moh-frontline/moh_frontline.exe"
+        if not exe.exists():
+            self.skipTest("not built")
+        loads = package.imports(str(exe))
+        self.assertIn("kernel32.dll", loads)
+        self.assertIn("sdl3.dll", loads)
+        package.check_imports(str(exe.parent))  # exits if a DLL is missing
+
+    def test_package_version_is_version_h(self):
+        self.assertRegex(package.version(), r"^\d+\.\d+\.\d+")
+
+
+class PipelineSeed(unittest.TestCase):
+    @staticmethod
+    def cache(path, rows):
+        import sqlite3
+        db = sqlite3.connect(path)
+        db.executescript("CREATE TABLE aurora_schema(value INTEGER); CREATE TABLE pipeline_cache (type INTEGER, "
+                         "hash INTEGER, config_version INTEGER, config_size INTEGER, config BLOB, "
+                         "first_frame_used INTEGER)")
+        db.execute("INSERT INTO aurora_schema VALUES (?)", (pipeline_seed.SCHEMA,))
+        db.executemany("INSERT INTO pipeline_cache VALUES (?, ?, ?, 1, x'00', 0)", rows)
+        db.commit()
+        db.close()
+
+    def test_counts_pipelines_the_seed_lacks(self):
+        with tempfile.TemporaryDirectory() as d:
+            seed = Path(d, "seed.db")
+            self.cache(seed, [(1, 10, 13), (1, 11, 13)])
+            run = Path(d, "runs", "3_3", "user")
+            run.mkdir(parents=True)
+            self.cache(run / "pipeline_cache.db", [(1, 10, 13), (1, 12, 13), (0, 10, 5), (1, 11, 14)])
+            # 12 and type 0's 10 are new; 11 is there in an older configuration version
+            self.assertEqual(pipeline_seed.missing_from_seed([str(Path(d, "runs"))], str(seed)), 3)
+            self.assertEqual(pipeline_seed.missing_from_seed([str(seed)], str(seed)), 0)
 
 
 class TraceCompare(unittest.TestCase):

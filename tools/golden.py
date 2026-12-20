@@ -42,6 +42,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_smoke  # noqa: E402
+import pipeline_seed  # noqa: E402
 from level_smoke import CAMPAIGN, level_id, windows_path, kill_leftovers  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -712,6 +713,7 @@ def main():
     print("\n%d of %d levels %s in %.0f s" % (len(levels) - len(failed), len(levels),
                                              "recorded" if args.action == "record" else "identical",
                                              time.monotonic() - start))
+    pipeline_seed.report_missing(args.runs)
     return 1 if failed else 0
 
 

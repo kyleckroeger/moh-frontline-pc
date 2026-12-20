@@ -1,0 +1,60 @@
+Medal of Honor: Frontline PC Port @VERSION@
+==========================================
+
+An unofficial native Windows port of Medal of Honor: Frontline (GameCube, 2002). It contains no game data: it plays
+your own copy of the game, from a disc image.
+
+The project: https://github.com/kyleckroeger/moh-frontline-pc (the README there is the full guide).
+
+What you need
+-------------
+
+- Windows 10 or 11, 64-bit.
+- A processor with FMA3: Intel Haswell (2013), AMD Piledriver (2012) or later.
+- A graphics card with Direct3D 12 or Vulkan.
+- The Microsoft Visual C++ Redistributable for Visual Studio 2015-2022 (x64), which most PCs already have. If the
+  game says VCRUNTIME140.dll or MSVCP140.dll was not found, install it from
+  https://aka.ms/vs/17/release/vc_redist.x64.exe
+- A disc image of your own Medal of Honor: Frontline disc, USA, revision 0 (GMFE69): .iso, .gcm, .rvz, .wia,
+  .ciso, .gcz, .wbfs or .tgc, as Dolphin or a disc dumper writes it.
+
+Starting
+--------
+
+Unzip this folder anywhere and run moh_frontline.exe. The first time, it asks for your disc image and remembers
+it. It checks the image once (a few seconds) and says what is wrong if it is the wrong game, region or revision, or
+damaged.
+
+The .exe isn't signed yet, so Windows may warn about it or block it (SmartScreen: More info, Run anyway).
+
+Keys
+----
+
+Mouse to look, W A S D to move, left mouse button to fire, right to aim, R reload, E use, Space jump, Ctrl or C
+crouch, Q melee, F grenade, 1-9 weapons, mouse wheel next or previous weapon, Tab hint, Esc pause.
+
+F1 opens the settings (video, sound, controls and every key) in any menu or while playing. Alt+Enter switches
+between a window and full screen.
+
+Where your files are
+--------------------
+
+%APPDATA%\Medal of Honor Frontline holds your saved games (USA\Card A), settings.ini, bindings.ini and the logs
+(logs\moh_frontline.log, and crash dumps if the game crashes).
+
+Problems
+--------
+
+This is an early build: expect problems. Report them at
+https://github.com/kyleckroeger/moh-frontline-pc/issues with logs\moh_frontline.log from that folder, and the
+crash dump (zipped) if the game crashed; the message it shows names it.
+
+From a terminal, moh_frontline.exe --help lists the options. In PowerShell add | Out-Host to wait for the output
+(.\moh_frontline.exe --help | Out-Host), since a terminal doesn't wait for a Windows program.
+
+Licenses
+--------
+
+The port's code is under the MIT License (LICENSE.txt). THIRD_PARTY_NOTICES.md and the licenses folder cover the
+software it is built with. Not affiliated with or endorsed by Electronic Arts or Nintendo. Medal of Honor is a
+trademark of Electronic Arts.

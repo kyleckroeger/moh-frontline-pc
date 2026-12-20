@@ -38,6 +38,7 @@ import time
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pipeline_seed  # noqa: E402
 import trace_compare  # noqa: E402
 from level_smoke import CRASH, STALL, windows_path, kill_leftovers  # noqa: E402
 
@@ -420,6 +421,7 @@ def cmd_check(args):
                 failed.append(route)
     print("\n%d of %d routes as expected in %.0f s" % (len(args.routes) - len(failed), len(args.routes),
                                                        time.monotonic() - start))
+    pipeline_seed.report_missing(args.runs)
     return 1 if failed else 0
 
 
