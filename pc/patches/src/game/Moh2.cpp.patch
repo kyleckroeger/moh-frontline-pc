@@ -1,15 +1,17 @@
 --- a/src/game/Moh2.cpp
 +++ b/src/game/Moh2.cpp
-@@ -20,6 +20,8 @@
+@@ -20,6 +20,10 @@
  
  // Header-defined hash-table primes; every unit that includes the header carries a copy.
  #include "game/CScreen.h"
 +#include <pc/view.h>  // PC
 +#include <pc/level.h>  // PC
++#include <pc/parity.h>  // PC
++#include <pc/vi.h>  // PC
  #include "game/DwiHashMap.h"
  
  extern "C" unsigned int OSGetTick();
-@@ -135,6 +137,7 @@
+@@ -135,6 +139,7 @@
  #include "game/CDMesh.h"
  
  #include "game/CPlayerObject.h"
@@ -17,7 +19,7 @@
  
  
  #include "game/CSkyBox.h"
-@@ -196,6 +199,7 @@
+@@ -196,6 +201,7 @@
  extern float g_DefaultMotionBlur;
  extern float g_SlowMOHMotionBlur;
  
@@ -25,7 +27,7 @@
  #include "game/CUserMessageTable.h"
  extern CUserMessageTable umTable;
  extern "C" void SYNCTASK_add(int (*)(int, int), int, int);
-@@ -303,6 +307,7 @@
+@@ -303,6 +309,7 @@
      g_listDraw = 0;
      g_listDraw -= OSGetTick();
      theRenderList.Draw();
@@ -33,7 +35,7 @@
      g_listDraw += OSGetTick();
      g_ProfileBins[18].m_time += OSGetTick();
      g_ProfileBins[18].m_count++;
-@@ -325,6 +330,7 @@
+@@ -325,6 +332,7 @@
      g_flipWait -= OSGetTick();
      g_screen.Flip();
      g_frameDel = g_screen.Wait();
@@ -41,7 +43,7 @@
      g_flipWait += OSGetTick();
      g_ProfileBins[20].m_time += OSGetTick();
      g_ProfileBins[20].m_count++;
-@@ -371,7 +377,13 @@
+@@ -371,7 +379,13 @@
  }
  #pragma dont_inline reset
  
@@ -55,7 +57,7 @@
      float width = g_screen.GetWidth();
      float height = g_screen.GetHeight();
      if (background) {
-@@ -385,7 +397,9 @@
+@@ -385,7 +399,9 @@
          screen[2].x = width;
          screen[2].y = height;
          screen[3].y = height;
@@ -65,7 +67,16 @@
      }
      _spritepolyvert quad[4] = {
          {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x80808080},
-@@ -442,14 +456,16 @@
+@@ -412,6 +428,8 @@
+     quad[3].y = bottom;
+     bar->DrawPoly(quad, 4, (PolyPrimType)5);
+     WaitRenderList();
++    if (!pcParityFrameVsyncs())
++        pcVIHurryNextRetrace();  // PC: a progress step doesn't wait for the next retrace (pc/vi.h)
+     WaitScreen();
+     SendRenderList();
+     g_inputMgr.Update(1.0f);
+@@ -442,14 +460,16 @@
      DrawStatusScreen(&screen, &bar, 0.0f);
      DrawStatusScreen(&screen, &bar, 0.0f);
      MohDVDErrorTask(0, 0);
@@ -83,7 +94,7 @@
      WaitRenderList();
      SendRenderList();
  }
-@@ -582,6 +598,13 @@
+@@ -582,6 +602,13 @@
          g_viewport.SetViewport(g_screen);
          g_Pause.PauseDraw(ticks);
      } else {
@@ -97,7 +108,7 @@
          g_scene.Draw(g_viewport, g_screen, theRenderList, g_fog);
      }
      g_drawTime += OSGetTick();
-@@ -644,6 +667,44 @@
+@@ -644,6 +671,44 @@
          DebugProfTimerDumpAll();
  }
  
@@ -142,7 +153,7 @@
  int main() {
      char name[40];
      InitCORE(0);
-@@ -655,7 +716,9 @@
+@@ -655,7 +720,9 @@
      g_Shell.LoadData();
      g_Shell.ShellInit(delta);
      g_inputMgr.SetKeymap(0, g_config_keymap);
@@ -153,7 +164,7 @@
          RCMP_Initialize();
          sprintf(name, "data\\Movies\\ealogo%s.mpc", g_Shell.Get_LanguageSuffix());
          RCMP_PlayMovie(name, false);
-@@ -668,6 +731,19 @@
+@@ -668,6 +735,19 @@
      g_Shell.TurnShellOn();
      g_inputMgr.SetKeymap(0, g_config_keymap);
      g_uiGameState |= 2;
@@ -173,7 +184,7 @@
      while (true) {
          float delta = GetFrameDelta();
          g_frameNum++;
-@@ -715,6 +791,14 @@
+@@ -715,6 +795,14 @@
              g_ProfileBins[0].m_time += OSGetTick();
              g_ProfileBins[0].m_count++;
              PROFILE_UPDATE();

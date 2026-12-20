@@ -2,13 +2,14 @@
 """Summarise a --profile file: CPU time per thread, then each busy thread's hottest stacks.
 
     python3 tools/profile_report.py PROFILE [--exe build/windows/moh-frontline/moh_frontline.exe]
-                                    [--top 8] [--depth 8] [--idle]
+                                    [--top 8] [--depth 8] [--idle] [--functions 25]
 
 Frames in the executable are symbolised with llvm-symbolizer, from the DWARF line info in moh_frontline.debug next to
 the .exe (the build moves it there); frames in system
 DLLs show as the nearest export the game found when it wrote the file. A stack's CPU time is the CPU its thread
 used in the sample intervals that ended there, so waiting threads don't look busy. --idle also lists where each
-thread waits.
+thread waits. --functions N lists, per busy thread, the N functions with the most CPU time inclusive: every stack
+they are anywhere in counts, once, so a function's share includes what it calls.
 """
 
 import argparse
@@ -159,6 +160,10 @@ def main():
     parser.add_argument("--depth", type=int, default=8, help="frames per stack")
     parser.add_argument("--min-percent", type=float, default=1.0, help="leave out threads below this %% of a core")
     parser.add_argument("--idle", action="store_true", help="also show where threads wait")
+    parser.add_argument("--functions", type=int, default=0,
+                        help="also list each busy thread's N functions with the most CPU time, inclusive")
+    parser.add_argument("--under", help="with --functions: only stacks through this function (and the share is of "
+                        "the time in it)")
     args = parser.parse_args()
 
     header, modules, threads, stacks, exports = parse(args.profile)
@@ -168,7 +173,7 @@ def main():
 
     offsets = set()
     for s in stacks:
-        for frame in s["frames"][:args.depth]:
+        for frame in s["frames"] if args.functions else s["frames"][:args.depth]:
             module, _, offset = frame.partition("+")
             if module == exe_name:
                 offsets.add(int(offset, 16))
@@ -211,6 +216,28 @@ def main():
             m[0] += s["cycles"]
             m[1] += s["busy"]
             m[2] += s["idle"]
+        if args.functions:
+            inclusive = collections.defaultdict(int)
+            under_cycles = 0
+            for s in by_thread[tid]:
+                if args.under and not any(frame_name(f).split("  ")[0] == args.under for f in s["frames"]):
+                    continue
+                under_cycles += s["cycles"]
+                seen = set()
+                for frame in s["frames"]:
+                    name = frame_name(frame).split("  ")[0]
+                    if "!" in name and "+0x" in name:
+                        name = name.split("!")[0] + "!..."  # a system DLL's frames, by DLL
+                    elif name.startswith(exe_name + "+"):
+                        name = "(unnamed)"
+                    if name not in seen:
+                        seen.add(name)
+                        inclusive[name] += s["cycles"]
+            base = under_cycles if args.under else t["cycles"]
+            print("  inclusive, %% of %s (%.0f ms):" % ("the time in " + args.under if args.under else "the thread",
+                                                   1000.0 * base / tsc_hz))
+            for name, cycles in sorted(inclusive.items(), key=lambda kv: -kv[1])[:args.functions]:
+                print("    %5.1f%%  %s" % (100.0 * cycles / max(base, 1), name))
         hot = sorted(merged.items(), key=lambda kv: -kv[1][0])[:args.top]
         for frames, (cycles, busy, idle) in hot:
             share = 100.0 * cycles / max(t["cycles"], 1)

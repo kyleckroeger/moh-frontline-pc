@@ -24,6 +24,7 @@
 #include <pc/dvd.h>
 #include <pc/os.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -48,6 +49,12 @@ std::unordered_map<DVDFileInfo*, Read>& reads() {
 }
 u64 g_nextSerial = 1;
 std::condition_variable g_posted;  // lockstep: a read's interrupt has been posted
+// For benchmarks (pcDVDStats), under g_lock: reads, bytes, and the time with any read under way.
+u64 g_statReads = 0;
+u64 g_statBytes = 0;
+int g_statOutstanding = 0;
+std::chrono::steady_clock::time_point g_statBusySince;
+std::chrono::steady_clock::duration g_statBusy{};
 u64 g_lastPosted = 0;              // its serial
 
 struct Delivery {
@@ -117,6 +124,9 @@ void completed(s32 result, DVDFileInfo* fileInfo) {
     if (it == reads().end()) {
       return;
     }
+    if (!it->second.completed && --g_statOutstanding == 0) {
+      g_statBusy += std::chrono::steady_clock::now() - g_statBusySince;
+    }
     it->second.completed = true;
     it->second.result = result;
     serial = it->second.serial;
@@ -173,11 +183,24 @@ BOOL pcDVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offse
   {
     std::lock_guard lk{g_lock};
     serial = g_nextSerial++;
+    auto it = reads().find(fileInfo);
+    if (it != reads().end() && !it->second.completed) {
+      --g_statOutstanding;  // superseded
+    }
     reads()[fileInfo] = Read{callback, serial, addr, length};
+    if (g_statOutstanding++ == 0) {
+      g_statBusySince = std::chrono::steady_clock::now();
+    }
+    ++g_statReads;
+    g_statBytes += static_cast<u64>(length > 0 ? length : 0);
   }
   const BOOL ok = DVDReadAsyncPrio(fileInfo, addr, length, offset, completed, prio);
   if (!ok) {
     std::lock_guard lk{g_lock};
+    auto it = reads().find(fileInfo);
+    if (it != reads().end() && !it->second.completed && --g_statOutstanding == 0) {
+      g_statBusy += std::chrono::steady_clock::now() - g_statBusySince;
+    }
     reads().erase(fileInfo);
   } else if (pcOSIsLockstep()) {
     std::unique_lock lk{g_lock};
@@ -231,4 +254,16 @@ extern "C" void pcDVDReadsUnderWay(void (*range)(void* context, void* addr, s32 
       range(context, read.addr, read.length);
     }
   }
+}
+
+// For benchmarks (pc/main/perf_log.cpp): disc reads so far, their bytes, and the microseconds with any under way.
+extern "C" void pcDVDStats(u64* reads, u64* bytes, u64* busyUs) {
+  std::lock_guard lk{g_lock};
+  auto busy = g_statBusy;
+  if (g_statOutstanding > 0) {
+    busy += std::chrono::steady_clock::now() - g_statBusySince;
+  }
+  *reads = g_statReads;
+  *bytes = g_statBytes;
+  *busyUs = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(busy).count());
 }

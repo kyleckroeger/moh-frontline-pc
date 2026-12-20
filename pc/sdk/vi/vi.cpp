@@ -41,6 +41,10 @@ bool black = true;  // VIInit starts the picture black
 
 // Shared with the clock thread.
 std::atomic<bool> retracePending;
+std::atomic<bool> resync;  // a hurried retrace was posted: the clock's next one is a period from now
+bool hurry = false;        // game thread: post a retrace as the next frame is handed over (pcVIHurryNextRetrace)
+bool hurried = false;      // the last frame handed over was
+bool hurryAllowed = true;
 std::atomic<PCVIFrameHook> frameHook;
 std::once_flag clockStarted;
 
@@ -54,6 +58,20 @@ void retraceHandler(void*) {
   pc::si::retrace();
 }
 
+bool owed = false;  // a hurried frame was handed over: its retrace comes as the game starts waiting for it
+
+// pcOSSetWaitHook: the game thread starts waiting (CScreen::Wait, for the retrace that shows its frame).
+void onWait() {
+  if (!owed) {
+    return;
+  }
+  owed = false;
+  resync = true;
+  if (!retracePending.exchange(true)) {
+    pcOSPostInterrupt(retraceHandler, nullptr);
+  }
+}
+
 // NTSC: 60000/1001 fields a second.
 constexpr OSTime kPeriod = static_cast<OSTime>(OS_TIMER_CLOCK) * 1001 / 60000;
 
@@ -62,6 +80,9 @@ void clock() {
   OSTime next = OSGetTime() + kPeriod;
   for (;;) {
     const OSTime now = OSGetTime();
+    if (resync.exchange(false)) {
+      next = now + kPeriod;
+    }
     if (now < next) {
       // Capped, so a paused game clock is noticed soon.
       const OSTime wait = std::min<OSTime>(next - now, OS_TIMER_CLOCK / 100);
@@ -96,6 +117,7 @@ void startClock() {
       lockstepNext = OSGetTime() + kPeriod;
       pcOSAddLockstepClock(lockstepDue, lockstepFire);
     } else {
+      pcOSSetWaitHook(onWait);
       std::thread(clock).detach();
     }
   });
@@ -126,10 +148,18 @@ VIRetraceCallback VISetPreRetraceCallback(VIRetraceCallback cb) {
 void VISetNextFrameBuffer(void* fb) {
   startClock();
   frameBuffer = fb;
+  hurried = std::exchange(hurry, false);
+  owed = hurried;
   if (PCVIFrameHook hook = frameHook.load()) {
     hook(fb, black);
   }
 }
+
+void pcVIHurryNextRetrace(void) { hurry = hurryAllowed && !pcOSIsLockstep(); }
+
+void pcVIAllowHurry(BOOL allow) { hurryAllowed = allow != FALSE; }
+
+BOOL pcVIFrameHurried(void) { return hurried ? TRUE : FALSE; }
 
 void VISetBlack(BOOL value) {
   startClock();

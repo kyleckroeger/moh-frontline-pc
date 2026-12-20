@@ -11,6 +11,7 @@
 #include "draw_tags.hpp"
 #include "frame_dump.hpp"
 #include "frame_log.hpp"
+#include "perf_log.hpp"
 #include "game_memory.hpp"
 #include "fingerprint.hpp"
 #include "widescreen.hpp"
@@ -36,6 +37,7 @@
 #include <aurora/event.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_video.h>
@@ -57,6 +59,8 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+
+#include <windows.h>
 
 int pcGameMain();  // Moh2.cpp's main()
 
@@ -106,6 +110,7 @@ void log(AuroraLogLevel level, const char* module, const char* message, unsigned
 [[noreturn]] void quit(int code) {
   pc::saveWindowSettings();
   pc::stopProfiler();
+  pc::finishPerfLog();
   pc::finishDrawTags(static_cast<unsigned>(std::max(g_frames, 0)));
   std::fflush(nullptr);
   std::_Exit(code);
@@ -165,11 +170,21 @@ void onFrame(void*, BOOL black) {
     pc::owePause();
   }
   pc::writeFingerprint(g_frames);
+  pc::perfLogUpdate(g_frames);
   pc::endWidePassFrame(g_frames);
   pc::logFrame(g_frames);
   pc::attachFrameView();
   pc::endMouseFrame();
   pc::overlayFrame(g_frames);
+  // The loading screen's steps come as fast as the load goes (pcVIHurryNextRetrace): only those a display refresh
+  // apart are shown, so they never wait for the display.
+  static auto lastShown = std::chrono::steady_clock::time_point{};
+  const auto now = std::chrono::steady_clock::now();
+  if (pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16)) {
+    aurora_skip_present();
+  } else {
+    lastShown = now;
+  }
   aurora_end_frame();
   pumpEvents();
   if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter && !pc::frameDumpPending()) {
@@ -333,6 +348,23 @@ void setResolution(int height) {
 int main(int argc, char** argv) {
   g_options = pc::parseOptions(argc, argv);
   pcNameHostThread("main");
+  if (g_options.cpuCores > 0) {
+    // Before any other thread starts: they all inherit it.
+    DWORD_PTR process = 0;
+    DWORD_PTR system = 0;
+    GetProcessAffinityMask(GetCurrentProcess(), &process, &system);
+    DWORD_PTR mask = 0;
+    int n = 0;
+    for (int bit = 8 * sizeof(DWORD_PTR) - 1; bit >= 0 && n < g_options.cpuCores; --bit) {
+      if (system & (DWORD_PTR{1} << bit)) {
+        mask |= DWORD_PTR{1} << bit;
+        ++n;
+      }
+    }
+    if (mask == 0 || !SetProcessAffinityMask(GetCurrentProcess(), mask)) {
+      std::fprintf(stderr, "--cpu-cores: can't limit the process to %d cores\n", g_options.cpuCores);
+    }
+  }
   if (g_options.profileFrom == 0) {
     pc::startProfiler(g_options.profile);
   }
@@ -418,6 +450,7 @@ int main(int argc, char** argv) {
   config.forceFallbackAdapter = g_options.warp;
   config.gpuValidation = g_options.gpuValidation;
   config.waitForPipelines = !g_options.skipUncompiledDraws;  // never a missing object the first time it's drawn
+  config.gpuTimestamps = !g_options.perfLog.empty();
   // The pipeline caches (pipeline_cache.db, dawn_cache.db) go with the saves: under %APPDATA% by default, and
   // with --user in that folder, so test runs never share or touch the player's.
   config.cachePath = config.userPath;
@@ -444,6 +477,9 @@ int main(int argc, char** argv) {
     config.surface.type = AURORA_SURFACE_HEADLESS;
     config.surface.width = g_options.windowWidth > 0 ? g_options.windowWidth : 640;
     config.surface.height = g_options.windowHeight > 0 ? g_options.windowHeight : 448;
+  }
+  if (!interactive) {
+    SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");  // a test run's window leaves the focus where it is
   }
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
   // Compile every pipeline the game is known to draw with (the player's pipeline cache, seeded from
@@ -496,6 +532,7 @@ int main(int argc, char** argv) {
   if (!pc::initParity(g_options, !g_options.restartState.empty())) {
     quit(2);
   }
+  pc::initPerfLog(g_options.perfLog);
   pc::initFrameLog(g_options.frameLog, !g_options.restartState.empty(), pc::restartCounters().logWallMs,
                    pc::restartCounters().logCpuMs);
   if (g_options.blendTest.empty()) {
@@ -571,6 +608,7 @@ int main(int argc, char** argv) {
   pc::initOverlay(g_window, overlay);
   pcOSSetHostIdle(hostIdle);
 
+  pcVIAllowHurry(g_options.loadingWaits ? FALSE : TRUE);
   pcVISetFrameHook(onFrame);
   pcGXSetCopyHook(onDisplayCopy);
   pumpEvents();

@@ -511,7 +511,16 @@ extern "C" void pcOSSetHostIdle(void (*idle)(void)) {
   g_hostIdle = idle;
 }
 
+namespace {
+std::atomic<void (*)(void)> g_waitHook{nullptr};
+}
+
+extern "C" void pcOSSetWaitHook(void (*hook)(void)) { g_waitHook.store(hook); }
+
 extern "C" void pcOSWaitForInterrupt(void) {
+  if (const auto hook = g_waitHook.load(std::memory_order_relaxed)) {
+    hook();
+  }
   Lock lk = enter("pcOSWaitForInterrupt");
   System& s = sys();
   if (s.inHandler) {

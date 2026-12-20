@@ -153,6 +153,12 @@ first run (README: Controls).
                      goes on as it does after any death
   --frame-log FILE   for tests: write each presented frame's time, the process's CPU time and memory, and
                      the game updates into a --level level, to FILE as CSV
+  --loading-waits    for comparison: each step of the loading screen waits for the next retrace, as on the
+                     GameCube, instead of going on at once (about 1.7 s a level)
+  --cpu-cores N      for benchmarks: run on only N of the PC's cores (the last N), as a slower PC would
+  --perf-log FILE    for benchmarks: write the CPU time of the game's threads for each game update, the
+                     render worker's for each presented frame, and each frame's GPU time, to FILE at exit
+                     (tools/bench.py reads it)
   --input-script FILE  for parity tests: play the decomp's route script FILE (research/movies/route_*.txt)
                      on the controllers, one step per game update, as its input probe does in Dolphin.
                      It also sets --frame-vsyncs 3 and --seed 0x1234, as its clock probe does
@@ -481,6 +487,15 @@ Options parseOptions(int argc, char** argv) {
       if (!parseLevel(o.level, &mission, &stage)) {
         fail("--level: not list, 1 to 19 or MISSION_STAGE (6_1...): %s", o.level.c_str());
       }
+    } else if (arg == "--loading-waits") {
+      o.loadingWaits = true;
+    } else if (arg == "--cpu-cores") {
+      o.cpuCores = std::atoi(value());
+      if (o.cpuCores < 1) {
+        fail("--cpu-cores: not a number of cores: %s", argv[i]);
+      }
+    } else if (arg == "--perf-log") {
+      o.perfLog = value();
     } else if (arg == "--frame-log") {
       o.frameLog = value();
     } else if (arg == "--end-level") {

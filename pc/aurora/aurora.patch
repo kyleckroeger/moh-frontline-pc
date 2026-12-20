@@ -1,5 +1,5 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..cf68d29 100644
+index ac91e99..844baf1 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
 @@ -158,6 +158,9 @@ typedef struct {
@@ -12,7 +12,7 @@ index ac91e99..cf68d29 100644
    uint32_t windowWidth;
    uint32_t windowHeight;
    void* iconRGBA8;
-@@ -182,6 +185,30 @@ typedef struct {
+@@ -182,6 +185,36 @@ typedef struct {
    uint32_t mem2Size;
  
    AuroraSurfaceDesc surface;
@@ -40,10 +40,16 @@ index ac91e99..cf68d29 100644
 +   * every draw). Without it, such draws are skipped until their pipeline is ready.
 +   */
 +  bool waitForPipelines;
++
++  /*
++   * Measure each presented frame's GPU time with timestamp queries, where the device supports them, and report it to
++   * aurora_set_frame_timing_hook's hook. Costs two small queries a frame.
++   */
++  bool gpuTimestamps;
  } AuroraConfig;
  
  typedef struct {
-@@ -198,6 +225,114 @@ const AuroraEvent* aurora_update();
+@@ -198,6 +231,124 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -68,6 +74,16 @@ index ac91e99..cf68d29 100644
 + * with waitMicros null: the hook's next call from the idle worker presents it, so the game thread doesn't wait for
 + * that redraw. */
 +void aurora_set_replay_presents(bool replayPresents);
++/** Frame timing, for benchmarks: called on the render worker as each frame is presented (gpuNs 0) and, a few frames
++ * later, as its GPU time arrives (with AuroraConfig.gpuTimestamps; gpuNs from the start of the frame's commands to
++ * the end of its present's). `redraw`: a replay hook's redraw of a frame rather than a new frame. `id` counts
++ * presented frames from 1 and pairs the two calls; a GPU time with id 0 is a new frame's draw that wasn't presented
++ * itself (aurora_set_replay_presents: a redraw presents it). */
++typedef void (*AuroraFrameTimingHook)(uint64_t id, bool redraw, uint64_t gpuNs);
++/** Between aurora_begin_frame and aurora_end_frame: the frame is drawn but not presented, so a frame that would
++ * show nothing new doesn't wait for the display. */
++void aurora_skip_present();
++void aurora_set_frame_timing_hook(AuroraFrameTimingHook hook);
 +/** From a replay hook or a replay test hook, as it returns true for a redraw: also change the frame's uniforms for
 + * that redraw, such as objects' matrices (AuroraDrawBlock.posOffset). Each copy writes `size` bytes from `src` in
 + * `data` to `dst` in the uniforms (all multiples of 4). The copies are made on the GPU, by the same dispatch that
@@ -303,16 +319,43 @@ index 60a64be..9da3e76 100644
   * Sets the actual render viewport in native framebuffer coordinates.
   * Overrides the automatically scaled values set by the logical GXSetViewport.
 diff --git a/lib/aurora.cpp b/lib/aurora.cpp
-index 0806828..6e832f0 100644
+index 0806828..f36d664 100644
 --- a/lib/aurora.cpp
 +++ b/lib/aurora.cpp
-@@ -361,6 +361,17 @@ void aurora_shutdown() { aurora::shutdown(); }
+@@ -1,3 +1,4 @@
++#include <atomic>
+ #include <aurora/aurora.h>
+ #include <aurora/time.hpp>
+ 
+@@ -291,6 +292,8 @@ bool begin_frame() noexcept {
+   return true;
+ }
+ 
++std::atomic_bool g_skipPresent = false;  // aurora_skip_present
++
+ void end_frame() noexcept {
+   ZoneScoped;
+ #ifdef AURORA_ENABLE_GX
+@@ -316,7 +319,9 @@ void end_frame() noexcept {
+     rmlOverlay = rmlFrame.overlay;
+   }
+ #endif
+-  gfx::detail::record_xfb_present(std::move(drawData), std::move(rmlBindGroup), rmlOverlay);
++  if (!g_skipPresent.exchange(false)) {
++    gfx::detail::record_xfb_present(std::move(drawData), std::move(rmlBindGroup), rmlOverlay);
++  }
+   gfx::end_frame([](wgpu::CommandEncoder& encoder, std::vector<gfx::AfterSubmitCallback> callbacks) {
+     constexpr wgpu::CommandBufferDescriptor cmdBufDescriptor{.label = "Redraw command buffer"};
+     const auto commands = encoder.Finish(&cmdBufDescriptor);
+@@ -361,6 +366,19 @@ void aurora_shutdown() { aurora::shutdown(); }
  const AuroraEvent* aurora_update() { return aurora::update(); }
  bool aurora_begin_frame() { return aurora::begin_frame(); }
  void aurora_end_frame() { aurora::end_frame(); }
 +void aurora_set_frame_user(const void* data, size_t size) { aurora::gfx::set_frame_user(data, size); }
 +void aurora_set_replay_hook(AuroraReplayHook hook) { aurora::gfx::set_replay_hook(hook); }
 +void aurora_set_replay_presents(bool replayPresents) { aurora::gfx::set_replay_presents(replayPresents); }
++void aurora_set_frame_timing_hook(AuroraFrameTimingHook hook) { aurora::gfx::set_frame_timing_hook(hook); }
++void aurora_skip_present() { aurora::g_skipPresent.store(true); }
 +void aurora_set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) {
 +  aurora::gfx::set_replay_test(fixes, capture);
 +}
@@ -495,8 +538,82 @@ index c9da595..e736541 100644
    std::call_once(s_epochOnce, initialize_epochs);
    return system_time_to_ticks(aurora::time::wall_clock::now());
  }
+diff --git a/lib/gfx/encoding.cpp b/lib/gfx/encoding.cpp
+index 7f05dc6..94ebaed 100644
+--- a/lib/gfx/encoding.cpp
++++ b/lib/gfx/encoding.cpp
+@@ -33,6 +33,7 @@ using webgpu::g_queue;
+ namespace {
+ constexpr Module Log{"aurora::gfx"};
+ WGPURenderPipeline g_currentPipeline = nullptr;
++PassState g_passState;
+ 
+ void apply_viewport(const wgpu::RenderPassEncoder& pass, const Viewport& vp) {
+   const float minDepth = gx::UseReversedZ ? 1.f - vp.zfar : vp.znear;
+@@ -108,6 +109,7 @@ void execute_encoder_task(wgpu::CommandEncoder& cmd, FramePacket& frame, const E
+ void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame, RenderPass& passInfo) {
+   ZoneScoped;
+   g_currentPipeline = nullptr;
++  g_passState = {};
+ #ifdef AURORA_GFX_DEBUG_GROUPS
+   std::vector<std::string> lastDebugGroupStack;
+ #endif
+@@ -155,12 +157,17 @@ void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame, Render
+     case CommandType::Draw: {
+       auto& draw = cmd.data.draw;
+       if (draw.encoder != nullptr) {
++        g_passState.gx = false;
+         draw.encoder(draw.payload.data(), pass, passInfo);
++        if (!g_passState.gx) {
++          g_passState = {};  // another kind of draw: it may have set anything
++        }
+       }
+     } break;
+     case CommandType::CustomDraw: {
+       render_custom_draw(cmd.data.customDraw, pass, passInfo);
+       g_currentPipeline = nullptr;
++      g_passState = {};
+       pass.SetBindGroup(0, resources().staticBindGroup);
+       pass.SetBindGroup(2, gx::g_emptyTextureBindGroup);
+       if (hasViewport) {
+@@ -451,6 +458,8 @@ void encode_op(wgpu::CommandEncoder& cmd, FramePacket& frame, const FrameOp& op)
+ }
+ } // namespace detail
+ 
++PassState& pass_state() noexcept { return g_passState; }
++
+ void bind_pipeline(const wgpu::RenderPipeline& pipeline, const wgpu::RenderPassEncoder& pass) {
+   if (pipeline.Get() == g_currentPipeline) {
+     return;
+diff --git a/lib/gfx/encoding.hpp b/lib/gfx/encoding.hpp
+index 1920bc8..63160c2 100644
+--- a/lib/gfx/encoding.hpp
++++ b/lib/gfx/encoding.hpp
+@@ -7,6 +7,22 @@ namespace aurora::gfx {
+ bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass);
+ void bind_pipeline(const wgpu::RenderPipeline& pipeline, const wgpu::RenderPassEncoder& pass);
+ 
++// What GX draws last set in the render pass being encoded, so that a draw sets only what changed: each Set call costs
++// Dawn's encoder and, at Submit, its backend. render_pass resets it at the start of a pass and after any draw that
++// isn't GX's (which may set the same state itself); GX's draws set `gx` to say they kept it up to date.
++struct PassState {
++  bool gx = false;
++  bool indexBuffer = false;  // the whole index buffer is bound: draws pick their range with firstIndex
++  bool uniform = false;
++  uint32_t uniformOffset = 0;
++  uint64_t textures = 0;  // BindGroupRef bound at group 2, or 0: the pass's empty one
++  bool immediates = false;
++  std::array<uint32_t, 16> immediateData{};
++  bool blend = false;
++  uint32_t blendAlpha = 0;
++};
++PassState& pass_state() noexcept;
++
+ namespace detail {
+ void encode_op(wgpu::CommandEncoder& encoder, FramePacket& frame, const FrameOp& op);
+ }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..fd5544b 100644
+index 82e25ea..5b7ec5d 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -506,7 +623,7 @@ index 82e25ea..fd5544b 100644
  #include "pipeline_cache.hpp"
  #include "readback/readback.hpp"
  #include "recording.hpp"
-@@ -213,6 +214,529 @@ void pace_frame_start() {
+@@ -213,6 +214,669 @@ void pace_frame_start() {
    }
  }
  
@@ -516,6 +633,136 @@ index 82e25ea..fd5544b 100644
 +std::atomic<AuroraReplayCaptureHook> g_replayCaptureHook = nullptr;
 +std::atomic_bool g_replayPresents = false;
 +std::optional<FramePacket> g_replayFrame;
++bool g_replayFrameShown = false;  // g_replayFrame has been presented: later presents of it are redraws
++
++// Frame timing for benchmarks (aurora_set_frame_timing_hook). Render worker only, except the map callbacks' state.
++std::atomic<AuroraFrameTimingHook> g_frameTimingHook = nullptr;
++uint64_t g_presentCount = 0;   // primary presents so far
++bool g_presentingRedraw = false;  // what the present under way shows
++
++// GPU time per presented frame: an empty compute pass writes a timestamp before the frame's commands and another
++// after its present's, both resolved into a small buffer that is read back a few frames later.
++namespace gpu_timer {
++constexpr uint32_t SlotCount = 16;
++constexpr uint64_t ResolveStride = 256;  // ResolveQuerySet's destination offset alignment
++enum SlotState : int { Free, Recording, InFlight, Ready, Failed };
++struct Slot {
++  wgpu::Buffer readback;
++  std::atomic<int> state{Free};
++  uint64_t id = 0;
++  bool redraw = false;
++};
++wgpu::QuerySet g_set;
++wgpu::Buffer g_resolve;
++std::array<Slot, SlotCount> g_slots;
++uint32_t g_next = 0;
++
++// A measurement under way: the slot, and the presents counted when it began.
++struct Timing {
++  int slot = -1;
++  uint64_t presents = 0;
++};
++Timing g_frameTiming;  // a new frame's, from its encoder's start to its present (or, deferred, its draw)
++
++void initialize() {
++  if (!webgpu::g_timestampsSupported || !g_config.gpuTimestamps) {
++    return;
++  }
++  const wgpu::QuerySetDescriptor setDescriptor{
++      .label = "Frame timer", .type = wgpu::QueryType::Timestamp, .count = SlotCount * 2};
++  g_set = webgpu::g_device.CreateQuerySet(&setDescriptor);
++  const wgpu::BufferDescriptor resolveDescriptor{
++      .label = "Frame timer resolve",
++      .usage = wgpu::BufferUsage::QueryResolve | wgpu::BufferUsage::CopySrc,
++      .size = SlotCount * ResolveStride,
++  };
++  g_resolve = webgpu::g_device.CreateBuffer(&resolveDescriptor);
++  for (auto& slot : g_slots) {
++    const wgpu::BufferDescriptor readbackDescriptor{
++        .label = "Frame timer readback", .usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst, .size = 16};
++    slot.readback = webgpu::g_device.CreateBuffer(&readbackDescriptor);
++    slot.state.store(Free, std::memory_order_relaxed);
++  }
++  g_frameTiming = {};
++}
++
++void shutdown() {
++  g_set = {};
++  g_resolve = {};
++  for (auto& slot : g_slots) {
++    slot.readback = {};
++  }
++}
++
++void write(const wgpu::CommandEncoder& encoder, uint32_t index, bool beginning) {
++  wgpu::PassTimestampWrites writes{.querySet = g_set};
++  (beginning ? writes.beginningOfPassWriteIndex : writes.endOfPassWriteIndex) = index;
++  const wgpu::ComputePassDescriptor descriptor{.label = "Frame timer", .timestampWrites = &writes};
++  encoder.BeginComputePass(&descriptor).End();
++}
++
++// Reports the frames whose times have arrived.
++void harvest() {
++  const auto hook = g_frameTimingHook.load(std::memory_order_acquire);
++  for (auto& slot : g_slots) {
++    const int state = slot.state.load(std::memory_order_acquire);
++    if (state == Ready) {
++      const auto* t = static_cast<const uint64_t*>(slot.readback.GetConstMappedRange(0, 16));
++      const uint64_t ns = t != nullptr && t[1] > t[0] ? t[1] - t[0] : 0;
++      slot.readback.Unmap();
++      if (hook != nullptr && ns != 0) {
++        hook(slot.id, slot.redraw, ns);
++      }
++      slot.state.store(Free, std::memory_order_release);
++    } else if (state == Failed) {
++      slot.state.store(Free, std::memory_order_release);
++    }
++  }
++}
++
++// Before a frame's commands, at the start of `encoder`.
++Timing begin(const wgpu::CommandEncoder& encoder) {
++  if (!g_set || g_frameTimingHook.load(std::memory_order_acquire) == nullptr) {
++    return {};
++  }
++  harvest();
++  auto& slot = g_slots[g_next];
++  if (slot.state.load(std::memory_order_acquire) != Free) {
++    return {};  // the GPU is that far behind: this frame goes unmeasured
++  }
++  slot.state.store(Recording, std::memory_order_relaxed);
++  const Timing timing{static_cast<int>(g_next), g_presentCount};
++  g_next = (g_next + 1) % SlotCount;
++  write(encoder, timing.slot * 2, true);
++  return timing;
++}
++
++// After the frame's present has been submitted. A frame drawn but not presented (its first present deferred to a
++// redraw) is reported with the id of the last present and `drawn` set.
++void end(Timing& timing, bool redraw) {
++  if (timing.slot < 0) {
++    return;
++  }
++  const uint32_t index = static_cast<uint32_t>(timing.slot);
++  auto& slot = g_slots[index];
++  slot.id = g_presentCount == timing.presents ? 0 : g_presentCount;
++  slot.redraw = redraw;
++  timing = {};
++  constexpr wgpu::CommandEncoderDescriptor encoderDescriptor{.label = "Frame timer encoder"};
++  auto encoder = webgpu::g_device.CreateCommandEncoder(&encoderDescriptor);
++  write(encoder, index * 2 + 1, false);
++  encoder.ResolveQuerySet(g_set, index * 2, 2, g_resolve, index * ResolveStride);
++  encoder.CopyBufferToBuffer(g_resolve, index * ResolveStride, slot.readback, 0, 16);
++  const auto commands = encoder.Finish();
++  webgpu::g_queue.Submit(1, &commands);
++  slot.state.store(InFlight, std::memory_order_release);
++  slot.readback.MapAsync(wgpu::MapMode::Read, 0, 16, wgpu::CallbackMode::AllowSpontaneous,
++                         [index](wgpu::MapAsyncStatus status, wgpu::StringView) {
++                           g_slots[index].state.store(status == wgpu::MapAsyncStatus::Success ? Ready : Failed,
++                                                      std::memory_order_release);
++                         });
++}
++} // namespace gpu_timer
 +// aurora_replay_copy: the hook's copies for the redraw it is asking for.
 +struct ReplayCopies {
 +  const AuroraReplayCopy* copies = nullptr;
@@ -747,6 +994,7 @@ index 82e25ea..fd5544b 100644
 +  ZoneScopedN("Replay frame");
 +  constexpr wgpu::CommandEncoderDescriptor encoderDescriptor{.label = "Replay encoder"};
 +  auto encoder = g_device.CreateCommandEncoder(&encoderDescriptor);
++  auto timing = present ? gpu_timer::begin(encoder) : gpu_timer::Timing{};
 +  encode_scatter(encoder, frame, fix);
 +  g_replayCopies.reset();
 +  for (const auto& op : frame.ops) {
@@ -759,9 +1007,18 @@ index 82e25ea..fd5544b 100644
 +  const auto commands = encoder.Finish(&commandsDescriptor);
 +  g_queue.Submit(1, &commands);
 +  if (present) {
++    // The frame's first present shows a new frame; later ones redraw it.
++    const bool current = g_replayFrame && &frame == &*g_replayFrame;
++    const bool redraw = !current || g_replayFrameShown;
++    g_presentingRedraw = redraw;
 +    for (const auto& request : frame.presents) {
 +      present::submit(request);
 +    }
++    g_presentingRedraw = false;
++    if (current) {
++      g_replayFrameShown = true;
++    }
++    gpu_timer::end(timing, redraw);
 +  }
 +}
 +
@@ -1036,7 +1293,7 @@ index 82e25ea..fd5544b 100644
  void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
    auto expected = BufferMapState::Unmapped;
    if (!g_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
-@@ -417,7 +941,9 @@ void initialize() {
+@@ -417,7 +1081,9 @@ void initialize() {
      };
      out = g_device.CreateBuffer(&descriptor);
    };
@@ -1047,7 +1304,23 @@ index 82e25ea..fd5544b 100644
                 "Shared Uniform Buffer");
    createBuffer(g_resources.vertexBuffer,
                 wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, VertexBufferSize,
-@@ -558,6 +1084,7 @@ void shutdown() {
+@@ -524,6 +1190,7 @@ void initialize() {
+   rmlui::initialize_pipeline();
+ #endif
+   initialize_pipeline_cache();
++  gpu_timer::initialize();
+ }
+ 
+ void shutdown() {
+@@ -539,6 +1206,7 @@ void shutdown() {
+     g_presentTimes.clear();
+   }
+   shutdown_pipeline_cache();
++  gpu_timer::shutdown();
+   readback::shutdown();
+   tex_copy_conv::shutdown();
+   tex_palette_conv::shutdown();
+@@ -558,6 +1226,7 @@ void shutdown() {
    }
    g_resources.vertexBuffer = {};
    g_resources.uniformBuffer = {};
@@ -1055,7 +1328,7 @@ index 82e25ea..fd5544b 100644
    g_resources.indexBuffer = {};
    g_resources.storageBuffer = {};
    g_stagingBuffers.fill({});
-@@ -637,6 +1164,12 @@ bool begin_frame() {
+@@ -637,6 +1306,12 @@ bool begin_frame() {
    frame.frameId = g_nextFrameId++;
    frame.frameIndex = g_frameIndex;
    frame.stagingBuffer = *stagingSlot;
@@ -1068,7 +1341,15 @@ index 82e25ea..fd5544b 100644
    prepare_recording();
    frame.efb = efb::prepare_frame();
    size_t bufferOffset = 0;
-@@ -700,8 +1233,40 @@ void end_frame(EndFrameCallback callback) {
+@@ -662,6 +1337,7 @@ bool begin_frame() {
+     constexpr wgpu::CommandEncoderDescriptor EncoderDescriptor{.label = "Redraw encoder"};
+     g_framePackets[frameSlot].encoder = g_device.CreateCommandEncoder(&EncoderDescriptor);
+     webgpu::gpu_prof::frame_begin(g_framePackets[frameSlot].encoder);
++    gpu_timer::g_frameTiming = gpu_timer::begin(g_framePackets[frameSlot].encoder);
+   });
+   g_cpuFrameStart = PresentClock::now();
+   return true;
+@@ -700,9 +1376,44 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
@@ -1084,7 +1365,7 @@ index 82e25ea..fd5544b 100644
 +        present::submit(request);
 +      }
 +      test_replays(packet);
-+    }
+     }
 +    // The replay hook may turn the new frame before it is first presented: it is then drawn again, turned.
 +    const auto hook = g_replayTestHook.load(std::memory_order_acquire) == nullptr
 +                          ? g_replayHook.load(std::memory_order_acquire)
@@ -1097,6 +1378,7 @@ index 82e25ea..fd5544b 100644
 +    }
 +    if (hook != nullptr) {
 +      g_replayFrame.emplace(std::move(packet));
++      g_replayFrameShown = false;
 +    }
 +    if (deferred) {
 +      // The idle worker's next call to the hook presents it.
@@ -1108,16 +1390,23 @@ index 82e25ea..fd5544b 100644
 +      for (const auto& request : hook != nullptr ? g_replayFrame->presents : packet.presents) {
 +        present::submit(request);
 +      }
-     }
++      g_replayFrameShown = hook != nullptr;
++    }
++    gpu_timer::end(gpu_timer::g_frameTiming, false);
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
-@@ -715,6 +1280,29 @@ void end_frame(EndFrameCallback callback) {
+     packet = {};
+@@ -715,6 +1426,33 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
 +void set_replay_hook(AuroraReplayHook hook) noexcept {
 +  g_replayHook.store(hook, std::memory_order_release);
 +  render_worker::set_idle_callback(hook != nullptr ? replay_idle : nullptr);
++}
++
++void set_frame_timing_hook(AuroraFrameTimingHook hook) noexcept {
++  g_frameTimingHook.store(hook, std::memory_order_release);
 +}
 +
 +void set_replay_presents(bool replayPresents) noexcept {
@@ -1141,8 +1430,21 @@ index 82e25ea..fd5544b 100644
  void gpu_synchronize() { render_worker::synchronize(); }
  
  void synchronize() { render_worker::synchronize(); }
+@@ -728,6 +1466,12 @@ void after_present() noexcept {
+     const double presentPeriodMs = static_cast<double>(g_presentPeriodNs.load(std::memory_order_acquire)) / 1'000'000.0;
+     TracyPlot("aurora: presentPeriodMs", presentPeriodMs);
+   }
++  if (render_worker::is_worker_thread()) {
++    ++g_presentCount;
++    if (const auto hook = g_frameTimingHook.load(std::memory_order_acquire); hook != nullptr) {
++      hook(g_presentCount, g_presentingRedraw, 0);
++    }
++  }
+   std::lock_guard lock{g_presentStatsMutex};
+   g_presentTimes.push_back(now);
+   prune_present_times(now);
 diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
-index 9e1152c..4c232e6 100644
+index 9e1152c..45756eb 100644
 --- a/lib/gfx/frame.hpp
 +++ b/lib/gfx/frame.hpp
 @@ -3,6 +3,8 @@
@@ -1154,12 +1456,13 @@ index 9e1152c..4c232e6 100644
  #include <optional>
  
  namespace aurora::gfx::detail {
-@@ -39,4 +41,10 @@ uint32_t current_frame() noexcept;
+@@ -39,4 +41,11 @@ uint32_t current_frame() noexcept;
  void gpu_synchronize();
  void after_present() noexcept;
  float calculate_fps() noexcept;
 +void set_replay_hook(AuroraReplayHook hook) noexcept;
 +void set_replay_presents(bool replayPresents) noexcept;
++void set_frame_timing_hook(AuroraFrameTimingHook hook) noexcept;
 +void set_replay_test(AuroraReplayTestHook fixes, AuroraReplayCaptureHook capture) noexcept;
 +void set_block_hook(AuroraBlockHook hook) noexcept;
 +void replay_copy(const AuroraReplayCopy* copies, uint32_t count, uint64_t copiesId, const void* data,
@@ -1934,6 +2237,68 @@ index 257f127..91b543a 100644
  void clear_static_texture_cache() noexcept;
  void clear_copy_texture_cache() noexcept;
  void evict_copy_texture(const void* dest) noexcept;
+diff --git a/lib/gx/pipeline.cpp b/lib/gx/pipeline.cpp
+index aaf7c60..fbf5ce5 100644
+--- a/lib/gx/pipeline.cpp
++++ b/lib/gx/pipeline.cpp
+@@ -1,5 +1,7 @@
+ #include "pipeline.hpp"
+ 
++#include <cstring>
++
+ #include "../gfx/encoding.hpp"
+ #include "../gfx/resources.hpp"
+ #include "../gfx/pipeline_cache.hpp"
+@@ -63,22 +65,42 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
+     return;
+   }
+   const auto& resources = gfx::detail::resources();
+-  pass.SetImmediates(0, &data.immediateData, sizeof(data.immediateData));
+-  const std::array offsets{data.uniformRange.offset};
+-  pass.SetBindGroup(1, resources.uniformBindGroup, offsets.size(), offsets.data());
+-  if (data.bindGroups.textureBindGroup) {
++  // Only what differs from the last GX draw in the pass (gfx::PassState).
++  auto& state = gfx::pass_state();
++  static_assert(sizeof(state.immediateData) == sizeof(data.immediateData));
++  if (!state.immediates || std::memcmp(state.immediateData.data(), &data.immediateData, sizeof(data.immediateData)) != 0) {
++    pass.SetImmediates(0, &data.immediateData, sizeof(data.immediateData));
++    std::memcpy(state.immediateData.data(), &data.immediateData, sizeof(data.immediateData));
++    state.immediates = true;
++  }
++  if (!state.uniform || state.uniformOffset != data.uniformRange.offset) {
++    const std::array offsets{data.uniformRange.offset};
++    pass.SetBindGroup(1, resources.uniformBindGroup, offsets.size(), offsets.data());
++    state.uniform = true;
++    state.uniformOffset = data.uniformRange.offset;
++  }
++  if (data.bindGroups.textureBindGroup && state.textures != data.bindGroups.textureBindGroup) {
+     pass.SetBindGroup(2, gfx::find_bind_group(data.bindGroups.textureBindGroup));
++    state.textures = data.bindGroups.textureBindGroup;
++  }
++  // The whole index buffer, once a pass: each draw starts at its range (16-bit indices, ranges 4-byte aligned).
++  if (data.indexCount != 0 && !state.indexBuffer) {
++    pass.SetIndexBuffer(resources.indexBuffer, wgpu::IndexFormat::Uint16);
++    state.indexBuffer = true;
+   }
+-  pass.SetIndexBuffer(resources.indexBuffer, wgpu::IndexFormat::Uint16, data.idxRange.offset, data.idxRange.size);
+-  if (data.dstAlpha != UINT32_MAX) {
++  if (data.dstAlpha != UINT32_MAX && (!state.blend || state.blendAlpha != data.dstAlpha)) {
+     const wgpu::Color color{0.f, 0.f, 0.f, data.dstAlpha / 255.f};
+     pass.SetBlendConstant(&color);
++    state.blend = true;
++    state.blendAlpha = data.dstAlpha;
+   }
++  state.gx = true;
++  const uint32_t firstIndex = static_cast<uint32_t>(data.idxRange.offset / sizeof(uint16_t));
+   const auto draw = [&] {
+     if (data.indexCount == 0) {
+       pass.Draw(data.vtxCount, data.instanceCount);
+     } else {
+-      pass.DrawIndexed(data.indexCount, data.instanceCount);
++      pass.DrawIndexed(data.indexCount, data.instanceCount, firstIndex);
+     }
+   };
+   if (pipeline.prepass) {
 diff --git a/lib/gx/readback.cpp b/lib/gx/readback.cpp
 index d7bedda..6c41c90 100644
 --- a/lib/gx/readback.cpp
@@ -2104,7 +2469,7 @@ index bccde64..67ff543 100644
  }
  } // namespace aurora::gx
 diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
-index 97f886f..9ebcfde 100644
+index 97f886f..7166e27 100644
 --- a/lib/webgpu/gpu.cpp
 +++ b/lib/webgpu/gpu.cpp
 @@ -5,6 +5,8 @@
@@ -2142,7 +2507,13 @@ index 97f886f..9ebcfde 100644
  #endif
  
  namespace aurora::webgpu {
-@@ -63,6 +77,7 @@ bool g_astcTexturesSupported = false;
+@@ -58,11 +72,13 @@ wgpu::Instance g_instance;
+ wgpu::AdapterInfo g_adapterInfo;
+ bool g_hasCoreFeatures = false;
+ bool g_dualSourceBlendingSupported = false;
++bool g_timestampsSupported = false;
+ bool g_bcTexturesSupported = false;
+ bool g_astcTexturesSupported = false;
  bool g_textureComponentSwizzleSupported = false;
  static std::atomic_bool g_initialized = false;
  static std::atomic_bool g_vsyncEnabled = true;
@@ -2150,7 +2521,7 @@ index 97f886f..9ebcfde 100644
  
  namespace {
  
-@@ -85,6 +100,63 @@ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
+@@ -85,6 +101,63 @@ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
    Log.report(wgpu_log_level(type), "WebGPU message: {}", message);
  }
  
@@ -2214,7 +2585,7 @@ index 97f886f..9ebcfde 100644
  constexpr std::string_view resampleShaderSource = R"(
  struct Uniforms {
      sampler_mode: u32,
-@@ -210,6 +282,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
+@@ -210,6 +283,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
        return wgpu::PresentMode::FifoRelaxed;
      }
    } else {
@@ -2224,7 +2595,7 @@ index 97f886f..9ebcfde 100644
      // Dawn only disables CAMetalLayer displaySyncEnabled for Immediate on Metal
      if (g_backendType != wgpu::BackendType::Metal && supports(wgpu::PresentMode::Mailbox)) {
        return wgpu::PresentMode::Mailbox;
-@@ -736,6 +811,12 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -736,6 +812,12 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
  #else
      dawnInstanceDescriptor.backendValidationLevel = dawn::native::BackendValidationLevel::Disabled;
  #endif
@@ -2237,7 +2608,7 @@ index 97f886f..9ebcfde 100644
      dawnInstanceDescriptor.SetLoggingCallback(wgpu_log);
  #ifdef TRACY_ENABLE
      dawnInstanceDescriptor.platform = tracy_dawn_platform();
-@@ -766,12 +847,32 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -766,12 +848,32 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      return false;
    }
    {
@@ -2271,7 +2642,34 @@ index 97f886f..9ebcfde 100644
      Log.info("Requesting adapter\n  Feature level: {}\n  Power preference: {}\n  Backend: {}\n  Compatible surface: {}",
               magic_enum::enum_name(options.featureLevel), magic_enum::enum_name(options.powerPreference),
               magic_enum::enum_name(options.backendType), static_cast<bool>(options.compatibleSurface));
-@@ -919,7 +1020,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -876,6 +978,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+     g_astcTexturesSupported = false;
+     g_textureComponentSwizzleSupported = false;
+     g_dualSourceBlendingSupported = false;
++    g_timestampsSupported = false;
+     wgpu::SupportedFeatures supportedFeatures;
+     g_adapter.GetFeatures(&supportedFeatures);
+     for (size_t i = 0; i < supportedFeatures.featureCount; ++i) {
+@@ -896,11 +999,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+         }
+         requiredFeatures.push_back(feature);
+       }
+-#ifdef TRACY_ENABLE
+       if (feature == wgpu::FeatureName::TimestampQuery) {
+-        requiredFeatures.push_back(feature);
+-      }
++#ifndef TRACY_ENABLE
++        if (g_config.gpuTimestamps)
+ #endif
++        {
++          requiredFeatures.push_back(feature);
++          g_timestampsSupported = true;
++        }
++      }
+     }
+     std::string featureList;
+     for (auto featureName : requiredFeatures) {
+@@ -919,7 +1026,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
            store_to_cache(key.data(), key.size(), value.data(), value.size(), nullptr);
          });
  
@@ -2280,7 +2678,7 @@ index 97f886f..9ebcfde 100644
  #if _WIN32
          "use_dxc",
  #ifndef NDEBUG
-@@ -927,7 +1028,6 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -927,7 +1034,6 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
  #endif
  #endif
  #ifdef NDEBUG
@@ -2288,7 +2686,7 @@ index 97f886f..9ebcfde 100644
          "disable_robustness",
  #endif
  #ifndef ANDROID
-@@ -937,6 +1037,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -937,6 +1043,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
          "enable_immediate_error_handling",
          "gl_allow_context_on_multi_threads",
      };
@@ -2300,7 +2698,7 @@ index 97f886f..9ebcfde 100644
      constexpr std::array disableToggles{
          "timestamp_quantization",
          // Adreno strikes again!
-@@ -961,7 +1066,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -961,7 +1072,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      });
      deviceDescriptor.SetUncapturedErrorCallback(
          [](const wgpu::Device& device, wgpu::ErrorType type, wgpu::StringView message) {
@@ -2311,7 +2709,7 @@ index 97f886f..9ebcfde 100644
              FATAL("WebGPU error {}: {}", underlying(type), message);
            } else {
              Log.warn("WebGPU error {}: {}", underlying(type), message);
-@@ -1075,3 +1182,8 @@ void aurora_enable_vsync(const bool enabled) {
+@@ -1075,3 +1188,8 @@ void aurora_enable_vsync(const bool enabled) {
    aurora::webgpu::g_vsyncEnabled.store(enabled, std::memory_order_release);
    aurora::gfx::present::set_vsync(enabled);
  }
@@ -2320,6 +2718,18 @@ index 97f886f..9ebcfde 100644
 +  aurora::webgpu::g_tearingAllowed.store(allowed, std::memory_order_release);
 +  aurora::gfx::present::reselect_present_mode();
 +}
+diff --git a/lib/webgpu/gpu.hpp b/lib/webgpu/gpu.hpp
+index 62d4040..99eb04e 100644
+--- a/lib/webgpu/gpu.hpp
++++ b/lib/webgpu/gpu.hpp
+@@ -59,6 +59,7 @@ extern bool g_bcTexturesSupported;
+ extern bool g_astcTexturesSupported;
+ extern bool g_textureComponentSwizzleSupported;
+ extern bool g_dualSourceBlendingSupported;
++extern bool g_timestampsSupported;
+ 
+ bool initialize(AuroraBackend backend, bool allowCpu);
+ void shutdown();
 diff --git a/lib/webgpu/gpu_cache.cpp b/lib/webgpu/gpu_cache.cpp
 index 6ef44ea..1f6f783 100644
 --- a/lib/webgpu/gpu_cache.cpp

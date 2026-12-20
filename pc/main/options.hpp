@@ -72,6 +72,9 @@ struct Options {
   int endLevel = 0;         // end that level as completed after this many game updates
   int retryLevel = 0;       // or play it again
   int killPlayer = 0;       // the player dies after this many game updates
+  bool loadingWaits = false;  // --loading-waits: loading screen steps wait for retraces, for comparison
+  int cpuCores = 0;          // run on only this many of the PC's cores (the last ones), for benchmarks
+  std::string perfLog;      // CPU time per thread per update and frame, and GPU time per frame (perf_log.hpp)
   std::string frameLog;     // write each frame's time, CPU time and memory here (frame_log.hpp)
   std::string inputScript;  // play this route script on the pad, one step per pad update (parity.hpp)
   std::string trace;        // write the parity trace here (parity.hpp)

@@ -40,6 +40,9 @@ void pcOSSafePoint(void);
  * caller has interrupts disabled, nothing can arrive: that is a game bug on
  * the GameCube too, and it aborts here. */
 void pcOSWaitForInterrupt(void);
+/* Called on the game thread as it starts waiting in pcOSWaitForInterrupt, before it takes the OS lock: an interrupt
+ * it posts (pcOSPostInterrupt) ends the wait at once. For the VI's hurried retraces (pc/vi.h). */
+void pcOSSetWaitHook(void (*hook)(void));
 
 /* For the body of a loop that polls for something an interrupt or another
  * thread brings (a file read, the timer): sleeps until the next interrupt, 5 ms
