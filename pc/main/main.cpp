@@ -32,6 +32,7 @@
 #include "vertex_blend.hpp"
 #include "smooth_view.hpp"
 #include "start_level.hpp"
+#include "vc_runtime.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/gfx.h>
@@ -83,7 +84,7 @@ __attribute__((constructor(101))) void checkCpu() {
   static const char kMessage[] =
       "This processor has no FMA3 instructions, which the game needs (Intel Haswell, AMD Piledriver or later).";
   std::fprintf(stderr, "%s\n", kMessage);
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Medal of Honor Frontline", kMessage, nullptr);
+  MessageBoxA(nullptr, kMessage, "Medal of Honor Frontline", MB_OK | MB_ICONERROR);  // not SDL's: not loaded yet
   std::_Exit(1);
 }
 
@@ -394,6 +395,7 @@ int main(int argc, char** argv) {
   }
   const std::filesystem::path userDir = std::filesystem::path(userPath);
   pc::startLog(userDir, !g_options.restartState.empty());
+  pc::logOnly("Visual C++ runtime %s", pc::vcRuntimeSummary());
   // A player's run, as opposed to a test's, which nobody watches: dialogs may open.
   const bool interactive = !g_options.headless && !g_options.lockstep && g_options.presses.empty() &&
                            g_options.inputScript.empty() && g_options.windowTest == 0;

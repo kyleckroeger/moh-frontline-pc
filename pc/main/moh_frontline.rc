@@ -2,6 +2,8 @@
 #include "version.h"
 
 1 24 "moh_frontline.manifest"
+// Not the process's: vc_runtime.cpp activates it for its dialogs.
+2 24 "common_controls.manifest"
 
 // A placeholder icon drawn by tools/make_icon.py; replace the file to use another.
 1 ICON "moh_frontline.ico"

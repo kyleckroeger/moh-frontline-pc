@@ -13,8 +13,10 @@ Writes two zips, named for the version in pc/main/version.h and the commit the .
 
 No game data is in either. bindings.ini and settings.ini aren't shipped: the game writes them in the user folder
 on the first run. Checks before writing: every file the release needs is there; the .exe was built from this
-commit (it carries the commit, git_version.h); and every DLL the .exe and its DLLs load is in the folder or comes
-with Windows, or is the Visual C++ runtime that PLAYING.txt asks for.
+commit (it carries the commit, git_version.h); every DLL the .exe and its DLLs load is in the folder or comes with
+Windows, or is the Visual C++ runtime; and nothing the .exe loads with it needs that runtime, so the .exe starts
+without it and checks for it (pc/main/vc_runtime.cpp), which covers every runtime DLL used, at the version the DLLs
+were built with.
 """
 
 import argparse
@@ -35,14 +37,15 @@ LEFT_OUT = ("moh_frontline.debug",)
 
 # DLLs that come with every Windows 10 and 11 (lower case). api-ms-win-* and ext-ms-win-* are Windows' API sets.
 WINDOWS_DLLS = {
-    "advapi32.dll", "avrt.dll", "bcrypt.dll", "bcryptprimitives.dll", "cfgmgr32.dll", "comdlg32.dll", "d3d11.dll", "d3d12.dll",
-    "d3dcompiler_47.dll", "dbghelp.dll", "dwmapi.dll", "dxgi.dll", "gdi32.dll", "hid.dll", "imm32.dll",
-    "kernel32.dll", "mfplat.dll", "mmdevapi.dll", "msvcrt.dll", "ntdll.dll", "ole32.dll", "oleaut32.dll",
-    "psapi.dll", "setupapi.dll", "shcore.dll", "shell32.dll", "shlwapi.dll", "ucrtbase.dll", "user32.dll",
-    "uxtheme.dll", "version.dll", "winmm.dll", "ws2_32.dll", "xinput1_4.dll",
+    "advapi32.dll", "avrt.dll", "bcrypt.dll", "bcryptprimitives.dll", "cfgmgr32.dll", "comdlg32.dll", "crypt32.dll",
+    "d3d11.dll", "d3d12.dll", "d3dcompiler_47.dll", "dbghelp.dll", "dwmapi.dll", "dxgi.dll", "gdi32.dll", "hid.dll",
+    "imm32.dll", "kernel32.dll", "mfplat.dll", "mmdevapi.dll", "msvcrt.dll", "ntdll.dll", "ole32.dll",
+    "oleaut32.dll", "psapi.dll", "setupapi.dll", "shcore.dll", "shell32.dll", "shlwapi.dll", "ucrtbase.dll",
+    "user32.dll", "uxtheme.dll", "version.dll", "winhttp.dll", "winmm.dll", "wintrust.dll", "ws2_32.dll",
+    "xinput1_4.dll",
 }
-# The Visual C++ 2015-2022 runtime, which the prebuilt DLLs (SDL, Dawn, the shader compiler, nod) are built
-# against. Most PCs have it; PLAYING.txt says where to get it.
+# The Visual C++ runtime, which the prebuilt DLLs (SDL, Dawn, the shader compiler, nod) are built against. Most PCs
+# have it; where it's missing or too old the .exe offers to install it (pc/main/vc_runtime.cpp).
 VC_RUNTIME = {"vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
               "msvcp140_atomic_wait.dll", "concrt140.dll"}
 
@@ -60,46 +63,76 @@ def git(*args):
                           text=True).stdout.strip()
 
 
-def imports(path):
-    """The DLLs a PE file imports by name (its import directory), lower case."""
-    data = open(path, "rb").read()
-    pe = struct.unpack_from("<I", data, 0x3C)[0]
-    if data[pe:pe + 4] != b"PE\0\0":
-        raise ValueError("%s: not a PE file" % path)
-    sections_count = struct.unpack_from("<H", data, pe + 6)[0]
-    optional_size = struct.unpack_from("<H", data, pe + 20)[0]
-    optional = pe + 24
-    magic = struct.unpack_from("<H", data, optional)[0]
-    directories = optional + (112 if magic == 0x20B else 96)
-    import_rva = struct.unpack_from("<I", data, directories + 8)[0]
-    sections = []
-    for i in range(sections_count):
-        s = optional + optional_size + 40 * i
-        size, rva, raw_size, raw = struct.unpack_from("<IIII", data, s + 8)
-        sections.append((rva, max(size, raw_size), raw))
+class PE:
+    """A PE file's headers and sections, enough to read its import tables."""
 
-    def offset(rva):
-        for start, size, raw in sections:
+    def __init__(self, path):
+        self.path = path
+        data = self.data = open(path, "rb").read()
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        if data[pe:pe + 4] != b"PE\0\0":
+            raise ValueError("%s: not a PE file" % path)
+        sections_count = struct.unpack_from("<H", data, pe + 6)[0]
+        optional_size = struct.unpack_from("<H", data, pe + 20)[0]
+        optional = pe + 24
+        magic = struct.unpack_from("<H", data, optional)[0]
+        self.linker = struct.unpack_from("<BB", data, optional + 2)  # (major, minor)
+        self.directories = optional + (112 if magic == 0x20B else 96)
+        self.sections = []
+        for i in range(sections_count):
+            s = optional + optional_size + 40 * i
+            size, rva, raw_size, raw = struct.unpack_from("<IIII", data, s + 8)
+            self.sections.append((rva, max(size, raw_size), raw))
+
+    def offset(self, rva):
+        for start, size, raw in self.sections:
             if start <= rva < start + size:
                 return raw + rva - start
-        raise ValueError("%s: RVA %#x is in no section" % (path, rva))
+        raise ValueError("%s: RVA %#x is in no section" % (self.path, rva))
 
-    names = set()
-    if import_rva == 0:
-        return names
-    at = offset(import_rva)
-    while True:
-        lookup, _, _, name_rva, thunks = struct.unpack_from("<IIIII", data, at)
-        if lookup == 0 and name_rva == 0 and thunks == 0:
-            break
-        o = offset(name_rva)
-        names.add(data[o:data.index(b"\0", o)].decode("ascii").lower())
-        at += 20
-    return names
+    def name(self, rva):
+        o = self.offset(rva)
+        return self.data[o:self.data.index(b"\0", o)].decode("ascii").lower()
+
+    def directory(self, index):
+        return struct.unpack_from("<I", self.data, self.directories + 8 * index)[0]
+
+    def imports(self):
+        """The DLLs loaded with it (its import directory), lower case."""
+        names = set()
+        at = self.directory(1)
+        if at == 0:
+            return names
+        at = self.offset(at)
+        while True:
+            lookup, _, _, name_rva, thunks = struct.unpack_from("<IIIII", self.data, at)
+            if lookup == 0 and name_rva == 0 and thunks == 0:
+                return names
+            names.add(self.name(name_rva))
+            at += 20
+
+    def delay_imports(self):
+        """The DLLs loaded when first used (its delay-import directory), lower case."""
+        names = set()
+        at = self.directory(13)
+        if at == 0:
+            return names
+        at = self.offset(at)
+        while True:
+            name_rva = struct.unpack_from("<I", self.data, at + 4)[0]
+            if name_rva == 0:
+                return names
+            names.add(self.name(name_rva))
+            at += 32
+
+
+def imports(path):
+    """The DLLs a PE file loads with it (its import directory), lower case."""
+    return PE(path).imports()
 
 
 def check_imports(folder):
-    """Every DLL that the .exe and the DLLs in the folder import is in the folder or comes with Windows. Returns the
+    """Every DLL that the .exe and the DLLs in the folder load is in the folder or comes with Windows. Returns the
     Visual C++ runtime DLLs needed."""
     present = {f.lower() for f in os.listdir(folder)}
     missing = {}
@@ -107,7 +140,8 @@ def check_imports(folder):
     for f in sorted(os.listdir(folder)):
         if not f.lower().endswith((".exe", ".dll")):
             continue
-        for dll in imports(os.path.join(folder, f)):
+        pe = PE(os.path.join(folder, f))
+        for dll in pe.imports() | pe.delay_imports():
             if dll in present or dll in WINDOWS_DLLS or dll.startswith(("api-ms-win-", "ext-ms-win-")):
                 continue
             if dll in VC_RUNTIME:
@@ -118,6 +152,60 @@ def check_imports(folder):
         sys.exit("DLLs neither in %s nor part of Windows: %s" % (
             folder, "; ".join("%s (for %s)" % (d, ", ".join(by)) for d, by in sorted(missing.items()))))
     return runtime
+
+
+def vc_runtime_check():
+    """pc/main/vc_runtime.cpp's runtime DLLs (lower case) and the version it requires, (major, minor)."""
+    text = open(os.path.join(ROOT, "pc", "main", "vc_runtime.cpp")).read()
+    major = re.search(r"kNeedMajor = (\d+);", text)
+    minor = re.search(r"kNeedMinor = (\d+);", text)
+    dlls = re.search(r"kRuntimeDlls\[\] = \{([^}]*)\}", text)
+    if not (major and minor and dlls):
+        sys.exit("pc/main/vc_runtime.cpp: no kNeedMajor, kNeedMinor or kRuntimeDlls")
+    return {d.lower() for d in re.findall(r'L"([^"]+)"', dlls.group(1))}, (int(major.group(1)), int(minor.group(1)))
+
+
+def check_runtime_first(folder):
+    """The Visual C++ runtime check (pc/main/vc_runtime.cpp) runs before anything needs the runtime: nothing the .exe
+    loads with it needs the runtime, however indirectly, so Windows starts it without; the check covers every runtime
+    DLL that the DLLs in the folder use; and it requires at least the Visual C++ version they were built with."""
+    present = {f.lower(): f for f in os.listdir(folder)}
+    pes = {}
+
+    def pe(dll):
+        if dll not in pes:
+            pes[dll] = PE(os.path.join(folder, present[dll]))
+        return pes[dll]
+
+    # The .exe's load-time imports, and theirs, within the folder (Windows' own DLLs don't use the runtime).
+    loaded = {}
+    todo = [("moh_frontline.exe", "moh_frontline.exe")]
+    while todo:
+        dll, by = todo.pop()
+        for d in pe(dll).imports():
+            if d in VC_RUNTIME:
+                sys.exit("%s loads %s with the .exe (loaded by: %s), so Windows wouldn't start the game without the Visual "
+                         "C++ runtime: delay-load it (pc/main/CMakeLists.txt)" % (by.split(" <- ")[0], d, by))
+            if d in present and d not in loaded:
+                loaded[d] = True
+                todo.append((d, "%s <- %s" % (d, by)))
+    checked, need = vc_runtime_check()
+    used = set()
+    built = (0, 0)
+    for f in present:
+        if not f.endswith((".exe", ".dll")):
+            continue
+        uses = pe(f).imports() & VC_RUNTIME
+        if uses:
+            used |= uses
+            built = max(built, pe(f).linker)
+    if used - checked:
+        sys.exit("pc/main/vc_runtime.cpp's kRuntimeDlls lacks %s, which DLLs in %s use" % (
+            ", ".join(sorted(used - checked)), folder))
+    if built > need:
+        sys.exit("the DLLs in %s were built with Visual C++ %d.%d, newer than the %d.%d pc/main/vc_runtime.cpp requires "
+                 "(kNeedMajor, kNeedMinor)" % ((folder,) + built + need))
+    return sorted(pe("moh_frontline.exe").delay_imports()), built, need
 
 
 def add_tree(z, folder, prefix, stamp):
@@ -162,6 +250,7 @@ def main():
     elif built.group(1):
         print("warning: the .exe was built with changes that aren't committed", file=sys.stderr)
     runtime = check_imports(folder)
+    delayed, built, need = check_runtime_first(folder)
 
     ver = version()
     name = "moh-frontline-%s-%s-windows-x64" % (ver, commit)
@@ -189,7 +278,8 @@ def main():
             print("%s: %.1f MB (%.1f MB unpacked, %d files)" % (path, os.path.getsize(path) / 1e6, unpacked / 1e6,
                                                                len(z.infolist())))
     if runtime:
-        print("needs the Visual C++ 2015-2022 runtime (PLAYING.txt says so): %s" % ", ".join(sorted(runtime)))
+        print("needs the Visual C++ runtime %d.%d or later (DLLs built with %d.%d), which the .exe checks for before it "
+              "loads %s: %s" % (need + built + (", ".join(delayed), ", ".join(sorted(runtime)))))
 
 
 if __name__ == "__main__":

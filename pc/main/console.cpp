@@ -40,6 +40,11 @@ HANDLE keep(HANDLE handle) {
 }  // namespace
 
 void setUpConsole() {
+  static bool done = false;  // vc_runtime.cpp may have called it already
+  if (done) {
+    return;
+  }
+  done = true;
   const bool hasOut = usable(GetStdHandle(STD_OUTPUT_HANDLE));
   const bool hasErr = usable(GetStdHandle(STD_ERROR_HANDLE));
   if (!hasOut || !hasErr) {

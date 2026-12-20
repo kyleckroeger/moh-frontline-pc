@@ -369,8 +369,17 @@ class Release(unittest.TestCase):
             self.skipTest("not built")
         loads = package.imports(str(exe))
         self.assertIn("kernel32.dll", loads)
-        self.assertIn("sdl3.dll", loads)
+        self.assertNotIn("sdl3.dll", loads)  # loaded after the Visual C++ runtime check
+        self.assertIn("sdl3.dll", package.PE(str(exe)).delay_imports())
         package.check_imports(str(exe.parent))  # exits if a DLL is missing
+        delayed, built, need = package.check_runtime_first(str(exe.parent))  # exits if the runtime loads first
+        self.assertIn("webgpu_dawn.dll", delayed)
+        self.assertLessEqual(built, need)
+
+    def test_package_reads_vc_runtime_cpp(self):
+        dlls, need = package.vc_runtime_check()
+        self.assertIn("vcruntime140.dll", dlls)
+        self.assertGreaterEqual(need, (14, 40))  # std::mutex's constexpr constructor (Visual C++ 17.10)
 
     def test_package_version_is_version_h(self):
         self.assertRegex(package.version(), r"^\d+\.\d+\.\d+")

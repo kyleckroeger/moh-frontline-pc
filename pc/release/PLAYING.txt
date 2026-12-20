@@ -12,9 +12,9 @@ What you need
 - Windows 10 or 11, 64-bit.
 - A processor with FMA3: Intel Haswell (2013), AMD Piledriver (2012) or later.
 - A graphics card with Direct3D 12 or Vulkan.
-- The Microsoft Visual C++ Redistributable for Visual Studio 2015-2022 (x64), which most PCs already have. If the
-  game says VCRUNTIME140.dll or MSVCP140.dll was not found, install it from
-  https://aka.ms/vs/17/release/vc_redist.x64.exe
+- The Microsoft Visual C++ Redistributable (x64), 14.51 or later, which many PCs already have. If it is missing
+  or older, the game says so when it starts and offers to install it from Microsoft (about 20 MB; Windows asks
+  for your permission). Or install it yourself: https://aka.ms/vc14/vc_redist.x64.exe
 - A disc image of your own Medal of Honor: Frontline disc, USA, revision 0 (GMFE69): .iso, .gcm, .rvz, .wia,
   .ciso, .gcz, .wbfs or .tgc, as Dolphin or a disc dumper writes it.
 
