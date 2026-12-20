@@ -87,7 +87,7 @@ Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the f
 ### Known issues
 
 - No person has played the game through on the port yet, and nothing has been compared with the original. Expect problems.
-- The picture is 4:3 by default, with black bars on wider screens. `aspect = fill` (or `--aspect fill`) fills any window shape instead; it's being tested before it becomes the default.
+- The picture is 4:3 by default, with black bars on wider screens. Picture shape: Fill in the settings overlay (or `aspect = fill`, `--aspect fill`) fills any window shape instead; it's being tested before it becomes the default.
 - Sound plays but hasn't been checked by ear.
 - A console window opens alongside the game, showing what goes into the log.
 - Controllers work through the game's own button layouts, but are untested and can't be adjusted.
@@ -272,12 +272,12 @@ GitHub Actions builds every push and pull request the same way (`.github/workflo
 
 The game draws a 640x448 picture. The port draws it sharper, by default as high as the window (or the screen, with `--fullscreen`), and always in the game's own shape, with black bars on wider windows and screens rather than stretched. `--resolution R` picks the height it is drawn at: `original` (448), `720`, `1080`, `1440`, `2160` or any other height, or `window`; the presentation scales it to fit the window. To keep a choice, put `resolution = 1080` (for example) in `settings.ini` in the user folder; `--resolution` overrides it.
 
-`--aspect fill` (or `aspect = fill` in `settings.ini`) fills the window's shape instead, with no black bars: at 16:9 the 3D view sees more to the sides at the same height (82 degrees wide instead of 70), and on narrower windows (4:3, 5:4) more above and below. The default is `original`, the game's shape with black bars; the picture is never stretched. Only the picture changes, never the game:
+`--aspect fill` (or `aspect = fill` in `settings.ini`, or Picture shape in the settings overlay's Video tab, which applies it at once) fills the window's shape instead, with no black bars: at 16:9 the 3D view sees more to the sides at the same height (82 degrees wide instead of 70), and on narrower windows (4:3, 5:4) more above and below. The default is `original`, the game's shape with black bars; the picture is never stretched. Only the picture changes, never the game:
 
 - Aurora widens every projection on its way to the GPU; the game's camera, view and culling stay the GameCube's.
-- The game culls for its own narrower view, and what it draws feeds its logic (drawing a soldier poses its skeleton; muzzle flashes take random numbers). So before the game's own draw, a throw-away pass draws the scene culled for the whole screen, and that is what is shown; then everything it wrote to game memory is put back, and the game draws as on the GameCube, unseen. `--wide-pass off` leaves it out, for comparison: objects beside the game's view then appear late at the side edges.
+- The game culls for its own narrower view, and what it draws feeds its logic (drawing a soldier poses its skeleton; muzzle flashes take random numbers). So before the game's own draw, a throw-away pass draws the scene culled for the whole screen, and that is what is shown; then everything it wrote to game memory is put back, and the game draws as on the GameCube, unseen. `--wide-pass off` (`wide_pass = off`, Complete sides in the overlay) leaves it out, saving its CPU time: objects beside the game's view then appear late at the side edges.
 - Menus, movies, briefings and the loading picture keep their shape in the middle, with black beside them. Fades, the cinematic letterbox, the pop-up bands, the pause screen's dimming and the sniper scope's black fill the whole screen.
-- The HUD goes to the screen's edges: the compass and health at the left, the ammo and the weapon's name at the right. `--hud center` (`hud = center`) keeps it where it is in the game's shape.
+- The HUD goes to the screen's edges: the compass and health at the left, the ammo and the weapon's name at the right. `--hud center` (`hud = center`, HUD placement in the overlay) keeps it where it is in the game's shape.
 
 ### Sound
 

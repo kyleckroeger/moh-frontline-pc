@@ -113,6 +113,8 @@ void initWidePass(bool enabled) {
   }
 }
 
+void setWidePass(bool enabled) { g_enabled = enabled; }
+
 const WidePassStats& widePassStats() { return g_stats; }
 
 void initWideStats(const std::string& path) {

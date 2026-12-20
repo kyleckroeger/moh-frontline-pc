@@ -123,9 +123,10 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   CHECK(model.set("fps", "144"));
   CHECK(!model.set("fps", "5", &why));
   CHECK(!why.empty());
-  CHECK(!model.set("aspect", "fill"));  // not until widescreen
+  CHECK(model.set("aspect", "fill"));
+  CHECK(!model.set("hud", "middle"));
   CHECK(!model.set("nonsense", "1"));
-  CHECK_EQ(applied, std::string("mouse_sensitivity=3.75;master_volume=40;fps=144;"));  // msaa: at the next start
+  CHECK_EQ(applied, std::string("mouse_sensitivity=3.75;master_volume=40;fps=144;aspect=fill;"));  // msaa: at the next start
   CHECK(model.restartNeeded("msaa"));
   CHECK(model.restartNeeded("fps"));
   CHECK(!model.restartNeeded("mouse_sensitivity"));
@@ -142,7 +143,9 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   CHECK_EQ(next.get("master_volume"), std::string("40"));
   CHECK_EQ(next.get("msaa"), std::string("4"));
   CHECK_EQ(next.get("fps"), std::string("144"));
-  CHECK_EQ(next.get("aspect"), std::string("original"));
+  CHECK_EQ(next.get("aspect"), std::string("fill"));
+  CHECK_EQ(next.get("hud"), std::string("edges"));
+  CHECK_EQ(next.get("wide_pass"), std::string("on"));
   CHECK(!next.anyRestartNeeded());
   CHECK(readFile(dir / "settings.ini").rfind("# kept\n", 0) == 0);  // comments stay
 

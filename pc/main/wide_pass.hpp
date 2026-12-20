@@ -7,6 +7,8 @@ namespace pc {
 
 // enabled: whenever aspect = fill widens the view, draw the whole of it (needs game memory write-watched).
 void initWidePass(bool enabled);
+// The same, from the settings overlay.
+void setWidePass(bool enabled);
 
 // What the pass did this frame (--wide-stats).
 struct WidePassStats {

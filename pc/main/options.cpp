@@ -45,7 +45,8 @@ first run (README: Controls).
                      the HUD keep the game's shape). Only the picture changes, never the game. Also set
                      by aspect = A in settings.ini
   --wide-pass on|off with --aspect fill: draw what the game's own culling leaves out at the sides of a
-                     wider screen, from a throw-away pass the game never sees (default on)
+                     wider screen, from a throw-away pass the game never sees (default on). Also set
+                     by wide_pass = on|off in settings.ini
   --hud H            with --aspect fill, where the HUD goes on a wider screen: edges (the compass at the
                      left edge, the ammo at the right; the default) or center (where they are in the
                      game's shape). Also set by hud = H in settings.ini
@@ -201,6 +202,16 @@ int parseAspect(const std::string& text) {
   return -1;
 }
 
+int parseOnOff(const std::string& text) {
+  if (text == "on") {
+    return 1;
+  }
+  if (text == "off") {
+    return 0;
+  }
+  return -1;
+}
+
 int parseHud(const std::string& text) {
   if (text == "center" || text == "centre") {
     return 0;
@@ -302,11 +313,10 @@ Options parseOptions(int argc, char** argv) {
         fail("--aspect: not original or fill: %s", argv[i]);
       }
     } else if (arg == "--wide-pass") {
-      const std::string v = value();  // NOLINT
-      if (v != "on" && v != "off") {
-        fail("--wide-pass: not on or off: %s", v.c_str());
+      o.widePass = parseOnOff(value());
+      if (o.widePass < 0) {
+        fail("--wide-pass: not on or off: %s", argv[i]);
       }
-      o.widePass = v == "on";
     } else if (arg == "--wide-stats") {
       o.wideStats = value();
     } else if (arg == "--hud") {

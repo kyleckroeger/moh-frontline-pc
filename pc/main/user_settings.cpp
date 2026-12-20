@@ -65,9 +65,20 @@ std::vector<SettingInfo> makeInfos() {
        .choices = {{"auto", "Automatic"}, {"d3d12", "Direct3D 12"}, {"vulkan", "Vulkan"}}, .fallback = "auto",
        .restart = true});
   add({.key = "aspect", .section = "Video", .label = "Picture shape",
-       .help = "Original keeps the game's 4:3 shape with black bars; Fill uses the whole screen.",
+       .help = "Original keeps the game's 4:3 shape with black bars. Fill uses the whole screen: the 3D view sees "
+               "more at the sides (or above and below on a narrower screen); menus and movies keep their shape. "
+               "Never stretched.",
        .type = SettingType::Choice, .choices = {{"original", "Original (4:3)"}, {"fill", "Fill the screen"}},
-       .fallback = "original", .enabled = false, .disabledWhy = "Comes with widescreen support."});
+       .fallback = "original"});
+  add({.key = "hud", .section = "Video", .label = "HUD placement",
+       .help = "With Fill on a wider screen: the compass at the left edge and the ammo at the right, or where they "
+               "are in the game's 4:3 shape.",
+       .type = SettingType::Choice, .choices = {{"edges", "At the screen's edges"}, {"center", "As in 4:3"}},
+       .fallback = "edges"});
+  add({.key = "wide_pass", .section = "Video", .label = "Complete sides",
+       .help = "With Fill: draw everything at the sides of a wider screen. Off saves about 2 ms of CPU a game "
+               "update, but objects beside the 4:3 view can appear late at the edges.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on"});
   // Sound
   add({.key = "master_volume", .section = "Sound", .label = "Master volume",
        .help = "All of the sound, after the game's mix. The game's own Options screen sets the effects and music "
