@@ -145,7 +145,7 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   CHECK_EQ(next.get("fps"), std::string("144"));
   CHECK_EQ(next.get("aspect"), std::string("fill"));
   CHECK_EQ(next.get("hud"), std::string("edges"));
-  CHECK_EQ(next.get("wide_pass"), std::string("on"));
+  CHECK_EQ(next.get("wide_pass"), std::string("auto"));  // on with 6 or more cores, off with fewer
   CHECK(!next.anyRestartNeeded());
   CHECK(readFile(dir / "settings.ini").rfind("# kept\n", 0) == 0);  // comments stay
 

@@ -101,6 +101,9 @@ int parseAspect(const std::string& text);
 
 // on or off (settings.ini's toggles): 1 on, 0 off, or -1 if it's neither.
 int parseOnOff(const std::string& text);
+// wide_pass: 1 on, 0 off, 2 auto (on with 6 or more logical cores), -1 not one of them.
+int parseWidePass(const std::string& text);
+bool resolveWidePass(int choice);
 
 // --hud's and settings.ini's hud: 0 center, 1 edges, or -1 if it's neither.
 int parseHud(const std::string& text);

@@ -76,9 +76,11 @@ std::vector<SettingInfo> makeInfos() {
        .type = SettingType::Choice, .choices = {{"edges", "At the screen's edges"}, {"center", "As in 4:3"}},
        .fallback = "edges"});
   add({.key = "wide_pass", .section = "Video", .label = "Complete sides",
-       .help = "With Fill: draw everything at the sides of a wider screen. Off saves about 2 ms of CPU a game "
-               "update, but objects beside the 4:3 view can appear late at the edges.",
-       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on"});
+       .help = "With Fill: draw everything at the sides of a wider screen. Off saves about 3 ms of CPU a game "
+               "update, but objects beside the 4:3 view can appear late at the edges. Automatic: on with 6 or "
+               "more processor threads, off with fewer.",
+       .type = SettingType::Choice, .choices = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}},
+       .fallback = "auto"});
   // Sound
   add({.key = "master_volume", .section = "Sound", .label = "Master volume",
        .help = "All of the sound, after the game's mix. The game's own Options screen sets the effects and music "

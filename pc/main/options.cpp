@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 /* Leaves without running the game's static destructors, which expect a game that started. */
 [[noreturn]] static void quit(int status) {
@@ -48,9 +49,10 @@ first run (README: Controls).
                      the same height, or more above and below on narrower screens, and menus, movies and
                      the HUD keep the game's shape). Only the picture changes, never the game. Also set
                      by aspect = A in settings.ini
-  --wide-pass on|off with --aspect fill: draw what the game's own culling leaves out at the sides of a
-                     wider screen, from a throw-away pass the game never sees (default on). Also set
-                     by wide_pass = on|off in settings.ini
+  --wide-pass auto|on|off with --aspect fill: draw what the game's own culling leaves out at the sides
+                     of a wider screen, from a throw-away pass the game never sees. auto (the default)
+                     turns it on with 6 or more logical cores, off with fewer. Also set by
+                     wide_pass = auto|on|off in settings.ini
   --hud H            with --aspect fill, where the HUD goes on a wider screen: edges (the compass at the
                      left edge, the ammo at the right; the default) or center (where they are in the
                      game's shape). Also set by hud = H in settings.ini
@@ -256,6 +258,19 @@ int parseOnOff(const std::string& text) {
   return -1;
 }
 
+int parseWidePass(const std::string& text) {
+  return text == "auto" ? 2 : parseOnOff(text);
+}
+
+bool resolveWidePass(int choice) {
+  if (choice == 2) {
+    // The pass draws the scene a second time (about 2.5 to 3.5 ms of CPU a game update in the heaviest levels).
+    // With fewer than 6 cores, as on 15 W laptops, that is the one cost that can take a busy level below 140 fps.
+    return std::thread::hardware_concurrency() >= 6;
+  }
+  return choice == 1;
+}
+
 int parseHud(const std::string& text) {
   if (text == "center" || text == "centre") {
     return 0;
@@ -365,9 +380,9 @@ Options parseOptions(int argc, char** argv) {
         fail("--aspect: not original or fill: %s", argv[i]);
       }
     } else if (arg == "--wide-pass") {
-      o.widePass = parseOnOff(value());
+      o.widePass = parseWidePass(value());
       if (o.widePass < 0) {
-        fail("--wide-pass: not on or off: %s", argv[i]);
+        fail("--wide-pass: not auto, on or off: %s", argv[i]);
       }
     } else if (arg == "--wide-stats") {
       o.wideStats = value();
