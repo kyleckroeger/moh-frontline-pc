@@ -11,7 +11,7 @@
  #include "game/FILESYS.h"
  
  extern "C" {
--bool THREAD_iscurrent(int);
+-bool THREAD_iscurrent(struct OSThread*);
 +bool THREAD_iscurrent(void*);
  void SYNCTASK_run(int);
  void THREAD_yield(int);
@@ -113,7 +113,7 @@
      BIGFILEVIEW* prev;
      BIGFILEVIEW* link = gFileDevice.links;
      FILEOPERATION_def* op;
-@@ -579,11 +586,11 @@
+@@ -579,7 +586,7 @@
          gFileDevice.links = gFileDevice.links->next;
      gFileSysOpts.mfree(link->buffer);
      gFileSysOpts.mfree(link);
@@ -121,9 +121,4 @@
 +    FILESYS_callbackop(FILESYS_close(handleAddr, priority, op), iFILE_delbigclosecallback);
      return op->id.value;
  }
- 
--extern "C" int FILESYS_atomic(int (*function)(int, int), int, int a, int b) {
-+extern "C" int FILESYS_atomic(int (*function)(int, void*), int, int a, void* b) {
-     int result;
-     int saved = gFileDevice.maxPriority;
  

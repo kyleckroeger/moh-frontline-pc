@@ -5,13 +5,11 @@
  #include "game/LevelFileContents.h"
  #include <math.h>
  
-@@ -37,8 +38,8 @@
- extern int (*SNDAEMS_removesystem)(void);
+@@ -38,7 +39,7 @@
  extern int (*SNDAEMS_asyncloadmodulebank)(char*, int, char*, int, void*, int, void* (*)(int));
  extern int (*SNDAEMS_addsystem)(void*);
--extern int (*SNDAEMS_addmodulebank)(void*, char*, int, void (*)(void*, int, int));
+ extern int (*SNDAEMS_addmodulebank)(void*, char*, int, void* (*)(void*, int, int));
 -int SNDAEMS_asyncloadmodulebankdone(void);
-+extern int (*SNDAEMS_addmodulebank)(void*, char*, int, void* (*)(void*, int, int));
 +unsigned char SNDAEMS_asyncloadmodulebankdone(void); // PC: as defined; read as an int, its upper bits are junk
  void SNDAEMS_streaminit(void*, int, int);
  void SNDAEMS_streamrestore(void);
@@ -25,15 +23,6 @@
      int cookie;
  };
  
-@@ -185,7 +186,7 @@
- static void err(char*, ...);
- static void fail(char*, ...);
- static void _userdata_client(SNDUSERDATACBINFO*);
--static void aems_BankAlloc(void*, int, int);
-+static void* aems_BankAlloc(void*, int, int);
- static int BeginEvent(int*);
- static void CalcDistanceAndAzimuth(unsigned short*, unsigned short*, CVector3, const CPlayerObject*);
- static void LoadMusicTrack(char*, char*);
 @@ -196,8 +197,10 @@
  // gMusicBuf, gMusicBufSize and gMusicMap are defined after AEMS_Pause, whose static
  // sits before them in .sbss. SoundBankHeapStart opens the file's .bss (the original's
@@ -110,18 +99,14 @@
  }
  
  void* AEMSOneShotMalloc(int size) {
-@@ -547,8 +568,9 @@
+@@ -547,6 +568,7 @@
      return block;
  }
  
--static void aems_BankAlloc(void*, int size, int) {
--    gAEMSBank[gAEMSBankCount] = DWI_allocalign("AEMS Bank", size, 16, 1024);
 +/* PC: the original has no return statement: the block is left in r3 */
-+static void* aems_BankAlloc(void*, int size, int) {
-+    return gAEMSBank[gAEMSBankCount] = DWI_allocalign("AEMS Bank", size, 16, 1024);
+ static void* aems_BankAlloc(void*, int size, int) {
+     return gAEMSBank[gAEMSBankCount] = DWI_allocalign("AEMS Bank", size, 16, 1024);
  }
- 
- static void aems_Init(char* path, char* system, char* bank, char* name, bool shell) {
 @@ -832,7 +854,7 @@
          position.d.v[0] -= playerPosition.d.v[0];
          position.d.v[1] -= playerPosition.d.v[1];

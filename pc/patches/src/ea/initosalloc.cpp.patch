@@ -12,7 +12,7 @@
  void MEM_init(void);
  void* MEM_alloc(const char*, unsigned int, int);
  int MEM_free(void*);
--extern unsigned int memclass[64];
+-extern struct MEMCLASS* memclass[64];
 +extern void* memclass[64];
  
  int iGC_OsMemory = 0x2000;

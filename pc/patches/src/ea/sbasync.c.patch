@@ -35,15 +35,6 @@
              if (p[5])
                  SNDBANKI_asyncresolvepatch(0x200, (TAGGEDPATCH*)((char*)&p[5] + p[5]), slot->samples, &resolved);
          }
-@@ -343,7 +346,7 @@
-     }
- }
- 
--extern "C" int FILESYS_open(const char*, int, int, int);
-+extern "C" int FILESYS_open(const char*, int, int, void*);
- void iSNDserveraddclient(void (*)(void));
- 
- extern "C" int SNDBANK_asyncload(const char* name, int offset, void* memory, int size, void* (*alloc)(int)) {
 @@ -377,25 +380,25 @@
      load->reads[0].state = 0;
      load->reads[0].buffer = (char*)memory + 0xc0;

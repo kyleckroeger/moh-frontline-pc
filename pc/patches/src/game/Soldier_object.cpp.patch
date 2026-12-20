@@ -75,10 +75,12 @@
                  if (length != 0.0f) {
                      normal.d.v[0] *= 1.0f / length;
                      normal.d.v[1] *= 1.0f / length;
-@@ -807,12 +809,21 @@
+@@ -807,14 +809,21 @@
          vertical.d.v[0] = 0.0f;
          vertical.d.v[1] = 0.0f;
          vertical.d.v[2] = 1.0f;
+-        // Steps to the next contact in memory, not along m_next: through collision.cpp's pool of 300 contacts, and past
+-        // its end if no contact from the first one on points up (research/notes/pc-hazards.md).
 -        for (SClsnContact* contact = collision.m_contacts; contact; contact++) {
 +        // PC: the original steps through the contact pool (contact++, not m_next) until a contact points up,
 +        // and past the pool's end if none from the first one on does. Stop at the end: the same answer whenever
