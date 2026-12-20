@@ -67,6 +67,9 @@ void initialize(System& s) {
   s.threads.emplace(t->handle, std::move(t));
   s.initialized = true;
   useFineTimers();
+  if (!s.lockstep) {
+    raiseGameThreadPriority();
+  }
   checkScriptAddresses();
 }
 
@@ -200,6 +203,9 @@ void trampoline(Thread* t) {
   char name[32];
   std::snprintf(name, sizeof name, "game thread %d", static_cast<int>(t->base));
   pcNameHostThread(name);
+  if (!s.lockstep) {
+    raiseGameThreadPriority();
+  }
   checkScriptAddresses();
   waitTurn(s, lk);
   safePoint(lk);

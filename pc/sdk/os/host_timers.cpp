@@ -84,6 +84,10 @@ void sleepPrecise(std::chrono::nanoseconds d) {
   }
 }
 
+void raiseGameThreadPriority() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
+
+void raiseTimingThreadPriority() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); }
+
 unsigned long hostThreadId() { return GetCurrentThreadId(); }
 
 void useFineTimers() {

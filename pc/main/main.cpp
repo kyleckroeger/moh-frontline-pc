@@ -558,6 +558,15 @@ int main(int argc, char** argv) {
     audio.bufferMs = g_options.audioBufferMs;
   }
   audio.stats = g_options.audioStats;
+  audio.probe = g_options.audioProbe;
+  {
+    const bool given = !g_options.audioOutput.empty();
+    const std::string output = given ? g_options.audioOutput : pc::settings().get("audio_output");
+    if (!output.empty() && !pc::parseAudioOutput(output, &audio.output)) {
+      std::fprintf(stderr, "%s: audio_output is not shared, exclusive or sdl: %s\n",
+                   given ? "--audio-output" : "settings.ini", output.c_str());
+    }
+  }
   pc::initAudio((!g_options.headless || g_options.playSound) && !g_options.lockstep, g_options.dumpAudio, audio);
   pc::initOS();
   openDisc(g_options.disc);

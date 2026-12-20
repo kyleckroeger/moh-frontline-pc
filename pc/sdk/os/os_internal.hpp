@@ -158,6 +158,10 @@ inline void noteQuiet(System& s) {
   }
 }
 void unlockAllMutexes(Thread* t);  // mutex.cpp
+// Real time: game threads run before the PC's normal-priority threads (host_timers.cpp). AX's frames and the sound
+// driver run on them, and one held up by other programs for a few milliseconds is a gap in the sound. Only one runs
+// game code at a time, and it sleeps between updates.
+void raiseGameThreadPriority();
 void useFineTimers();              // host_timers.cpp
 unsigned long hostThreadId();      // host_timers.cpp
 

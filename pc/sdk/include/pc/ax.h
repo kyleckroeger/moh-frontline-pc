@@ -9,9 +9,10 @@ extern "C" {
 
 /* Where AX's sound goes. Both are called from any host thread. */
 typedef struct pcAXOutput {
-  /* Samples written but not played yet, or -1 if nothing is playing them (no
-   * sound device). AX keeps a little queued, so the device's clock paces it;
-   * without one it runs every 5 ms. */
+  /* How long, in samples, until the device runs out of what it was given (for a
+   * queue, the samples written but not played yet), or -1 if nothing is playing
+   * them (no sound device). AX mixes when this drops below its target, so the
+   * device's clock paces it; without one it runs every 5 ms. */
   int (*queued)(void);
   /* Takes 32 kHz stereo, left first. */
   void (*write)(const s16* samples, u32 count);
@@ -25,8 +26,8 @@ void pcAXMixDone(void);
 /* Set before AXInit. NULL: no sound. */
 void pcAXSetOutput(const pcAXOutput* output);
 
-/* How many samples AX keeps queued on the device, at least 160 (one frame).
- * From any host thread, at any time. */
+/* AX's target for the output's queued(): it mixes a frame when that drops
+ * below it. At least 1. From any host thread, at any time. */
 void pcAXSetQueueTarget(int samples);
 
 /* For --audio-stats: AX frames mixed, voices started (AXSetVoiceState 1), the
@@ -43,6 +44,21 @@ typedef struct pcAXStats {
   u32 waitsOver10Ms;       /* frames that waited longer than 10 ms */
 } pcAXStats;
 void pcAXTakeStats(pcAXStats* stats);
+
+/* From the output's write: when the earliest voice this frame is the first to
+ * mix was started (steady_clock nanoseconds), or 0 if it mixes none for the
+ * first time. For measuring. */
+long long pcAXFrameFirstStart(void);
+
+/* Frames mixed so far, from any thread. */
+u32 pcAXFramesMixed(void);
+
+/* Whether the game starts its voices after an even (0) or odd (1) number of
+ * frames mixed, lately, or -1 if neither stands out. Frontline's sound driver
+ * starts them from its 100 Hz server, after every other frame: an output that
+ * asks for frames two at a time does best to make that frame the first of the
+ * two, so a new voice is mixed straight after, in the second. From any thread. */
+int pcAXStartPhase(void);
 
 /* Lockstep, for parity runs: AX's next frame comes a frame after lastFrame (game time), as it did in Dolphin, and
  * the frames after it a frame apart. */

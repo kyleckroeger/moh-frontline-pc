@@ -38,6 +38,7 @@
 #include <mutex>
 #include <thread>
 
+#include "../internal.hpp"
 #include "mixer.hpp"
 
 namespace {
@@ -78,7 +79,11 @@ const pcAXOutput* output;
 using Clock = std::chrono::steady_clock;
 std::array<Clock::time_point, AX_MAX_VOICES> startedAt;
 pcAXStats stats;
-u32 framesMixed;  // for pcAXFrameStamp
+Clock::time_point firstStart;  // the earliest start among the voices this frame mixes first
+std::atomic<u32> framesMixed;  // for pcAXFrameStamp and pcAXStartPhase
+// For pcAXStartPhase: voices started after an even and an odd number of frames, lately (game side).
+std::array<u32, 2> startsAfter;
+std::atomic<int> startPhase{-1};
 OSTime frameAt;
 std::atomic<Clock::rep> postedAt;  // the frame clock's thread sets it
 
@@ -313,10 +318,14 @@ void frameHandler(void*) {
       stats.waitsOver10Ms += ms > 10.0 ? 1 : 0;
     }
     syncVoices();
+    firstStart = {};
     for (AXVPB& v : voices) {
       if (dsp[v.index].pb.state == 1) {
         if (startedAt[v.index] != Clock::time_point{}) {
           const double ms = std::chrono::duration<double, std::milli>(now - startedAt[v.index]).count();
+          if (firstStart == Clock::time_point{} || startedAt[v.index] < firstStart) {
+            firstStart = startedAt[v.index];
+          }
           startedAt[v.index] = {};
           ++stats.starts;
           stats.startToMixMs += ms;
@@ -386,6 +395,7 @@ void postFrame(std::unique_lock<std::mutex>& lock, Clock::time_point now) {
 
 void frameClock() {
   pcNameHostThread("AX frame clock");
+  pc::os::raiseTimingThreadPriority();
   std::unique_lock lock(clockLock);
   for (;;) {
     frameOver.wait(lock, [] { return frame == Frame::Idle; });
@@ -398,10 +408,11 @@ void frameClock() {
         continue;
       }
     }
-    // As long as it can, since waking up costs power. 1 ms at least: that also
-    // gives a driver that doesn't report time to run.
+    // As long as it can, since waking up costs power, and to within a fraction of a millisecond: the output may ask
+    // for frames just in time. A quarter of a millisecond at least: that also gives a driver that doesn't report time
+    // to run.
     lock.unlock();
-    std::this_thread::sleep_for(std::max<Clock::duration>(wait, std::chrono::milliseconds(1)));
+    pc::os::sleepPrecise(std::max<Clock::duration>(wait, std::chrono::microseconds(250)));
     lock.lock();
   }
 }
@@ -436,7 +447,7 @@ extern "C" {
 
 void pcAXSetOutput(const pcAXOutput* newOutput) { output = newOutput; }
 
-void pcAXSetQueueTarget(int samples) { queuedSamples = std::max(samples, static_cast<int>(kFrameSamples)); }
+void pcAXSetQueueTarget(int samples) { queuedSamples = std::max(samples, 1); }
 
 void pcAXLockstepAlign(s64 lastFrame) {
   if (!pcOSIsLockstep()) {
@@ -458,6 +469,16 @@ void pcAXFrameStamp(u32* count, s64* at) {
   *count = framesMixed;
   *at = frameAt;
 }
+
+u32 pcAXFramesMixed(void) { return framesMixed; }
+
+long long pcAXFrameFirstStart(void) {
+  return firstStart == Clock::time_point{}
+             ? 0
+             : std::chrono::duration_cast<std::chrono::nanoseconds>(firstStart.time_since_epoch()).count();
+}
+
+int pcAXStartPhase(void) { return startPhase; }
 
 void pcAXTakeStats(pcAXStats* out) {
   *out = stats;
@@ -601,6 +622,13 @@ void AXSetVoiceState(AXVPB* p, u16 state) {
     startedAt[p->index] = {};
   } else if (p->pb.state != 1) {
     startedAt[p->index] = Clock::now();
+    // Frontline's sound driver starts voices from its 100 Hz server, which runs after every other frame.
+    u32& n = startsAfter[framesMixed.load(std::memory_order_relaxed) & 1];
+    if (++n >= 64) {
+      startsAfter[0] /= 2;
+      startsAfter[1] /= 2;
+    }
+    startPhase = startsAfter[0] > 2 * startsAfter[1] + 2 ? 0 : startsAfter[1] > 2 * startsAfter[0] + 2 ? 1 : -1;
   }
   p->pb.state = state;
   p->sync |= AX_SYNC_FLAG_COPYSTATE;

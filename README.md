@@ -71,6 +71,7 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | `aniso` | `1`, `2`, `4`, `8`, `16` | anisotropic filtering |
 | `backend` | `auto`, `d3d12`, `vulkan` | the graphics API |
 | `master_volume` | 0 to 100 | |
+| `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see Sound below; `shared` by default) |
 | `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (2.5 by default) |
 | `invert_mouse` | `on`, `off` | |
 | `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
@@ -305,7 +306,12 @@ The game draws a 640x448 picture. The port draws it sharper, by default as high 
 
 The game's own Options screen sets the effects and music levels and stereo, mono or surround, as on the GameCube. On top of that, `master_volume = 0` to `100` in `settings.ini` turns all of the sound down after the game has mixed it (100, the default, leaves it as the game made it; the scale is squared, so 50 is -12 dB, about half as loud). The mixer follows the GameCube's arithmetic, read from the DSP program the game ships: voices are summed in 32 bits and limited to 16 bits only at the output, so where the original's sound hits full scale, so does the port's.
 
-The port keeps 20 ms of sound queued for the sound device, so a new sound waits about 20 to 35 ms before the device has it, plus the device's own buffer (10 ms with Windows' shared mode). If the PC can't keep up and the sound breaks up (an underrun), the queue grows by 5 ms, up to 100 ms, and shrinks again after 10 s without one. `--audio-buffer MS` sets the least it keeps, and `--audio-stats` prints the timing and the underruns every 10 s.
+The sound goes straight to Windows' audio (WASAPI) in shared mode. Windows takes it a period at a time (10 ms on most drivers) and needs about another period to mix it with other programs' sound. Rather than keep a queue, the port has the game mix each 5 ms sound frame just before the period that takes it, with a lead of 4 ms for game code that answers the sound's interrupt late. On a desktop PC a gunshot then leaves Windows' mixer about 22 to 25 ms after the game starts it (measured with `--audio-probe`; SDL's output, used before, took 54 to 61 ms), plus whatever the sound card and its driver add. If a frame is ready less than a millisecond before its period, or too late (an underrun, heard as a crackle), the lead grows by 1 to 3 ms, up to 30, and after each 10 s without one it shrinks by a quarter of the way back. On a busy PC (other games running) the lead settles at about 10 ms and a sound takes about 30 ms; stalls of the game longer than the lead still break up the sound, as they did with SDL's output.
+
+- `--audio-output exclusive` (`audio_output = exclusive`) takes the sound device for the game alone at its shortest period (often 3 ms), saving most of Windows' mixing time; other programs go quiet while the game runs. It is new and less tested: if the sound breaks up, go back to `shared`.
+- `--audio-output sdl` uses SDL's output with a 20 ms queue, as before; the port also falls back to it if WASAPI can't open.
+- The port follows the default sound device when it changes (headphones plugged in, a different device chosen in Windows).
+- `--audio-buffer MS` sets the least lead (SDL: the least queue), and `--audio-stats` prints the timing and the underruns every 10 s. For tests, `--audio-probe` replaces the sound with quiet clicks and measures when they leave Windows' mixer, from the frame's mix and from the game starting a sound, and `--audio-gap-probe` plays a steady tone and counts the gaps in it.
 
 ### Graphics
 

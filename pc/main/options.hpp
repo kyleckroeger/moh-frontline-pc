@@ -18,6 +18,8 @@ struct Options {
   int audioBufferMs = -1;    // sound kept queued on the device; -1: the default (audio_output.hpp)
   bool audioStats = false;   // print the sound's timing every 10 s
   bool playSound = false;    // for tests: play sound even with --headless
+  int audioProbe = 0;        // for tests: 1 measure the delay from AX's mix to Windows' mixer's output, 2 gaps
+  std::string audioOutput;   // shared, exclusive or sdl; empty: settings.ini's, else shared
   std::string restartState;  // the block the last run left (restart.cpp)
   bool restartSupervised = false;  // a test run's first process started this one and waits for it
   std::string presses;       // scripted input (keyboard.hpp)

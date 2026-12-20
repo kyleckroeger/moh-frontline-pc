@@ -56,7 +56,7 @@ set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPIL
 add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp parity.cpp frame_log.cpp perf_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
   object_blend.cpp vertex_blend.cpp blend_math.cpp focus_pause.cpp settings.cpp log_file.cpp disc_check.cpp window_state.cpp
   draw_tags.cpp prompts.cpp keycaps.cpp user_settings.cpp settings_overlay.cpp widescreen.cpp wide_pass.cpp
-  fingerprint.cpp crash.cpp profiler.cpp console.cpp
+  fingerprint.cpp crash.cpp profiler.cpp console.cpp wasapi_output.cpp audio_probe.cpp
   game_memory.cpp game_data.cpp moh_frontline.rc)
 # The commit the build is from (git_version.h, PC_GIT_HASH), checked at every build.
 set(_git_version "${CMAKE_CURRENT_BINARY_DIR}/generated/git_version.h")
@@ -70,7 +70,7 @@ set_source_files_properties(moh_frontline.rc PROPERTIES OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.manifest;${CMAKE_CURRENT_SOURCE_DIR}/moh_frontline.ico;${CMAKE_CURRENT_SOURCE_DIR}/version.h")
 target_link_libraries(moh_frontline PRIVATE moh_game moh_parity pc_sdk
   aurora::core aurora::os aurora::gx aurora::vi aurora::dvd aurora::card aurora::pad aurora::si aurora::mtx psapi
-  imgui dbghelp bcrypt ole32 uuid shell32)  # nod comes with aurora::dvd
+  imgui dbghelp bcrypt ole32 uuid shell32 avrt)  # nod comes with aurora::dvd
 
 # The .exe and the DLLs it needs, alone in a folder that runs from anywhere.
 set(_dist "${PROJECT_BINARY_DIR}/moh-frontline")

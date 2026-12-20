@@ -130,10 +130,19 @@ first run (README: Controls).
   --dump-frames DIR  write frames to DIR as .ppm files
   --dump-every N     write every Nth frame (default 60)
   --dump-audio FILE  write the sound to FILE as a .wav (the game's mix, before master_volume)
-  --audio-buffer MS  keep at least MS milliseconds of sound queued for the sound device (default 20): less
-                     is a shorter wait from a shot to its sound. Each underrun (a gap, heard as a crackle)
-                     adds 5 ms, up to 100, and each 10 s without one takes 5 ms off again
+  --audio-output O   shared (the default): Windows' shared mode, the sound mixed just in time for the device;
+                     exclusive: the sound device for the game alone, at its shortest period (other programs
+                     go quiet while the game runs); sdl: SDL's output with a 20 ms queue, as before.
+                     Or audio_output = O in settings.ini
+  --audio-buffer MS  shared and exclusive: start mixing MS milliseconds before the device needs the sound
+                     (default 4); sdl: keep at least MS queued (default 20). Less is a shorter wait from a
+                     shot to its sound. Each underrun (a gap, heard as a crackle) or near miss adds 1 to 3 ms
+                     (sdl: 5), up to 30 (sdl: 100), and each 10 s without one takes some off again
   --audio-stats      print the sound's timing every 10 s: what is queued, the device's buffer, underruns
+  --audio-probe      for tests, with --audio-stats: replace the sound with quiet clicks and measure when each
+                     leaves Windows' mixer (a loopback capture); nothing else may play meanwhile
+  --audio-gap-probe  for tests, with --audio-stats: replace the sound with a quiet steady tone and count the
+                     gaps in it as it leaves Windows' mixer: the underruns as heard
   --play-sound       for tests: play sound on the sound device even with --headless
   --exit-after N     stop after N frames
   --press LIST       press controller buttons at given frames, for tests: FRAME:BUTTON,..., or hold them
@@ -319,14 +328,20 @@ Options parseOptions(int argc, char** argv) {
     } else if (arg == "--audio-buffer") {
       const char* text = argv[i + 1];
       const int n = number();
-      if (n < 5 || n > 500) {
-        fail("--audio-buffer: not 5 to 500 ms: %s", text);
+      if (n < 1 || n > 500) {
+        fail("--audio-buffer: not 1 to 500 ms: %s", text);
       }
       o.audioBufferMs = n;
     } else if (arg == "--audio-stats") {
       o.audioStats = true;
     } else if (arg == "--play-sound") {
       o.playSound = true;
+    } else if (arg == "--audio-probe") {
+      o.audioProbe = 1;
+    } else if (arg == "--audio-gap-probe") {
+      o.audioProbe = 2;
+    } else if (arg == "--audio-output") {
+      o.audioOutput = value();
     } else if (arg == "--exit-after") {
       o.exitAfter = number();
     } else if (arg == "--press") {
