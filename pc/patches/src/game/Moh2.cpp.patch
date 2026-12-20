@@ -89,7 +89,7 @@
          g_scene.Draw(g_viewport, g_screen, theRenderList, g_fog);
      }
      g_drawTime += OSGetTick();
-@@ -644,6 +666,13 @@
+@@ -644,6 +666,28 @@
          DebugProfTimerDumpAll();
  }
  
@@ -100,10 +100,25 @@
 +extern int g_FinalSinglePlayerController;
 +void DestroyBuddyDataStructures();
 +
++// PC: --level starts a mission's later stage as the campaign does when its stages are played in a row: the stage
++// before it was won (CPlayerObject::SetFinishedLevelData), so the player keeps his health and ammunition
++// (ShouldIUsePlayersFinishedLevelData: CPlayerObject::Init, CreatePlayer). The mission menu does the same from
++// the save. Without it, 6_2's player, for one, starts with an empty rifle, which no campaign does: later stages
++// hand out little ammunition of their own. How much the player brings depends on how the stage before was played;
++// this takes full health and 20 rounds for each weapon (capped at its maximum), as the decomp's 1_3_carry level
++// probe does (research/probes/levels/level_1_3_carry.cpp; --route-level 1_3_carry), so Dolphin can start a stage
++// the same way.
++static void PCCarryFromStageBefore(int mission, int stage) {
++    g_Shell.SetPlayersFinishedLevelSuccessfully(mission, stage - 1);
++    g_Shell.SetPlayersFinishedLevelHealth(mission, stage - 1, 100.0f);
++    for (int i = 0; i < 45; i++)
++        g_Shell.SetPlayersFinishedLevelAmmo(mission, stage - 1, (EWeaponTypes)i, 20);
++}
++
  int main() {
      char name[40];
      InitCORE(0);
-@@ -655,7 +684,9 @@
+@@ -655,7 +699,9 @@
      g_Shell.LoadData();
      g_Shell.ShellInit(delta);
      g_inputMgr.SetKeymap(0, g_config_keymap);
@@ -114,7 +129,7 @@
          RCMP_Initialize();
          sprintf(name, "data\\Movies\\ealogo%s.mpc", g_Shell.Get_LanguageSuffix());
          RCMP_PlayMovie(name, false);
-@@ -668,6 +699,17 @@
+@@ -668,6 +714,19 @@
      g_Shell.TurnShellOn();
      g_inputMgr.SetKeymap(0, g_config_keymap);
      g_uiGameState |= 2;
@@ -127,12 +142,14 @@
 +        g_Shell.m_flag218_40 = 1;
 +        g_Shell.m_difficultyLocked = 1;
 +        g_FinalSinglePlayerController = 0;
++        if (pcStage > 1)
++            PCCarryFromStageBefore(pcMission, pcStage);
 +        g_Shell.TurnShellOff();
 +    }
      while (true) {
          float delta = GetFrameDelta();
          g_frameNum++;
-@@ -715,6 +757,15 @@
+@@ -715,6 +774,15 @@
              g_ProfileBins[0].m_time += OSGetTick();
              g_ProfileBins[0].m_count++;
              PROFILE_UPDATE();
