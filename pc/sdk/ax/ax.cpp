@@ -15,7 +15,12 @@
 // gets each send a frame after it is mixed, and what it leaves comes back a frame
 // after that. The DSP works one frame ahead of the sound being played on the
 // console; here a frame is played as soon as it is mixed. Voice allocation and
-// the setters follow the SDK's CPU-side code (AXAlloc.c, AXVPB.c).
+// the setters follow the SDK's CPU-side code (AXAlloc.c, AXVPB.c), and so does
+// what the voices hand the DSP: the frame mixes the DSP's own copies of their
+// parameter blocks, which take what the game set, as its sync flags say, at the
+// start of each frame, and give back then where each voice got to and whether it
+// ended (__AXSyncPBs, __AXServiceVPB). The game sees that a frame after the mix,
+// as on the console.
 
 #include <dolphin/ai.h>
 #include <dolphin/ar.h>
@@ -48,6 +53,8 @@ std::atomic<int> queuedSamples{8 * kFrameSamples};
 // Game-side state: only touched by game code and the frame handler, which
 // never run at once.
 AXVPB voices[AX_MAX_VOICES];
+// The DSP's copies of the parameter blocks (the SDK's __AXPB), which the frames mix: only index and pb are used.
+AXVPB dsp[AX_MAX_VOICES];
 AXVPB* stackHead[AX_PRIORITY_STACKS];  // 0 holds the free voices
 AXVPB* stackTail[AX_PRIORITY_STACKS];
 void (*auxCallback)(void*, void*);
@@ -126,19 +133,128 @@ void pushStack(AXVPB* p, u32 priority) {
   p->priority = priority;
 }
 
+// __AXSetPBDefault. What the DSP's copy keeps (the source's fraction and last samples, the decoder's history) stays
+// from the voice's last use unless the game sets it, as on the console.
 void setDefaults(AXVPB* p) {
   p->pb.state = 0;
   p->pb.itd.flag = 0;
-  p->pb.src.currentAddressFrac = 0;
-  std::memset(p->pb.src.last_samples, 0, sizeof(p->pb.src.last_samples));
+  p->sync = AX_SYNC_FLAG_COPYUPDATE | AX_SYNC_FLAG_COPYITD | AX_SYNC_FLAG_COPYSTATE;
+}
+
+// __AXServiceVPB: what the game set since the last frame goes to the DSP's copy, as the sync flags say, and the state,
+// the volume and the address the DSP moved on come back where the game set nothing in their place.
+void serviceVoice(AXVPB* p) {
+  AXPB& d = dsp[p->index].pb;
+  AXPB& u = p->pb;
+  const u32 sync = p->sync;
+  if (sync == 0) {
+    u.state = d.state;
+    u.ve.currentVolume = d.ve.currentVolume;
+    u.addr.currentAddressHi = d.addr.currentAddressHi;
+    u.addr.currentAddressLo = d.addr.currentAddressLo;
+    return;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYALL) != 0) {
+    d = u;
+    return;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYSELECT) != 0) {
+    d.srcSelect = u.srcSelect;
+    d.coefSelect = u.coefSelect;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYMXRCTRL) != 0) {
+    d.mixerCtrl = u.mixerCtrl;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYSTATE) != 0) {
+    d.state = u.state;
+  } else {
+    u.state = d.state;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYTYPE) != 0) {
+    d.type = u.type;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYAXPBMIX) != 0) {
+    d.mix = u.mix;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYTSHIFT) != 0) {
+    d.itd.targetShiftL = u.itd.targetShiftL;
+    d.itd.targetShiftR = u.itd.targetShiftR;
+  } else if ((sync & AX_SYNC_FLAG_COPYITD) != 0) {
+    d.itd = u.itd;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYUPDATE) != 0) {
+    d.update = u.update;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYDPOP) != 0) {
+    d.dpop = u.dpop;
+  }
+  if ((sync & AX_SYNC_FLAG_SWAPVOL) != 0) {
+    u.ve.currentVolume = d.ve.currentVolume;
+    d.ve.currentDelta = u.ve.currentDelta;
+  } else if ((sync & AX_SYNC_FLAG_COPYVOL) != 0) {
+    d.ve = u.ve;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYFIR) != 0) {
+    d.fir = u.fir;
+  }
+  constexpr u32 kAddrParts =
+      AX_SYNC_FLAG_COPYLOOP | AX_SYNC_FLAG_COPYLOOPADDR | AX_SYNC_FLAG_COPYENDADDR | AX_SYNC_FLAG_COPYCURADDR;
+  if ((sync & kAddrParts) != 0) {
+    if ((sync & AX_SYNC_FLAG_COPYLOOP) != 0) {
+      d.addr.loopFlag = u.addr.loopFlag;
+    }
+    if ((sync & AX_SYNC_FLAG_COPYLOOPADDR) != 0) {
+      d.addr.loopAddressHi = u.addr.loopAddressHi;
+      d.addr.loopAddressLo = u.addr.loopAddressLo;
+    }
+    if ((sync & AX_SYNC_FLAG_COPYENDADDR) != 0) {
+      d.addr.endAddressHi = u.addr.endAddressHi;
+      d.addr.endAddressLo = u.addr.endAddressLo;
+    }
+    if ((sync & AX_SYNC_FLAG_COPYCURADDR) != 0) {
+      d.addr.currentAddressHi = u.addr.currentAddressHi;
+      d.addr.currentAddressLo = u.addr.currentAddressLo;
+    }
+  } else if ((sync & AX_SYNC_FLAG_COPYADDR) != 0) {
+    d.addr = u.addr;
+  } else {
+    u.addr.currentAddressHi = d.addr.currentAddressHi;
+    u.addr.currentAddressLo = d.addr.currentAddressLo;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYADPCM) != 0) {
+    d.adpcm = u.adpcm;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYRATIO) != 0) {
+    d.src.ratioHi = u.src.ratioHi;
+    d.src.ratioLo = u.src.ratioLo;
+  } else if ((sync & AX_SYNC_FLAG_COPYSRC) != 0) {
+    d.src = u.src;
+  }
+  if ((sync & AX_SYNC_FLAG_COPYADPCMLOOP) != 0) {
+    d.adpcmLoop = u.adpcmLoop;
+  }
+}
+
+// __AXSyncPBs: each voice in use is serviced; a free voice's copy stops.
+void syncVoices() {
+  for (AXVPB& v : voices) {
+    if (v.priority != 0) {
+      serviceVoice(&v);
+      v.sync = 0;
+    } else {
+      dsp[v.index].pb.state = 0;
+    }
+  }
 }
 
 void resetVoices() {
   std::memset(voices, 0, sizeof(voices));
+  std::memset(dsp, 0, sizeof(dsp));
   std::memset(stackHead, 0, sizeof(stackHead));
   std::memset(stackTail, 0, sizeof(stackTail));
   for (u32 i = AX_MAX_VOICES; i-- > 0;) {
     voices[i].index = i;
+    dsp[i].index = i;
     setDefaults(&voices[i]);
     pushStack(&voices[i], 0);
   }
@@ -189,8 +305,9 @@ void frameHandler(void*) {
       stats.maxPostToRunMs = std::max(stats.maxPostToRunMs, ms);
       stats.waitsOver10Ms += ms > 10.0 ? 1 : 0;
     }
+    syncVoices();
     for (AXVPB& v : voices) {
-      if (v.pb.state == 1) {
+      if (dsp[v.index].pb.state == 1) {
         if (startedAt[v.index] != Clock::time_point{}) {
           const double ms = std::chrono::duration<double, std::milli>(now - startedAt[v.index]).count();
           startedAt[v.index] = {};
@@ -198,7 +315,7 @@ void frameHandler(void*) {
           stats.startToMixMs += ms;
           stats.maxStartToMixMs = std::max(stats.maxStartToMixMs, ms);
         }
-        mixer.addVoice(v, aram, aramSize);
+        mixer.addVoice(dsp[v.index], aram, aramSize);
       }
     }
     ++stats.frames;
@@ -432,6 +549,7 @@ void AXFreeVoice(AXVPB* p) {
 
 void AXSetVoiceSrcType(AXVPB* p, u32 type) {
   NoInterrupts off;
+  p->sync |= AX_SYNC_FLAG_COPYSELECT;
   switch (type) {
     case AX_SRC_TYPE_NONE:
       p->pb.srcSelect = 2;
@@ -455,21 +573,26 @@ void AXSetVoiceState(AXVPB* p, u16 state) {
     startedAt[p->index] = Clock::now();
   }
   p->pb.state = state;
+  p->sync |= AX_SYNC_FLAG_COPYSTATE;
 }
 
 void AXSetVoiceAddr(AXVPB* p, AXPBADDR* addr) {
   NoInterrupts off;
   p->pb.addr = *addr;
+  p->sync &= ~(AX_SYNC_FLAG_COPYLOOP | AX_SYNC_FLAG_COPYLOOPADDR | AX_SYNC_FLAG_COPYENDADDR | AX_SYNC_FLAG_COPYCURADDR);
+  p->sync |= AX_SYNC_FLAG_COPYADDR | AX_SYNC_FLAG_COPYADPCM;
 }
 
 void AXSetVoiceAdpcm(AXVPB* p, AXPBADPCM* adpcm) {
   NoInterrupts off;
   p->pb.adpcm = *adpcm;
+  p->sync |= AX_SYNC_FLAG_COPYADPCM;
 }
 
 void AXSetVoiceAdpcmLoop(AXVPB* p, AXPBADPCMLOOP* loop) {
   NoInterrupts off;
   p->pb.adpcmLoop = *loop;
+  p->sync |= AX_SYNC_FLAG_COPYADPCMLOOP;
 }
 
 // Samples used for each one put out, at most 4.
@@ -478,6 +601,7 @@ void AXSetVoiceSrcRatio(AXVPB* p, float ratio) {
   const u32 fixed = !(ratio > 0.0f) ? 0 : ratio >= 4.0f ? 0x40000 : static_cast<u32>(65536.0f * ratio);
   p->pb.src.ratioHi = static_cast<u16>(fixed >> 16);
   p->pb.src.ratioLo = static_cast<u16>(fixed);
+  p->sync |= AX_SYNC_FLAG_COPYRATIO;
 }
 
 }  // extern "C"

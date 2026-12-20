@@ -134,6 +134,10 @@ TEST(ax, voices_end) {
   AXVPB* fast = play(10, false, 0x8000, 0x100, 0x8000 + 639, 2.0f);             // 640 at twice the rate: 2
   AXVPB* adpcm = play(0, false, 0x40002, 0x102, 0x40000 + 23 * 16 - 1, 1.0f);   // 23 * 14 = 322 samples: 3
   AXVPB* idle = AXAcquireVoice(15, nullptr, 0);
+  // The game sees where the DSP got to at the start of the next frame
+  // (__AXSyncPBs), so each frame's progress shows a frame late.
+  waitFrames(1);
+  CHECK(current(pcm) == 0x1FFC0 && pcm->pb.state == 1);
   waitFrames(1);
   CHECK(current(pcm) == 0x1FFC0 + 160);  // carries into the high half
   CHECK(current(fast) == 0x8000 + 320);
@@ -156,6 +160,7 @@ TEST(ax, looping_voice_goes_round) {
   waitFrames(1);
   const BOOL enabled = OSDisableInterrupts();
   AXVPB* v = play(10, true, 0x4000, 0x4000, 0x4000 + 1535, 1.0f);
+  waitFrames(1);  // what the game sees is a frame behind
   int swaps = 0;
   bool half = false;
   for (int i = 1; i <= 48; ++i) {  // 7680 samples: 5 times round
@@ -226,6 +231,7 @@ static void setVolume(AXVPB* v, u16 volume, u16 left, u16 right) {
   v->pb.mix.vL = left;
   v->pb.mix.vR = right;
   v->pb.mixerCtrl = 0;
+  v->sync |= AX_SYNC_FLAG_COPYVOL | AX_SYNC_FLAG_COPYAXPBMIX | AX_SYNC_FLAG_COPYMXRCTRL;  // as the driver does
 }
 
 static void pokePcm(u32 address, s16 sample) {
@@ -348,7 +354,6 @@ TEST(ax, ramps_volume) {
     CHECK(g_left[i] == i * 100 / 2);
     CHECK(g_right[i] == std::max(0, 0x8000 - i * 200) / 2);  // stops at 0
   }
-  CHECK(v->pb.mix.vR == 0);
 }
 
 // The callback gets each frame's send a frame late, and what it leaves is added
