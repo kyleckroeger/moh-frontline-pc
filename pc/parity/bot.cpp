@@ -204,8 +204,11 @@ unsigned g_noPlayerSince;
 unsigned g_lastLogPos;
 int g_kills;
 unsigned g_chooseAt;
+unsigned g_targetSince;
+float g_targetHealth;
 bool g_wantInvincible;
 unsigned g_cheatStart, g_readyAt;
+int g_cheatTries;
 int g_deaths;
 bool g_wasDead;
 const int kMaxDeaths = 8;
@@ -638,6 +641,29 @@ int PlayerTeam() {
     return -1;
 }
 
+// Soldiers it gave up on (shot at long, no harm done: out of reach behind something the vision test sees through),
+// ignored until an update.
+const int kMaxIgnored = 16;
+CAIObject* g_ignored[kMaxIgnored];
+unsigned g_ignoredUntil[kMaxIgnored];
+unsigned g_now;
+
+bool Ignored(CAIObject* o) {
+    for (int i = 0; i < kMaxIgnored; i++)
+        if (g_ignored[i] == o && g_now < g_ignoredUntil[i])
+            return true;
+    return false;
+}
+
+void Ignore(CAIObject* o, unsigned until) {
+    int slot = 0;
+    for (int i = 0; i < kMaxIgnored; i++)
+        if (g_ignoredUntil[i] < g_ignoredUntil[slot])
+            slot = i;
+    g_ignored[slot] = o;
+    g_ignoredUntil[slot] = until;
+}
+
 CAIObject* ChooseTarget(const CVector3& eye, float px, float py) {
     int team = PlayerTeam();
     CAIObject* best = 0;
@@ -645,7 +671,7 @@ CAIObject* ChooseTarget(const CVector3& eye, float px, float py) {
     for (CAIObject* o = CAIObject::GetGlobalListStart(); o; o = o->m_next) {
         if (o->m_kind != 4 || o->m_team == team || o->m_team == 0)
             continue;
-        if (!(AIHealth(o) > 0))
+        if (!(AIHealth(o) > 0) || Ignored(o))
             continue;
         float d = Dist2(o->m_position.x, o->m_position.y, px, py);
         if (d >= bestD)
@@ -800,7 +826,7 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
     bool playing = p && (g_uiGameState & 4) && !g_Shell.m_shellOn;
     // The plan's "invincible": the game's own cheat, entered as a player would. START pauses; the pause screen
     // takes the code B L B R Y L X DOWN (Pause.cpp's IMMORTAILITY_CHEAT, a button a step); START plays on.
-    if (g_wantInvincible && playing && g_ready && !g_cheatStart && update - g_readyAt >= 60)
+    if (g_wantInvincible && playing && g_ready && !g_cheatStart && (int)(update - g_readyAt) >= 60)
         g_cheatStart = update;
     if (g_cheatStart > 1 && update - g_cheatStart < 1000) {
         static const unsigned short kCode[8] = {kB, kL, kB, kR, kY, kL, kX, kDown};
@@ -812,6 +838,13 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
         else if (t == 180) {
             sprintf(g_line, "invincible cheat entered: %s\n", g_cheats.m_invincible ? "on" : "NOT ON");
             Log(g_line);
+            if (!g_cheats.m_invincible && !g_Pause.m_paused && g_cheatTries < 5) {
+                // Not paused (a scripted scene, say): again later.
+                g_cheatTries++;
+                g_cheatStart = 0;
+                g_readyAt = update + 600;
+                return 0;
+            }
         } else if (t >= 190 && (t - 190) % 40 < 2)
             pad->button = kA;  // the pause screen's first item, back to the game
         if (t >= 190 && !g_Pause.m_paused) {
@@ -991,7 +1024,28 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
             sprintf(g_line, "killed %d\n", was->m_propId);
             Log(g_line);
         }
-        g_target = ChooseTarget(eye, px, py);
+        g_now = update;
+        // Nothing to shoot with: no fighting (the bot goes on, and may find ammunition).
+        bool armed = false;
+        for (int i = 0; i < 45; i++)
+            if (p->m_weapons[i] && p->m_weapons[i]->m_weapon &&
+                p->m_weapons[i]->m_weapon->m_loaded + p->m_weapons[i]->m_weapon->m_reserve > 0)
+                armed = true;
+        // The same soldier for long and unharmed: leave him for a while.
+        if (was && Alive(was) && was == g_target && update - g_targetSince > 900) {
+            if (AIHealth(was) >= g_targetHealth) {
+                sprintf(g_line, "leaving target %d: unharmed after %u updates\n", was->m_propId, update - g_targetSince);
+                Log(g_line);
+                Ignore(was, update + 3000);
+            }
+            g_targetSince = update;
+            g_targetHealth = AIHealth(was);
+        }
+        g_target = armed ? ChooseTarget(eye, px, py) : 0;
+        if (g_target != was) {
+            g_targetSince = update;
+            g_targetHealth = g_target ? AIHealth(g_target) : 0;
+        }
         if (g_target && g_target != was) {
             sprintf(g_line, "target %d at %.1f,%.1f,%.1f (%.1f m)\n", g_target->m_propId, g_target->m_position.x,
                     g_target->m_position.y, g_target->m_position.z,
@@ -1015,7 +1069,7 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
         float pdeg = ep * 180 / kPi;
         float apdeg = pdeg < 0 ? -pdeg : pdeg;
         cx = -Turn(ey);
-        cy = Turn(ep);
+        cy = Turn(ep * 0.5f);  // the pitch turns faster than the heading for the same deflection
         if (update % 20 == 0) {
             sprintf(g_line, "aim: %.1f m, off %.1f deg across %.1f deg up (eye %.2f, target %.2f), c %d,%d, clip %d\n", d,
                     deg, pdeg, eye.d.v[2], g_target->m_position.z, (int)cx, (int)cy, clip);

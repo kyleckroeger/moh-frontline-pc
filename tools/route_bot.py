@@ -134,8 +134,11 @@ def cmd_make(args):
     code, secs = run_game(cmd, run, args.updates / 20.0)
     log = open(os.path.join(run, "route.txt.log")).read().splitlines() if os.path.exists(
         os.path.join(run, "route.txt.log")) else []
-    print("%s: exit %s in %.0f s; %s" % (args.name, code, secs, log[-1] if log else "no bot log"))
-    return 0 if code == 0 else 1
+    # The game also exits 0 at --exit-after: the level is complete only if the bot said so.
+    complete = any("the level is ending" in l and "complete 1" in l for l in log)
+    print("%s: %s (exit %s in %.0f s); %s" % (args.name, "level complete" if complete else "not complete", code, secs,
+                                              log[-1] if log else "no bot log"))
+    return 0 if complete else 1
 
 
 def cmd_replay(args):
