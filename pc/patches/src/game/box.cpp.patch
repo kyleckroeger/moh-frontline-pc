@@ -9,3 +9,110 @@
  
  #include "game/CVector3.h"
  #include "game/CMatrix.h"
+@@ -983,7 +983,7 @@
+         CVector3 rest;
+         float s = 1.0f - t;
+         rest.Scale(dir, s);
+-        distSq = rest.LengthSq();
++        distSq = rest.LengthSqFused();  // PC: fused, as MWCC does for a vector in registers
+         result = CompareSqrd(distSq);
+     }
+     if (flag) {
+@@ -1227,14 +1227,14 @@
+             }
+         } else {
+             fLSqr = rkDir[i0] * rkDir[i0] + rkDir[i2] * rkDir[i2];
+-            fTmp = fLSqr * kPpE[i1] - rkDir[i1] * (rkDir[i0] * rkPmE[i0] + rkDir[i2] * kPpE[i2]);
++            fTmp = fLSqr * kPpE[i1] - rkDir[i1] * (pcMul(rkDir[i0], rkPmE[i0]) + pcMul(rkDir[i2], kPpE[i2]));  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+             if (fTmp <= 2.0f * fLSqr * fE1) {
+                 fT = fTmp / fLSqr;
+                 fLSqr += rkDir[i1] * rkDir[i1];
+                 fTmp = kPpE[i1] - fT;
+-                fDelta = rkDir[i0] * rkPmE[i0] + rkDir[i1] * fTmp + rkDir[i2] * kPpE[i2];
++                fDelta = pcMul(rkDir[i0], rkPmE[i0]) + rkDir[i1] * fTmp + pcMul(rkDir[i2], kPpE[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                 fParam = -fDelta / fLSqr;
+-                rfSqrDistance += rkPmE[i0] * rkPmE[i0] + fTmp * fTmp + kPpE[i2] * kPpE[i2] + fDelta * fParam;
++                rfSqrDistance += pcSquare(rkPmE[i0]) + fTmp * fTmp + kPpE[i2] * kPpE[i2] + fDelta * fParam;  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                 if (pfLParam) {
+                     *pfLParam = fParam;
+                     rkPnt[i0] = fE0;
+@@ -1243,7 +1243,7 @@
+                 }
+             } else {
+                 fLSqr += rkDir[i1] * rkDir[i1];
+-                fDelta = rkDir[i0] * rkPmE[i0] + rkDir[i1] * rkPmE[i1] + rkDir[i2] * kPpE[i2];
++                fDelta = pcMul(rkDir[i0], rkPmE[i0]) + rkDir[i1] * rkPmE[i1] + pcMul(rkDir[i2], kPpE[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                 fParam = -fDelta / fLSqr;
+                 rfSqrDistance += rkPmE[i0] * rkPmE[i0] + rkPmE[i1] * rkPmE[i1] + kPpE[i2] * kPpE[i2] + fDelta * fParam;
+                 if (pfLParam) {
+@@ -1284,16 +1284,16 @@
+                 }
+             }
+         } else {
+-            fLSqr = rkDir[i0] * rkDir[i0] + rkDir[i2] * rkDir[i2];
+-            fTmp = fLSqr * kPpE[i1] - rkDir[i1] * (rkDir[i0] * rkPmE[i0] + rkDir[i2] * kPpE[i2]);
++            fLSqr = pcSquare(rkDir[i0]) + pcSquare(rkDir[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
++            fTmp = fLSqr * kPpE[i1] - rkDir[i1] * (pcMul(rkDir[i0], rkPmE[i0]) + pcMul(rkDir[i2], kPpE[i2]));  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+             if (fTmp >= 0.0f) {
+                 if (fTmp <= 2.0f * fLSqr * fE1) {
+                     fT = fTmp / fLSqr;
+                     fLSqr += rkDir[i1] * rkDir[i1];
+                     fTmp = kPpE[i1] - fT;
+-                    fDelta = rkDir[i0] * rkPmE[i0] + rkDir[i1] * fTmp + rkDir[i2] * kPpE[i2];
++                    fDelta = pcMul(rkDir[i0], rkPmE[i0]) + rkDir[i1] * fTmp + pcMul(rkDir[i2], kPpE[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                     fParam = -fDelta / fLSqr;
+-                    rfSqrDistance += rkPmE[i0] * rkPmE[i0] + fTmp * fTmp + kPpE[i2] * kPpE[i2] + fDelta * fParam;
++                    rfSqrDistance += pcSquare(rkPmE[i0]) + fTmp * fTmp + kPpE[i2] * kPpE[i2] + fDelta * fParam;  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                     if (pfLParam) {
+                         *pfLParam = fParam;
+                         rkPnt[i0] = fE0;
+@@ -1302,7 +1302,7 @@
+                     }
+                 } else {
+                     fLSqr += rkDir[i1] * rkDir[i1];
+-                    fDelta = rkDir[i0] * rkPmE[i0] + rkDir[i1] * rkPmE[i1] + rkDir[i2] * kPpE[i2];
++                    fDelta = pcMul(rkDir[i0], rkPmE[i0]) + rkDir[i1] * rkPmE[i1] + pcMul(rkDir[i2], kPpE[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                     fParam = -fDelta / fLSqr;
+                     rfSqrDistance += rkPmE[i0] * rkPmE[i0] + rkPmE[i1] * rkPmE[i1] + kPpE[i2] * kPpE[i2] + fDelta * fParam;
+                     if (pfLParam) {
+@@ -1315,14 +1315,14 @@
+                 return;
+             }
+ 
+-            fLSqr = rkDir[i0] * rkDir[i0] + rkDir[i1] * rkDir[i1];
+-            fTmp = fLSqr * kPpE[i2] - rkDir[i2] * (rkDir[i0] * rkPmE[i0] + rkDir[i1] * kPpE[i1]);
++            fLSqr = pcSquare(rkDir[i0]) + rkDir[i1] * rkDir[i1];  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
++            fTmp = fLSqr * kPpE[i2] - rkDir[i2] * (pcMul(rkDir[i0], rkPmE[i0]) + rkDir[i1] * kPpE[i1]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+             if (fTmp >= 0.0f) {
+                 if (fTmp <= 2.0f * fLSqr * fE2) {
+                     fT = fTmp / fLSqr;
+-                    fLSqr += rkDir[i2] * rkDir[i2];
++                    fLSqr += pcSquare(rkDir[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                     fTmp = kPpE[i2] - fT;
+-                    fDelta = rkDir[i0] * rkPmE[i0] + rkDir[i1] * kPpE[i1] + rkDir[i2] * fTmp;
++                    fDelta = pcMul(rkDir[i0], rkPmE[i0]) + rkDir[i1] * kPpE[i1] + rkDir[i2] * fTmp;  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                     fParam = -fDelta / fLSqr;
+                     rfSqrDistance += rkPmE[i0] * rkPmE[i0] + kPpE[i1] * kPpE[i1] + fTmp * fTmp + fDelta * fParam;
+                     if (pfLParam) {
+@@ -1332,8 +1332,8 @@
+                         rkPnt[i2] = fT - fE2;
+                     }
+                 } else {
+-                    fLSqr += rkDir[i2] * rkDir[i2];
+-                    fDelta = rkDir[i0] * rkPmE[i0] + rkDir[i1] * kPpE[i1] + rkDir[i2] * rkPmE[i2];
++                    fLSqr += pcSquare(rkDir[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
++                    fDelta = pcMul(rkDir[i0], rkPmE[i0]) + rkDir[i1] * kPpE[i1] + rkDir[i2] * rkPmE[i2];  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+                     fParam = -fDelta / fLSqr;
+                     rfSqrDistance += rkPmE[i0] * rkPmE[i0] + kPpE[i1] * kPpE[i1] + rkPmE[i2] * rkPmE[i2] + fDelta * fParam;
+                     if (pfLParam) {
+@@ -1346,8 +1346,8 @@
+                 return;
+             }
+ 
+-            fLSqr += rkDir[i2] * rkDir[i2];
+-            fDelta = rkDir[i0] * rkPmE[i0] + rkDir[i1] * kPpE[i1] + rkDir[i2] * kPpE[i2];
++            fLSqr += pcSquare(rkDir[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
++            fDelta = pcMul(rkDir[i0], rkPmE[i0]) + rkDir[i1] * kPpE[i1] + pcMul(rkDir[i2], kPpE[i2]);  // PC: as MWCC, which adds products it reuses (pcMul, pcSquare) unfused
+             fParam = -fDelta / fLSqr;
+             rfSqrDistance += rkPmE[i0] * rkPmE[i0] + kPpE[i1] * kPpE[i1] + kPpE[i2] * kPpE[i2] + fDelta * fParam;
+             if (pfLParam) {

@@ -12,3 +12,21 @@
  
  bool CLine3::IsDegenerate() const {
      return GetLengthSq() < 1e-12f;
+@@ -34,7 +36,7 @@
+     kDiff.d.v[2] = m_start.d.v[2] - other.m_start.d.v[2];
+     float fA00 = GetLengthSq();
+     float fA01 = -m_dir.Dot(other.m_dir);
+-    float fA11 = other.GetLengthSq();
++    float fA11 = other.GetLengthSqFused();  // PC: fused, m_dir is in registers from the line above
+     float fB0 = m_dir.Dot(kDiff);
+     float fB1 = -other.m_dir.Dot(kDiff);
+     float fC = kDiff.Dot(kDiff);
+@@ -268,7 +270,7 @@
+         diff.d.v[0] = point.d.v[0] - m_start.d.v[0];
+         diff.d.v[1] = point.d.v[1] - m_start.d.v[1];
+         diff.d.v[2] = point.d.v[2] - m_start.d.v[2];
+-        t = m_dir.Dot(diff) / GetLengthSq();
++        t = m_dir.Dot(diff) / GetLengthSqFused();  // PC: fused, m_dir is in registers from the Dot
+         float s = t;
+         projection.d.v[0] = s * m_dir.d.v[0];
+         projection.d.v[1] = s * m_dir.d.v[1];

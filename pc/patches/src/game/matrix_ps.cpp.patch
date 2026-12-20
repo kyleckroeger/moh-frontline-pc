@@ -1,6 +1,21 @@
 --- a/src/game/matrix_ps.cpp
 +++ b/src/game/matrix_ps.cpp
-@@ -315,25 +315,11 @@
+@@ -302,38 +302,24 @@
+     t.Scale(rightRow, forward.Dot(rightRow));
+     CVector3 f;
+     f.Sub(forward, t);
+-    f.Normalize();
++    f.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+     CVector3 u;
+     t.Scale(rightRow, upRow.Dot(rightRow));
+     u.Sub(upRow, t);
+     t.Scale(f, upRow.Dot(f));
+     u.Sub(u, t);
+-    u.Normalize();
++    u.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+     right.d.v[0] = rightRow.d.v[0]; right.d.v[1] = rightRow.d.v[1]; right.d.v[2] = rightRow.d.v[2];
+     front.d.v[0] = f.d.v[0]; front.d.v[1] = f.d.v[1]; front.d.v[2] = f.d.v[2];
+     up.d.v[0] = u.d.v[0]; up.d.v[1] = u.d.v[1]; up.d.v[2] = u.d.v[2];
  }
  
  void CMatrix::Ident() {

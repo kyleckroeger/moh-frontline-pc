@@ -9,3 +9,23 @@
  
  class CDrawContext;
  class CTriangle;
+@@ -163,7 +163,7 @@
+     dir = m_line.GetDirection();
+     diff.Sub(point, m_line.GetStart());
+     float t = dir.Dot(diff);
+-    float distSq = diff.LengthSq();
++    float distSq = diff.LengthSqFused();  // PC: fused, as MWCC does for a vector in registers
+     float dist = sqrtf(distSq);
+     if (t < dist - 1e-12f || t > dist + 1e-12f) {
+         if (flag && collision.m_result < 1)
+@@ -230,8 +230,8 @@
+         return 1;
+     }
+     float d4321 = p43.Dot(p21);
+-    float d4343 = p43.LengthSq();
+-    float d2121 = p21.LengthSq();
++    float d4343 = p43.LengthSqFused();  // PC: fused, as MWCC does for a vector in registers
++    float d2121 = p21.LengthSqFused();  // PC: fused, as MWCC does for a vector in registers
+     float denom = d4343 * d2121 - d4321 * d4321;
+     if (fabs(denom) < 1e-12f) {
+         if (flag && collision.m_result < 1)

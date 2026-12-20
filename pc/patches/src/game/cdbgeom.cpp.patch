@@ -9,3 +9,66 @@
  
  extern const float CONTACT_EPSILON;
  
+@@ -60,7 +60,7 @@
+ #define POINT(p) \
+     pt.d = GetNearestPoint(p, &fS0, &fT0).d; \
+     delta.Sub(p, pt); \
+-    fSqrDist0 = delta.LengthSq()
++    fSqrDist0 = delta.LengthSqFused() /* PC: fused, as MWCC does for a vector in registers */
+ #define TAKE() \
+     if (fSqrDist0 < fSqrDist) { \
+         fSqrDist = fSqrDist0; \
+@@ -385,7 +385,7 @@
+     if (separateInline(m_halfHeight, a2d, a2e0, a2e1, (EBoxTriSeperatingAxis)3, best, bestAxis))
+         return 1;
+     normal.Cross(e0, e1);
+-    normal.Unitize();
++    normal.UnitizeFused();  // PC: fused, as MWCC does for a vector in registers
+     float nd = normal.Dot(diff);
+     float a2n = m_basisZ.Dot(normal);
+     float a1n = m_basisY.Dot(normal);
+@@ -511,7 +511,7 @@
+     collision.m_scale = t;
+     CVector3 rest;
+     rest.Sub(point, line.GetEnd());
+-    dir.Unitize();
++    dir.UnitizeFused();  // PC: fused, as MWCC does for a vector in registers
+     float separation = dir.Dot(rest);
+     int result = Compare(separation);
+     if (flag) {
+@@ -948,7 +948,7 @@
+                 } else {
+                     pt.d = GetNearestPoint(start, &fS, &fT).d;
+                     delta.Sub(start, pt);
+-                    fSqrDist = delta.LengthSq();
++                    fSqrDist = delta.LengthSqFused();  // PC: fused, as MWCC does for a vector in registers
+                     fR = 0.0f;
+                 }
+             } else {
+@@ -960,7 +960,7 @@
+                     TAKE();
+                     pt.d = GetNearestPoint(start, &fS0, &fT0).d;
+                     diff.Sub(start, pt);
+-                    fSqrDist0 = diff.Dot(diff);
++                    fSqrDist0 = diff.LengthSq();  // PC: unfused, as MWCC (pcSquare)
+                     fR0 = 0.0f;
+                     TAKE();
+                 } else if (fT < 0.0f) {
+@@ -999,7 +999,7 @@
+                 } else {
+                     fSqrDist = fR * (fA00 * fR + fA01 * fS + fA02 * fT + 2.0f * fB0) +
+                                fS * (fA01 * fR + fA11 * fS + fA12 * fT + 2.0f * fB1) +
+-                               fT * (fA02 * fR + fA12 * fS + fA22 * fT + 2.0f * fB2) + diff.LengthSq();
++                               fT * (fA02 * fR + fA12 * fS + fA22 * fT + 2.0f * fB2) + diff.LengthSqFused();  // PC: fused, as MWCC does for a vector in registers
+                 }
+             } else {
+                 if (fS < 0.0f) {
+@@ -1047,7 +1047,7 @@
+                 } else {
+                     pt.d = GetNearestPoint(end, &fS, &fT).d;
+                     delta.Sub(end, pt);
+-                    fSqrDist = delta.LengthSq();
++                    fSqrDist = delta.LengthSqFused();  // PC: fused, as MWCC does for a vector in registers
+                     fR = 1.0f;
+                 }
+             } else {

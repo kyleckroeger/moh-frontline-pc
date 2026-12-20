@@ -1,0 +1,38 @@
+--- a/src/game/capsule.cpp
++++ b/src/game/capsule.cpp
+@@ -55,6 +55,17 @@
+     return length;
+ }
+ 
++// PC: NormalizeLength for a vector MWCC keeps in registers (CVector3::LengthSqFused); FindIntersection's kD.
++static inline float NormalizeLengthFused(CVector3& v) {
++    float length = Sqrt(v.LengthSqFused());
++    if (length != 0.0f) {
++        v.d.v[0] *= 1.0f / length;
++        v.d.v[1] *= 1.0f / length;
++        v.d.v[2] *= 1.0f / length;
++    }
++    return length;
++}
++
+ static inline float LengthSqXY(const CVector3& v) { float f = v.d.v[0] * v.d.v[0]; f += v.d.v[1] * v.d.v[1]; return f; }
+ static inline void SquareTo(float& fOut, float fX) { fOut = fX * fX; }
+ static inline double FAbs(float v) { return fabs(v); }
+@@ -63,7 +74,7 @@
+     float fx = FAbs(kW.d.v[0]);
+     float fUx;
+     if (fx >= fy) {
+-        fInvLength = 1.0f / sqrtf(kW.d.v[0] * kW.d.v[0] + kW.d.v[2] * kW.d.v[2]);
++        fInvLength = 1.0f / sqrtf(pcSquare(kW.d.v[0]) + pcSquare(kW.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+         fUx = fInvLength * -kW.d.v[2];
+         kU.d.v[1] = 0.0f;
+         kU.d.v[2] = fInvLength * kW.d.v[0];
+@@ -338,7 +349,7 @@
+     kV.d.v[2] = kW.d.v[0] * kU.d.v[1] - kW.d.v[1] * kU.d.v[0];
+ 
+     CVector3 kD(kU.Dot(direction), kV.Dot(direction), kW.Dot(direction));
+-    float fDLength = NormalizeLength(kD);
++    float fDLength = NormalizeLengthFused(kD);  // PC: fused, as MWCC does for a vector in registers
+     float fInvDLength = 1.0f / fDLength;
+ 
+     CVector3 kDiff;

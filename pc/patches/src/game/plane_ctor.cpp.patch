@@ -9,3 +9,12 @@
  inline float Abs(float x) { return fabs(x); }
  
  #include "game/CVector3.h"
+@@ -45,7 +45,7 @@
+     if (Abs(denominator) > AngleTolerance(line.GetLength())) {
+         t = (m_d - numerator) / denominator;
+     } else {
+-        if (Abs(numerator) > AngleTolerance(line.GetStart().Length()))
++        if (Abs(numerator) > AngleTolerance(line.GetStart().LengthFusedXY()))  // PC: x fused onto y*y, z apart, as MWCC
+             t = -1.0f;
+         else
+             t = 1.0f;

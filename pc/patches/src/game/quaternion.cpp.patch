@@ -1,0 +1,11 @@
+--- a/src/game/quaternion.cpp
++++ b/src/game/quaternion.cpp
+@@ -19,7 +19,7 @@
+ }
+ 
+ void CQuaternion::Normalize() {
+-    float len = sqrtf(x * x + y * y + z * z + w * w);
++    float len = sqrtf(pcSquare(x) + pcSquare(y) + pcSquare(z) + pcSquare(w));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     float inv = 1.0f / len;
+     x *= inv;
+     y *= inv;

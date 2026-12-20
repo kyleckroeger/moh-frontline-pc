@@ -1,0 +1,38 @@
+--- a/src/game/sphere.cpp
++++ b/src/game/sphere.cpp
+@@ -162,8 +162,8 @@
+     direction.d.v[0] = other.m_center.d.v[0] - m_center.d.v[0];
+     direction.d.v[1] = other.m_center.d.v[1] - m_center.d.v[1];
+     direction.d.v[2] = other.m_center.d.v[2] - m_center.d.v[2];
+-    float distance = sqrtf(direction.d.v[0] * direction.d.v[0] + direction.d.v[1] * direction.d.v[1] +
+-                           direction.d.v[2] * direction.d.v[2]);
++    float distance = sqrtf(pcSquare(direction.d.v[0]) + pcSquare(direction.d.v[1]) +  // PC: unfused, as MWCC squares a value from memory (pcSquare)
++                           pcSquare(direction.d.v[2]));
+     if (distance != 0.0f) {
+         direction.d.v[0] *= 1.0f / distance;
+         direction.d.v[1] *= 1.0f / distance;
+@@ -232,8 +232,8 @@
+     direction.d.v[0] = point.d.v[0] - m_center.d.v[0];
+     direction.d.v[1] = point.d.v[1] - m_center.d.v[1];
+     direction.d.v[2] = point.d.v[2] - m_center.d.v[2];
+-    float distance = sqrtf(direction.d.v[0] * direction.d.v[0] + direction.d.v[1] * direction.d.v[1] +
+-                           direction.d.v[2] * direction.d.v[2]);
++    float distance = sqrtf(pcSquare(direction.d.v[0]) + pcSquare(direction.d.v[1]) +  // PC: unfused, as MWCC squares a value from memory (pcSquare)
++                           pcSquare(direction.d.v[2]));
+     if (distance != 0.0f) {
+         direction.d.v[0] *= 1.0f / distance;
+         direction.d.v[1] *= 1.0f / distance;
+@@ -280,10 +280,10 @@
+     diff.d.v[0] = start.d.v[0] - m_center.d.v[0];
+     diff.d.v[1] = start.d.v[1] - m_center.d.v[1];
+     diff.d.v[2] = start.d.v[2] - m_center.d.v[2];
+-    float a = dir.LengthSq();
++    float a = dir.LengthSqFusedXY();  // PC: x fused onto y*y, z apart, as MWCC
+     float b = 2.0f * dir.Dot(diff);
+-    float distSq = diff.LengthSq();
+-    float c = distSq - m_radius * m_radius;
++    float distSq = diff.LengthSqFused();  // PC: fused, as MWCC does for a vector in registers
++    float c = distSq - pcSquare(m_radius);  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (a > 1e-05f) {
+         float discr = b * b - 4.0f * a * c;
+         if (discr < 0.0f) {
