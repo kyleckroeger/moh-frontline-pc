@@ -461,6 +461,11 @@ class ParityCheck(unittest.TestCase):
         late = [l.replace("vi=0", "vi=2") for l in self.TRACE]
         self.assertEqual(parity_check.segment_hashes(late), parity_check.segment_hashes(self.TRACE))
 
+    def test_schedule_keeps_the_frames_that_slipped(self):
+        # The port holds those frames as long (--dvd-schedule), so game time matches after a load.
+        lines = ["PT 0 B", "SLIP 2 207", "PT 1 D n=0 vi=4", "PT 1 S pad=0x0000", "SLIP 65 16"]
+        self.assertEqual(parity_check.dvd_schedule(lines), "PT 0 B\nSLIP 2 207\nPT 1 D n=0 vi=4\nSLIP 65 16\n")
+
 
 class ParityTraceCopy(unittest.TestCase):
     def test_the_copy_matches_the_decomp_once_it_has_the_file(self):

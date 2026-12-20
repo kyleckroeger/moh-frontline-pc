@@ -43,6 +43,10 @@ void pcParityUpdate(void);
 /* --frame-vsyncs N, or 0 to leave CScreen::Wait's count as it is. */
 u32 pcParityFrameVsyncs(void);
 
+/* How many retraces CScreen::Wait holds frame `frame` to: the fixed length, or as many as the frame
+ * took in the reference of --dvd-schedule (its SLIP line), when that is more. */
+u32 pcParityFrameHold(u32 frame);
+
 /* From CScreen::Wait with a fixed frame length: a frame took `vsyncs` retraces,
  * more than the fixed length (the clock probe's SLIP line). */
 void pcParitySlip(u32 frame, u32 vsyncs);

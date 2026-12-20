@@ -56,6 +56,10 @@ struct DvdEnd {
 };
 std::vector<DvdEnd> g_dvdEnds;
 bool g_dvdScheduled = false;
+// And the frames that took longer than the fixed length there (the SLIP lines): frame -> retraces.
+// The port holds them as long, so that game time, and with it the sound system's 100 Hz tick and
+// AX's frames, stands where it stood in the reference at every update after a load.
+std::map<unsigned, unsigned> g_frameHolds;
 
 // The buttons' bits in PADStatus (input_script.py's BUTTONS).
 u16 buttonBit(const std::string& name) {
@@ -215,9 +219,21 @@ bool parseDvdSchedule(const std::string& path, unsigned boot) {
   }
   // The D lines of a start come before its B line (they are printed first in update 0).
   std::vector<std::vector<DvdEnd>> boots(1);
+  std::vector<std::map<unsigned, unsigned>> slips;
+  unsigned bootsSeen = 0;
   bool sawB = false;
   std::string line;
   while (std::getline(file, line)) {
+    unsigned frame = 0;
+    unsigned vsyncs = 0;
+    const size_t slip = line.find("SLIP ");
+    if (slip != std::string::npos && std::sscanf(line.c_str() + slip, "SLIP %u %u", &frame, &vsyncs) == 2) {
+      if (bootsSeen > 0) {
+        slips.resize(bootsSeen);
+        slips[bootsSeen - 1][frame] = vsyncs;  // after its start's B line
+      }
+      continue;
+    }
     const size_t at = line.find("PT ");
     if (at == std::string::npos) {
       continue;
@@ -230,6 +246,7 @@ bool parseDvdSchedule(const std::string& path, unsigned boot) {
       continue;
     }
     if (kind == 'B') {
+      ++bootsSeen;
       if (sawB) {
         boots.emplace_back();
       }
@@ -247,6 +264,8 @@ bool parseDvdSchedule(const std::string& path, unsigned boot) {
     return false;
   }
   g_dvdEnds = boots[boot];
+  slips.resize(bootsSeen);
+  g_frameHolds = boot < slips.size() ? slips[boot] : std::map<unsigned, unsigned>();
   return true;
 }
 
@@ -432,6 +451,11 @@ void pcParityUpdate(void) {
 }
 
 u32 pcParityFrameVsyncs(void) { return g_frameVsyncs; }
+
+u32 pcParityFrameHold(u32 frame) {
+  const auto hold = g_frameHolds.find(frame);
+  return hold != g_frameHolds.end() && hold->second > g_frameVsyncs ? hold->second : g_frameVsyncs;
+}
 
 void pcParitySlip(u32 frame, u32 vsyncs) {
   std::fprintf(stderr, "SLIP %u %u\n", frame, vsyncs);

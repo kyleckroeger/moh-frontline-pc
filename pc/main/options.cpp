@@ -164,7 +164,9 @@ first run (README: Controls).
                      is always the GameCube C library's generator
   --dvd-schedule F   for parity tests, with --lockstep: end each disc read at the update and retrace it
                      ended at in F, a trace of the original in Dolphin (its PT D lines), so that loads
-                     and streams take as many game updates as there
+                     and streams take as many game updates as there, and hold each frame that took
+                     longer there (its SLIP lines) as long, so that the sound system's clocks stand
+                     where they stood there at every update
   --route-level L    for parity tests: the decomp's level probe: the new game the menus start is level L
                      (MISSION_STAGE, 7_1 to 7_8 a two-player match, or 1_3_carry)
   --profile FILE     sample every thread's stack about every millisecond and write where they spend

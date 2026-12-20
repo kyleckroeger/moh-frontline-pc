@@ -11,7 +11,7 @@ original without starting Dolphin.
 
   tools/parity_check.py check --exe EXE --disc DISC --runs DIR [--ref REF] [--routes ...] [--jobs 3]
       Plays each route on the port (headless, lockstep, the route's script and level, each disc read
-      ending at the update it ended at in Dolphin: --dvd-schedule) and compares its trace with REF's
+      ending at the update it ended at in Dolphin and each frame taking as many retraces: --dvd-schedule) and compares its trace with REF's
       (tools/trace_compare.py, every field exact unless --tol says otherwise), or without REF, with
       the digest's per-segment hashes. Prints a line per route, and the differences beyond
       tests/parity/expected.txt, which lists the differences known and explained. Exit status 1 if
@@ -21,7 +21,7 @@ original without starting Dolphin.
       The routes: 27 levels (19 single-player, 8 two-player matches), the menus and quitting a mission.
 
 A digest (tests/parity/ROUTE.txt) holds no game data: the disc-read schedule (when each read ended,
-in updates and retraces), and per segment of the trace (between level and game-state markers) its
+in updates and retraces, and the frames that took longer than three retraces), and per segment of the trace (between level and game-state markers) its
 marker, its length and a hash of its records.
 """
 import argparse
@@ -148,8 +148,8 @@ def segment_hashes(lines):
 
 
 def dvd_schedule(lines):
-    """The D lines, as text (the port's --dvd-schedule reads them, with the B lines)."""
-    return "\n".join(l for l in lines if l.split()[2:3] in (["D"], ["B"])) + "\n"
+    """The B, D and SLIP lines, as text: the port's --dvd-schedule ends disc reads and holds frames by them."""
+    return "\n".join(l for l in lines if l.split()[2:3] in (["D"], ["B"]) or l.startswith("SLIP ")) + "\n"
 
 
 def write_digest(path, route, lines, end):
