@@ -1,14 +1,15 @@
 --- a/src/game/font.cpp
 +++ b/src/game/font.cpp
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,8 @@
  // inlining, which emits functions in reverse source order.
  #include <dolphin/gx.h>
  #include <dolphin/mtx.h>
 +#include <pc/prompts.h>  // PC
++#include <pc/widescreen.h>  // PC
  #ifdef GAME_HOST_LIBC
  #include <cstring>  // memcpy: on the GameCube the 2001 SDK's types.h includes string.h
  #endif
-@@ -83,6 +84,10 @@
+@@ -83,6 +85,10 @@
  };
  
  static SFontRender stringPacket;
@@ -19,7 +20,7 @@
  static CFontDriver g_FontDriver;
  static CRenderList* g_pRenderList;
  static CScreen* g_pScreen;
-@@ -115,12 +120,29 @@
+@@ -115,12 +121,29 @@
      g_bReady = true;
  }
  
@@ -49,7 +50,7 @@
      }
  }
  
-@@ -152,7 +174,9 @@
+@@ -152,7 +175,9 @@
      float bottom;
      FONT_getrecta(m_font, (const unsigned char*)text, &left, &top, &right, &bottom);
      left = (center - right / 2.0f) * screen->GetWidthScale();
@@ -59,7 +60,7 @@
  }
  
  void CFont::DrawTextCenteredF(float y, const char* format, ...) {
-@@ -178,7 +202,9 @@
+@@ -178,7 +203,9 @@
      float left;
      FONT_getrecta(m_font, (const unsigned char*)text, &left, &top, &right, &bottom);
      left = (center - right / 2.0f) * screen->GetWidthScale();
@@ -69,7 +70,7 @@
  }
  
  void CFont::SetColor(CColor color) {
-@@ -272,6 +298,8 @@
+@@ -272,10 +299,13 @@
          m_texture->Load(packet, 0);
          while (current) {
              render = (SFontRender*)current->m_data;
@@ -78,7 +79,12 @@
              count = render->m_count;
              if (count == 0) {
                  current = current->m_next;
-@@ -311,6 +339,7 @@
+             } else {
++                pcWideTagAnchor(current);  // PC: where it goes on a wider screen, replaced text too (pc/widescreen.h)
+                 scaleX = render->m_scaleX;
+                 scaleY = render->m_scaleY;
+                 r = render->m_color.r;
+@@ -311,9 +341,11 @@
                                 MathFunClamp<int>(b * 2, 0, 255), MathFunClamp<int>(a * 2, 0, 255));
                      GXTexCoord2f32(u0, v1);
                  }
@@ -86,7 +92,11 @@
                  current = current->m_next;
              }
          }
-@@ -322,6 +351,18 @@
++        pcWideLinkEnd();  // PC
+         GXSetProjectionv(projection);
+     }
+ }
+@@ -322,6 +354,18 @@
  }
  
  void CFontDriver::Draw(FONT*, const FONTCHAR* c, float x, float y) {
@@ -105,7 +115,7 @@
      stringPacket.m_chars[stringPacket.m_count].m_width = c->width;
      stringPacket.m_chars[stringPacket.m_count].m_height = c->height;
      stringPacket.m_chars[stringPacket.m_count].m_u = c->u;
-@@ -332,6 +373,10 @@
+@@ -332,6 +376,10 @@
  }
  
  void CFontDriver::StartDraw(FONT*) {
@@ -116,7 +126,7 @@
      stringPacket.m_count = 0;
  }
  
-@@ -339,6 +384,12 @@
+@@ -339,6 +387,12 @@
  static inline CColor GetColor(const FONT* font) { unsigned int w = *(unsigned int*)&font->m_color; return *(CColor*)&w; }
  
  void CFontDriver::EndDraw(FONT* font) {

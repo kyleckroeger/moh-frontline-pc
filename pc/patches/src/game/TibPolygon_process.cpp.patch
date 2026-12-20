@@ -19,7 +19,7 @@
      unsigned char r;
      unsigned char b;
      unsigned char g;
-@@ -72,10 +73,10 @@
+@@ -72,13 +73,14 @@
  };
  
  struct TibPolyData_t {
@@ -34,16 +34,28 @@
      TibVertex_t vertices[4];
  };
  
-@@ -140,7 +141,7 @@
++#include <pc/widescreen.h>  // PC
+ #include "game/TibLibraryObject.h"
+ 
+ #include "game/ScreenExport.h"
+@@ -139,8 +141,14 @@
+     verts[2].v = 1.0f;
      verts[3].v = 1.0f;
      if (poly->flags & 2) {
-         if (poly->library >= 0)
+-        if (poly->library >= 0)
 -            ((CSprite*)LibraryInfo[poly->library].objects[poly->id])->DrawPoly(verts, 4, (CSprite::EPolyPrimType)5);
++        if (poly->library >= 0) {
++            // PC: the pause screen's black backgrounds (BlkBkgrnd*.gsh) dim the whole of a wider screen
++            // (pc/widescreen.h).
++            const char* pcName = LibraryInfo[poly->library].names[poly->id];
++            const s32 pcAnchor = pcWideQueueAnchor(pcName && strstr(pcName, "BlkBkgrnd") ? PC_WIDE_STRETCH : pcWideQueued);
 +            GAME_FROM_ADDR32(CSprite, LibraryInfo[poly->library].objects[poly->id])->DrawPoly(verts, 4, (CSprite::EPolyPrimType)5);
++            pcWideQueueAnchor(pcAnchor);
++        }
      } else {
          CSprite::DrawPolyNoTex(verts, 4, (CSprite::EPolyPrimType)5);
      }
-@@ -179,7 +180,7 @@
+@@ -179,7 +187,7 @@
                  sprite = SPRITE(2, 12);
          } else
              sprite = SPRITE(2, 12);
@@ -52,7 +64,7 @@
      }
  }
  
-@@ -204,7 +205,7 @@
+@@ -204,7 +212,7 @@
          if (data->library >= 0) {
              int library = LibraryInfo[data->library].objects[data->id];
              if (library) {
@@ -61,7 +73,7 @@
                  LibraryInfo[data->library].objects[data->id] = 0;
              }
          }
-@@ -212,16 +213,16 @@
+@@ -212,16 +220,16 @@
      }
      case 0: {
          int index = params[0].value;
@@ -82,7 +94,7 @@
          poly->vertices[index].x0 = x;
          poly->vertices[index].y0 = y;
          break;
-@@ -263,7 +264,7 @@
+@@ -263,7 +271,7 @@
      case 5:
          if (count == 1) {
              poly->id = params[0].value;

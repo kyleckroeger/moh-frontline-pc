@@ -1,6 +1,6 @@
 --- a/src/game/UserInterface.cpp
 +++ b/src/game/UserInterface.cpp
-@@ -39,32 +39,17 @@
+@@ -39,32 +39,18 @@
  void SoundGetVolumes(float&, float&);
  const char* TLT_LoadFileFromLevelBigFile(const char*, int*);
  
@@ -27,6 +27,7 @@
 +// data's first word is the health) and the viewport's pop-up handler (+0x5f8: the subtitle font).
 +#include "game/BSObject.h"
 +#include "game/BSGO_Basic.h"
++#include <pc/widescreen.h>  // PC
 +#include "game/PopUpMessageHandler.h"
  
  extern bool g_bInMultiplayerMode;
@@ -38,7 +39,18 @@
  extern CScene g_scene;
  extern CScreenFieldMode g_screen;
  extern CViewport g_viewport;
-@@ -622,7 +607,7 @@
+@@ -330,8 +316,10 @@
+                 TempVerts[i].x *= g_screen.m_widthScale;
+                 TempVerts[i].y *= g_screen.m_heightScale;
+             }
++            const s32 pcAnchor = pcWideQueueAnchor(PC_WIDE_STRETCH);  // PC: the bars span a wider screen
+             blackSprite->DrawPoly(TempVerts, 4, (CSprite::EPolyPrimType)5);
+             blackSprite->DrawPoly(TempVerts + 4, 4, (CSprite::EPolyPrimType)5);
++            pcWideQueueAnchor(pcAnchor);  // PC
+         }
+     }
+     firstframe = false;
+@@ -622,7 +610,7 @@
  void UserInterface::DrawWeaponName(const char* name) {
      if (*name) {
          CPlayerObject* player = g_scene.GetPlayer(m_player);
@@ -47,7 +59,7 @@
          CColor saved;
          saved = font->GetColor();
          unsigned char alpha = 96.0f * m_nameFade * m_alpha;
-@@ -836,9 +821,9 @@
+@@ -836,9 +824,9 @@
          circleSprite->DrawPoly(TempVerts, 24, (CSprite::EPolyPrimType)3);
      }
      unsigned int health = 0;
@@ -59,7 +71,7 @@
          if (item)
              health = *item;
          if (m_health != health) {
-@@ -987,10 +972,10 @@
+@@ -987,10 +975,10 @@
          m_healthTime = 1.0f;
          m_ammoTime = 1.0f;
      }

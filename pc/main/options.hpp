@@ -25,6 +25,9 @@ struct Options {
   bool headless = false;
   bool fullscreen = false;
   int renderHeight = -1;  // the 3D picture's height in pixels; 0: the window's; -1: settings.ini, else 0
+  int aspect = -1;        // the picture's shape: 0 original, 1 fill; -1: settings.ini, else original
+  int windowWidth = 0;    // the window's size (or with --headless the picture's); 0: the default
+  int windowHeight = 0;
   bool vsync = true;
   bool vsyncGiven = false;  // --no-vsync; else settings.ini's vsync
   std::string backend;    // d3d12, vulkan or auto; empty: settings.ini, else auto
@@ -77,6 +80,9 @@ constexpr int kOriginalHeight = 448;  // the game's EFB: 640x448 (NTSC 480 lines
 
 // "original", "window" or a height: the height (0 for window), or -1 if it's none of them.
 int parseResolution(const std::string& text);
+
+// --aspect's and settings.ini's aspect: 0 original, 1 fill, or -1 if it's neither.
+int parseAspect(const std::string& text);
 
 // --backend's and settings.ini's backend: 0 auto, 1 d3d12, 2 vulkan, or -1 if it's none of them.
 int parseBackend(const std::string& text);

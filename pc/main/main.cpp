@@ -13,6 +13,7 @@
 #include "frame_log.hpp"
 #include "game_memory.hpp"
 #include "fingerprint.hpp"
+#include "widescreen.hpp"
 #include "focus_pause.hpp"
 #include "bindings.hpp"
 #include "keyboard.hpp"
@@ -313,10 +314,9 @@ bool applySetting(const std::string& key, const std::string& value) {
   return true;
 }
 
-// The 3D picture: drawn at the chosen height, in the game's own shape (black bars around it
-// rather than stretched), and scaled to the window by the presentation.
+// The 3D picture: drawn at the chosen height and scaled to the window by the presentation, in the shape aspect picks
+// (pc::setAspect).
 void setResolution(int height) {
-  AuroraSetViewportPolicy(AURORA_VIEWPORT_FIT);
   VISetFrameBufferScale(height > 0 ? static_cast<float>(height) / pc::kOriginalHeight : 0.f);  // 0: the window's
 }
 
@@ -422,6 +422,10 @@ int main(int argc, char** argv) {
   if (!g_options.headless) {
     pc::loadWindowSettings(config, g_options.fullscreen);  // where it was last time
   }
+  if (g_options.windowWidth > 0) {
+    config.windowWidth = g_options.windowWidth;
+    config.windowHeight = g_options.windowHeight;
+  }
   config.allowCpuAdapter = true;  // Windows' software renderer, where there is no GPU
   config.emulateXfb = true;       // the copy to the display clears the EFB
   config.logCallback = log;
@@ -430,8 +434,8 @@ int main(int argc, char** argv) {
   config.mem2Size = kAudioMemory;
   if (g_options.headless) {
     config.surface.type = AURORA_SURFACE_HEADLESS;
-    config.surface.width = 640;
-    config.surface.height = 448;
+    config.surface.width = g_options.windowWidth > 0 ? g_options.windowWidth : 640;
+    config.surface.height = g_options.windowHeight > 0 ? g_options.windowHeight : 448;
   }
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
   // Compile every pipeline the game is known to draw with (the player's pipeline cache, seeded from
@@ -450,6 +454,10 @@ int main(int argc, char** argv) {
   if (g_options.renderHeight < 0) {
     g_options.renderHeight = std::max(0, settingsResolution());
   }
+  if (g_options.aspect < 0) {
+    g_options.aspect = settingsChoice("aspect", pc::parseAspect, 0);
+  }
+  pc::setAspect(g_options.aspect == 1);
   setResolution(g_options.renderHeight);
   if (!g_options.headless) {
     pc::initWindow(info.window);

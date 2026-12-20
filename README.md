@@ -87,7 +87,7 @@ Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the f
 ### Known issues
 
 - No person has played the game through on the port yet, and nothing has been compared with the original. Expect problems.
-- The picture is 4:3, with black bars on wider screens. Widescreen is planned.
+- The picture is 4:3 by default, with black bars on wider screens. `aspect = fill` (or `--aspect fill`) fills any window shape instead; it's being tested before it becomes the default.
 - Sound plays but hasn't been checked by ear.
 - A console window opens alongside the game, showing what goes into the log.
 - Controllers work through the game's own button layouts, but are untested and can't be adjusted.
@@ -272,6 +272,12 @@ GitHub Actions builds every push and pull request the same way (`.github/workflo
 
 The game draws a 640x448 picture. The port draws it sharper, by default as high as the window (or the screen, with `--fullscreen`), and always in the game's own shape, with black bars on wider windows and screens rather than stretched. `--resolution R` picks the height it is drawn at: `original` (448), `720`, `1080`, `1440`, `2160` or any other height, or `window`; the presentation scales it to fit the window. To keep a choice, put `resolution = 1080` (for example) in `settings.ini` in the user folder; `--resolution` overrides it.
 
+`--aspect fill` (or `aspect = fill` in `settings.ini`) fills the window's shape instead, with no black bars: at 16:9 the 3D view sees more to the sides at the same height (82 degrees wide instead of 70), and on narrower windows (4:3, 5:4) more above and below. The default is `original`, the game's shape with black bars; the picture is never stretched. Only the picture changes, never the game:
+
+- Aurora widens every projection on its way to the GPU; the game's camera, view and culling stay the GameCube's.
+- The game culls for its own narrower view, so objects beside it can appear a moment late at the side edges.
+- Menus, movies, briefings and the loading picture keep their shape in the middle, with black beside them. Fades, the cinematic letterbox, the pop-up bands, the pause screen's dimming and the sniper scope's black fill the whole screen.
+
 ### Sound
 
 The game's own Options screen sets the effects and music levels and stereo, mono or surround, as on the GameCube. On top of that, `master_volume = 0` to `100` in `settings.ini` turns all of the sound down after the game has mixed it (100, the default, leaves it as the game made it; the scale is squared, so 50 is -12 dB, about half as loud). The mixer follows the GameCube's arithmetic, read from the DSP program the game ships: voices are summed in 32 bits and limited to 16 bits only at the output, so where the original's sound hits full scale, so does the port's.
@@ -298,6 +304,7 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 - `--dump-memory F+F...,PREFIX` writes game memory at those frames, to find where two runs differ.
 - If a lockstep run stops making progress, it prints where the game is stuck.
 - `--blend-test A,B,...` checks blending between updates: every game frame is presented as it is, then drawn again with objects and the camera at each alpha (0: where they were an update earlier, 1: the frame's own) and read back. Results go to `blend_test.csv` in the `--dump-frames` folder, the worst 64-pixel tiles at alpha 0 to `blend_tiles.csv`, with the pictures every `--dump-every` frames. At alpha 1 the picture must be identical to the game's; at alpha 0 it should be close to the frame before. `--blend-test-what` picks what moves: `objects`, `camera` (its position), `turn` (its rotation), or `none`, as a list (all three by default). `--blend-test-from N` starts at frame N. At exit it checks every blended matrix: its translation on the segment between the two updates, its rotation orthonormal, its normals the inverse transpose.
+- `--window-size WxH` sets the window's size, or with `--headless` the picture's (for example `--window-size 1920x1080 --aspect fill` to test 16:9).
 - `--motion-log FILE` writes each game frame's camera position, how far it moved since the frame before, and any cut the game reported.
 - `--block-log FILE`, with `--smooth-motion`, checks that each draw knows which object it is, for moving objects between updates: a line per game frame counts its draws by kind (props, soldiers, the weapon in hand, sky, particles, tracers, the world, decals, other), how many carry their object's tag and how many match a draw of the frame before. `#blend` lines count what was blended, why objects weren't (`#reject` lines), and how far moving objects jump on screen when a new game frame is shown. At exit it adds how far matched objects moved and turned per update. `--latency` prints the same counts every 5 seconds, and how long blending takes.
 - A press lasts 6 frames; `FROM-TO:BUTTON` holds a button, stick direction or key from frame FROM through TO.

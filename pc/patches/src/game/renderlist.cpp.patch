@@ -1,17 +1,39 @@
 --- a/src/game/renderlist.cpp
 +++ b/src/game/renderlist.cpp
-@@ -52,6 +52,10 @@
+@@ -52,6 +52,11 @@
  
  
  #include "game/CRenderList.h"
 +#include "game/CDmaPacket.h"
 +#include <stddef.h>
++#include <pc/widescreen.h>  // PC
 +
 +static_assert(offsetof(CRenderList, m_current) == offsetof(CDmaPacket, m_cur), "the list is the bins' packet");
  
  bool CRenderList::Finish() {
      for (CRenderBin* bin = m_bins; bin; bin = bin->m_next)
-@@ -181,7 +185,7 @@
+@@ -83,6 +88,7 @@
+ }
+ 
+ void CRenderList::Kick() {
++    pcWideListKicked();  // PC: where 2D goes on a wider screen (pc/widescreen.h)
+     if (g_bEmptyList)
+         return;
+     if (g_bClearRenderList)
+@@ -122,8 +128,10 @@
+     if (before == m_current) {
+         m_current = (unsigned char*)start;
+         bin.m_lastTag = last;
+-    } else if (!bin.m_firstTag) {
+-        bin.m_firstTag = m_tag;
++    } else {
++        if (!bin.m_firstTag)
++            bin.m_firstTag = m_tag;
++        pcWideNoteTag(m_tag);  // PC: where it goes on a wider screen (pc/widescreen.h)
+     }
+     m_tag = 0;
+ }
+@@ -181,7 +189,7 @@
      m_buffer = 0;
      m_end = 0;
      m_current = 0;

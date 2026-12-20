@@ -1,6 +1,14 @@
 --- a/src/game/dvdStatus_base.cpp
 +++ b/src/game/dvdStatus_base.cpp
-@@ -222,6 +222,9 @@
+@@ -40,6 +40,7 @@
+ #include <dolphin/pad.h>
+ #include <dolphin/vi.h>
+ #include <dolphin/dvd.h>
++#include <pc/widescreen.h>  // PC
+ 
+ static OSFontHeader* FontData;
+ static void* LastSheet;
+@@ -222,6 +223,9 @@
  }
  
  extern "C" int CheckDVDError() {
@@ -10,3 +18,18 @@
      int shown = 0;
      s32 last = -9999;
      s32 status;
+@@ -335,12 +339,14 @@
+     MTXIdentity(identity);
+     GXLoadPosMtxImm(identity, GX_PNMTX0);
+     GXSetCurrentMtx(GX_PNMTX0);
++    pcWideAnchor(PC_WIDE_STRETCH);  // PC: the whole of a wider screen (pc/widescreen.h)
+     GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+     GXPosition3s16(0, 0, 0);
+     GXPosition3s16(width, 0, 0);
+     GXPosition3s16(width, height, 0);
+     GXPosition3s16(0, height, 0);
+     GXEnd();
++    pcWideAnchor(PC_WIDE_CENTER);  // PC
+ }
+ 
+ static void DrawMessage(int y, char* message) {

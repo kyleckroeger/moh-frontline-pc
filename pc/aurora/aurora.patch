@@ -202,10 +202,40 @@ index 94504b1..995aa0a 100644
  #ifdef __cplusplus
  }
 diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
-index 60a64be..40b3a09 100644
+index 60a64be..b1e1bb2 100644
 --- a/include/dolphin/gx/GXAurora.h
 +++ b/include/dolphin/gx/GXAurora.h
-@@ -111,6 +111,17 @@ extern "C" {
+@@ -13,6 +13,29 @@ extern "C" {
+ // Subcommands for GX_AURORA.
+ //
+ 
++/**
++ * Widescreen: when enabled (with AURORA_VIEWPORT_STRETCH, so the content framebuffer takes the window's shape),
++ * every projection is rescaled so the logical framebuffer's picture keeps its shape: on a wider screen perspective
++ * draws see more to the sides at the same vertical field of view (Hor+), on a narrower one more above and below
++ * (Vert+). Orthographic (2D) draws are placed by AuroraSetWideAnchor. Only the GPU's copy of the projection changes:
++ * GXGetProjectionv still returns what the game set. Takes effect from the next draw; defaults to off.
++ */
++void AuroraSetWidescreen(bool enabled);
++
++typedef enum _AuroraWideAnchor {
++  AURORA_WIDE_CENTER = 0,  // the logical picture's shape, centred (default)
++  AURORA_WIDE_STRETCH = 1, // stretched to the whole screen, for full-screen fills
++  AURORA_WIDE_LEFT = 2,    // the logical picture's shape, its left edge on the screen's
++  AURORA_WIDE_RIGHT = 3,   // the logical picture's shape, its right edge on the screen's
++} AuroraWideAnchor;
++
++/** How the draws that follow are placed horizontally by AuroraSetWidescreen. Defaults to AURORA_WIDE_CENTER. */
++void AuroraSetWideAnchor(AuroraWideAnchor anchor);
++
++/** The widening AuroraSetWidescreen applies now: the window's content framebuffer width over the logical picture's at
++ * the same height. Above 1 the view is wider (Hor+), below 1 taller (Vert+, by its inverse); 1 when it is off. */
++float AuroraGetWideScale(void);
++
+ /**
+  * Sets the actual render viewport in native framebuffer coordinates.
+  * Must be followed by six f32 values: left, top, width, height, nearz, farz.
+@@ -111,6 +134,22 @@ extern "C" {
  /** Sets whether subsequent draws wait for pipeline compilation. Followed by a u8 boolean. */
  #define GX_AURORA_SET_DRAWS_BLOCKING 0x0042
  
@@ -220,10 +250,15 @@ index 60a64be..40b3a09 100644
 + * eye-space correction without the translation. Followed by a u8 boolean. */
 +#define GX_AURORA_SET_VIEW_ROTATION_ONLY 0x0045
 +
++/** Sets how subsequent draws are placed across a screen wider or narrower than the logical framebuffer
++ * (AuroraSetWidescreen). Followed by a u8 AuroraWideAnchor. */
++#define GX_AURORA_SET_WIDE_ANCHOR 0x0046
++
++
  /**
   * Asynchronous readback of EFB points.
   *
-@@ -202,6 +213,25 @@ void AuroraGXSync(void);
+@@ -202,6 +241,26 @@ void AuroraGXSync(void);
   */
  void AuroraSetDrawsBlocking(bool blocking);
  
@@ -245,6 +280,7 @@ index 60a64be..40b3a09 100644
 + * default, means untagged. Aurora gives tags no meaning but equality.
 + */
 +void AuroraSetDrawTag(u64 tag);
++
 +
  /**
   * Sets the actual render viewport in native framebuffer coordinates.
@@ -285,10 +321,10 @@ index 24b537e..c87a7f9 100644
      Log.error("Failed to open file at idx: {}", fileNo);
  
 diff --git a/lib/dolphin/gx/GXAurora.cpp b/lib/dolphin/gx/GXAurora.cpp
-index 6cfb354..225191e 100644
+index 6cfb354..152158a 100644
 --- a/lib/dolphin/gx/GXAurora.cpp
 +++ b/lib/dolphin/gx/GXAurora.cpp
-@@ -56,6 +56,21 @@ void AuroraSetDrawsBlocking(bool blocking) {
+@@ -56,6 +56,30 @@ void AuroraSetDrawsBlocking(bool blocking) {
    GX_WRITE_U8(blocking);
  }
  
@@ -301,6 +337,15 @@ index 6cfb354..225191e 100644
 +  GX_WRITE_AURORA(GX_AURORA_SET_VIEW_ROTATION_ONLY);
 +  GX_WRITE_U8(rotationOnly);
 +}
++
++void AuroraSetWidescreen(bool enabled) { aurora::gx::set_widescreen(enabled); }
++
++void AuroraSetWideAnchor(AuroraWideAnchor anchor) {
++  GX_WRITE_AURORA(GX_AURORA_SET_WIDE_ANCHOR);
++  GX_WRITE_U8(static_cast<u8>(anchor));
++}
++
++float AuroraGetWideScale() { return aurora::gx::wide_scale(); }
 +
 +void AuroraSetDrawTag(u64 tag) {
 +  GX_WRITE_AURORA(GX_AURORA_SET_DRAW_TAG);
@@ -1627,10 +1672,10 @@ index f90454e..256f769 100644
    } else if (maxAnisotropy > 1) {
      magFilter = wgpu::FilterMode::Linear;
 diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
-index e846a89..5fc62b4 100644
+index e846a89..5d42de6 100644
 --- a/lib/gx/command_processor.cpp
 +++ b/lib/gx/command_processor.cpp
-@@ -714,6 +714,24 @@ void handle_aurora(ByteReader& reader) noexcept {
+@@ -714,6 +714,29 @@ void handle_aurora(ByteReader& reader) noexcept {
        g_gxState.clamp = clamp;
        g_gxState.dirty |= DirtyPipeline;
      }
@@ -1647,6 +1692,11 @@ index e846a89..5fc62b4 100644
 +      g_gxState.tagNrmLoaded = 0;
 +      g_gxState.dirty |= DirtyUniform;
 +    }
++  } else if (subCmd == GX_AURORA_SET_WIDE_ANCHOR) {
++    if (const u8 anchor = reader.read<u8>(); anchor != g_gxState.wideAnchor) {
++      g_gxState.wideAnchor = anchor;
++      g_gxState.dirty |= DirtyUniform;
++    }
 +  } else if (subCmd == GX_AURORA_SET_VIEW_ROTATION_ONLY) {
 +    if (const bool rotationOnly = reader.read<u8>() != 0; rotationOnly != g_gxState.viewRotationOnly) {
 +      g_gxState.viewRotationOnly = rotationOnly;
@@ -1655,22 +1705,90 @@ index e846a89..5fc62b4 100644
    } else if (subCmd == GX_AURORA_SET_DRAWS_BLOCKING) {
      const bool blocking = reader.read<u8>() != 0;
      if (g_gxState.drawsBlocking != blocking) {
+diff --git a/lib/gx/gx.cpp b/lib/gx/gx.cpp
+index 490de4c..394565d 100644
+--- a/lib/gx/gx.cpp
++++ b/lib/gx/gx.cpp
+@@ -231,6 +231,42 @@ void update() noexcept {
+   }
+ }
+ 
++namespace {
++std::atomic<bool> sWidescreen{false};
++} // namespace
++
++void set_widescreen(bool enabled) noexcept { sWidescreen.store(enabled, std::memory_order_release); }
++
++std::pair<float, float> wide_scales() noexcept {
++  if (!sWidescreen.load(std::memory_order_acquire) || g_gxState.viewportPolicy != AURORA_VIEWPORT_STRETCH ||
++      gfx::is_offscreen()) {
++    return {1.f, 1.f};
++  }
++  const auto [logicalWidth, logicalHeight] = vi::configured_fb_size();
++  const auto [targetWidth, targetHeight] = gfx::get_render_target_size();
++  if (logicalWidth == 0 || logicalHeight == 0 || targetWidth == 0 || targetHeight == 0) {
++    return {1.f, 1.f};
++  }
++  // The logical picture is stretched to the target; this undoes the stretch on the axis that grew.
++  const float ratio = (static_cast<float>(logicalWidth) / static_cast<float>(logicalHeight)) /
++                      (static_cast<float>(targetWidth) / static_cast<float>(targetHeight));
++  return ratio < 1.f ? std::pair{ratio, 1.f} : std::pair{1.f, 1.f / ratio};
++}
++
++float wide_scale() noexcept {
++  if (!sWidescreen.load(std::memory_order_acquire)) {
++    return 1.f;
++  }
++  const auto size = window::get_window_size();
++  const auto [baseWidth, baseHeight] = vi::configured_fb_size();
++  if (size.fb_width == 0 || size.fb_height == 0 || baseWidth == 0 || baseHeight == 0) {
++    return 1.f;
++  }
++  const float ratio = (static_cast<float>(size.fb_width) / static_cast<float>(size.fb_height)) /
++                      (static_cast<float>(baseWidth) / static_cast<float>(baseHeight));
++  return ratio;
++}
++
+ Vec2<uint32_t> logical_fb_size() noexcept {
+   return gfx::is_offscreen() ? gfx::get_render_target_size() : vi::configured_fb_size();
+ }
 diff --git a/lib/gx/gx.hpp b/lib/gx/gx.hpp
-index 257f127..fa12b07 100644
+index 257f127..4c41d12 100644
 --- a/lib/gx/gx.hpp
 +++ b/lib/gx/gx.hpp
-@@ -415,6 +415,11 @@ struct GXState {
+@@ -1,4 +1,6 @@
+ #pragma once
++
++#include <utility>
+ #include <dolphin/gx.h>
+ #include <aurora/math.hpp>
+ 
+@@ -415,6 +417,12 @@ struct GXState {
  
    // Cache state
    bool drawsBlocking = false;
 +  bool viewLocked = false; // AuroraSetViewLocked
 +  bool viewRotationOnly = false; // AuroraSetViewRotationOnly
 +  u64 drawTag = 0;               // AuroraSetDrawTag
++  u8 wideAnchor = 0;             // AuroraSetWideAnchor
 +  u16 tagPosLoaded = 0;          // position matrix slots loaded since the tag was set, a bit each
 +  u16 tagNrmLoaded = 0;          // and normal matrix slots
    std::array<gfx::TextureBind, MaxTextures> textures;
    u16 lastVtxSize = 0;
    GXVtxFmt lastVtxFmt = GX_MAX_VTXFMT;
+@@ -441,6 +449,12 @@ void initialize() noexcept;
+ void shutdown() noexcept;
+ void update() noexcept;
+ void set_viewport_policy(AuroraViewportPolicy policy) noexcept;
++// AuroraSetWidescreen.
++void set_widescreen(bool enabled) noexcept;
++// The x and y scales AuroraSetWidescreen gives projections in the render pass being recorded (1, 1 when off).
++std::pair<float, float> wide_scales() noexcept;
++// AuroraGetWideScale, for the game's thread: from the window's content framebuffer (below 1 when narrower).
++float wide_scale() noexcept;
+ void clear_static_texture_cache() noexcept;
+ void clear_copy_texture_cache() noexcept;
+ void evict_copy_texture(const void* dest) noexcept;
 diff --git a/lib/gx/readback.cpp b/lib/gx/readback.cpp
 index d7bedda..6c41c90 100644
 --- a/lib/gx/readback.cpp
@@ -1737,7 +1855,7 @@ index 2d10095..84aed51 100644
            uvIn = fmt::format("ind{0}_uv", i);
          }
 diff --git a/lib/gx/shader_info.cpp b/lib/gx/shader_info.cpp
-index bccde64..f86a672 100644
+index bccde64..67ff543 100644
 --- a/lib/gx/shader_info.cpp
 +++ b/lib/gx/shader_info.cpp
 @@ -1,5 +1,6 @@
@@ -1747,7 +1865,36 @@ index bccde64..f86a672 100644
  #include "../gfx/recording.hpp"
  
  #include <atomic>
-@@ -598,6 +599,62 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
+@@ -489,6 +490,28 @@ static void fill_uniform(ByteBuffer& buf, const ShaderInfo& info) noexcept {
+     }
+   }
+   auto proj = g_gxState.proj;
++  if (const auto [sx, sy] = wide_scales(); sx != 1.f || sy != 1.f) {
++    // AuroraSetWidescreen: clip x (and y) scaled about the centre, or the picture moved to an edge (w is row 3).
++    float scaleX = sx;
++    float scaleY = sy;
++    float shiftX = 0.f;
++    switch (g_gxState.wideAnchor) {
++    case AURORA_WIDE_STRETCH:
++      scaleX = 1.f;
++      scaleY = 1.f;
++      break;
++    case AURORA_WIDE_LEFT:
++      shiftX = sx - 1.f;
++      break;
++    case AURORA_WIDE_RIGHT:
++      shiftX = 1.f - sx;
++      break;
++    default:
++      break;
++    }
++    proj.m0 = proj.m0 * Vec4{scaleX, scaleX, scaleX, scaleX} + proj.m3 * Vec4{shiftX, shiftX, shiftX, shiftX};
++    proj.m1 = proj.m1 * Vec4{scaleY, scaleY, scaleY, scaleY};
++  }
+   if constexpr (UseReversedZ) {
+     proj.m2 = proj.m2 * Vec4{-1.f, -1.f, -1.f, -1.f};
+   } else {
+@@ -598,6 +621,62 @@ gfx::Range build_uniform(const ShaderInfo& info) noexcept {
    static ByteBuffer buf;
    buf.clear();
    fill_uniform(buf, info);

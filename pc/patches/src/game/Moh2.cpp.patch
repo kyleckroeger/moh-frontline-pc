@@ -9,7 +9,15 @@
  #include "game/DwiHashMap.h"
  
  extern "C" unsigned int OSGetTick();
-@@ -325,6 +327,7 @@
+@@ -196,6 +198,7 @@
+ extern float g_DefaultMotionBlur;
+ extern float g_SlowMOHMotionBlur;
+ 
++#include <pc/widescreen.h>  // PC
+ #include "game/CUserMessageTable.h"
+ extern CUserMessageTable umTable;
+ extern "C" void SYNCTASK_add(int (*)(int, int), int, int);
+@@ -325,6 +328,7 @@
      g_flipWait -= OSGetTick();
      g_screen.Flip();
      g_frameDel = g_screen.Wait();
@@ -17,7 +25,7 @@
      g_flipWait += OSGetTick();
      g_ProfileBins[20].m_time += OSGetTick();
      g_ProfileBins[20].m_count++;
-@@ -371,7 +374,13 @@
+@@ -371,7 +375,13 @@
  }
  #pragma dont_inline reset
  
@@ -31,7 +39,17 @@
      float width = g_screen.GetWidth();
      float height = g_screen.GetHeight();
      if (background) {
-@@ -442,14 +451,16 @@
+@@ -385,7 +395,9 @@
+         screen[2].x = width;
+         screen[2].y = height;
+         screen[3].y = height;
++        const s32 pcAnchor = pcWideQueueAnchor(PC_WIDE_PILLAR);  // PC: black beside it on a wider screen
+         background->DrawPoly(screen, 4, (PolyPrimType)5);
++        pcWideQueueAnchor(pcAnchor);
+     }
+     _spritepolyvert quad[4] = {
+         {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x80808080},
+@@ -442,14 +454,16 @@
      DrawStatusScreen(&screen, &bar, 0.0f);
      DrawStatusScreen(&screen, &bar, 0.0f);
      MohDVDErrorTask(0, 0);
@@ -49,7 +67,7 @@
      WaitRenderList();
      SendRenderList();
  }
-@@ -644,6 +655,13 @@
+@@ -644,6 +658,13 @@
          DebugProfTimerDumpAll();
  }
  
@@ -63,7 +81,7 @@
  int main() {
      char name[40];
      InitCORE(0);
-@@ -655,7 +673,9 @@
+@@ -655,7 +676,9 @@
      g_Shell.LoadData();
      g_Shell.ShellInit(delta);
      g_inputMgr.SetKeymap(0, g_config_keymap);
@@ -74,7 +92,7 @@
          RCMP_Initialize();
          sprintf(name, "data\\Movies\\ealogo%s.mpc", g_Shell.Get_LanguageSuffix());
          RCMP_PlayMovie(name, false);
-@@ -668,6 +688,17 @@
+@@ -668,6 +691,17 @@
      g_Shell.TurnShellOn();
      g_inputMgr.SetKeymap(0, g_config_keymap);
      g_uiGameState |= 2;
@@ -92,7 +110,7 @@
      while (true) {
          float delta = GetFrameDelta();
          g_frameNum++;
-@@ -715,6 +746,12 @@
+@@ -715,6 +749,12 @@
              g_ProfileBins[0].m_time += OSGetTick();
              g_ProfileBins[0].m_count++;
              PROFILE_UPDATE();

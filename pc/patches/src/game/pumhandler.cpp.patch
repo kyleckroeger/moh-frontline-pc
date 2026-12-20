@@ -1,0 +1,30 @@
+--- a/src/game/pumhandler.cpp
++++ b/src/game/pumhandler.cpp
+@@ -108,6 +108,7 @@
+ extern CScreenFieldMode g_screen;
+ extern CViewport g_viewport;
+ extern CScene g_scene;
++#include <pc/widescreen.h>  // PC
+ #include "game/CShellMenu.h"
+ extern bool g_bInMultiplayerMode;
+ extern int g_NumPlayers;
+@@ -308,7 +309,9 @@
+             verts[2].y += sy2 * (float)g_screen.GetHeight() - (float)shrink;
+             sy3 = g_viewport.m_top;
+             verts[3].y += sy3 * (float)g_screen.GetHeight() - (float)shrink;
++            const s32 pcAnchor = pcWideQueueAnchor(g_bInMultiplayerMode ? PC_WIDE_CENTER : PC_WIDE_STRETCH);  // PC: across a wider screen
+             m_background->DrawPoly(verts, 4, (EPolyPrimType)5);
++            pcWideQueueAnchor(pcAnchor);  // PC
+         }
+         count = 0;
+         for (int j = 0; j < POPUPS_IN_SECTION; j++) {
+@@ -322,7 +325,9 @@
+                 { 1.0f, 1.0f, right, bottom, 0.0f, 0x80808040 },
+                 { 0.0f, 1.0f, left, bottom, 0.0f, 0x80808040 },
+             };
++            const s32 pcAnchor = pcWideQueueAnchor(PC_WIDE_STRETCH);  // PC: across a wider screen
+             m_background2->DrawPoly(verts, 4, (EPolyPrimType)5);
++            pcWideQueueAnchor(pcAnchor);  // PC
+         }
+     }
+     topSlot = -1;

@@ -482,6 +482,8 @@ def main():
     ap.add_argument("--jobs", type=int, default=4, help="games at once (at most 4)")
     ap.add_argument("--timeout", type=float, default=900, help="seconds before a run is ended")
     ap.add_argument("--reference-exe", help="check: a build of the golden files' commit, to name what differs")
+    ap.add_argument("--extra", default="", help="more options for every run, space-separated (for example "
+                    "'--window-size 1920x1080 --aspect fill': the same game state is expected)")
     args = ap.parse_args()
     levels = [level_id(t.strip()) for t in args.levels.split(",") if t.strip()]
     if args.action == "script":
@@ -510,7 +512,7 @@ def main():
             frames = int(golden["frames"])
             if golden.get("script") != script_id(level, frames):
                 return level, None, "the golden file was recorded with another script: record it again"
-        r = run_level(args, args.exe, level, os.path.join(args.runs, level), frames)
+        r = run_level(args, args.exe, level, os.path.join(args.runs, level), frames, extra=args.extra.split())
         r["frames"] = frames
         problem = r.get("crash") or r.get("killed")
         if problem:

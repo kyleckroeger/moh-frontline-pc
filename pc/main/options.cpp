@@ -39,6 +39,11 @@ first run (README: Controls).
                      or another height in pixels, or window (default: as high as the window or screen).
                      The picture keeps the game's shape, with black bars on wider screens. Also set by
                      resolution = R in settings.ini in the user folder
+  --aspect A         the picture's shape: original (the game's, with black bars on wider or narrower
+                     screens; the default) or fill (the window's: the 3D view sees more to the sides at
+                     the same height, or more above and below on narrower screens, and menus, movies and
+                     the HUD keep the game's shape). Only the picture changes, never the game. Also set
+                     by aspect = A in settings.ini
   --backend B        the graphics API: d3d12, vulkan, or auto (the default: D3D12, else Vulkan). If it
                      can't start, the game tries the others. Also set by backend = B in settings.ini
   --msaa N           anti-aliasing: 1 (off, as the GameCube draws; the default) or 4 samples a pixel. Also
@@ -97,6 +102,8 @@ first run (README: Controls).
                      minimise and restore without taking focus, move the window, check frames keep
                      coming, and exit
   --headless         draw without a window, and play no sound
+  --window-size WxH  the window's size (default: as last time, else 1280x960), or with --headless the
+                     picture's (default 640x448; 1920x1080 tests --aspect fill at 16:9)
   --lockstep         for tests: game time moves only when the game waits, so the same presses give the same
                      game every run, as fast as the PC can go. Plays no sound
   --fingerprint FILE for tests: write a hash of game state (game memory and the game's globals) to FILE
@@ -175,6 +182,16 @@ int parseResolution(const std::string& text) {
     return -1;
   }
   return static_cast<int>(n);
+}
+
+int parseAspect(const std::string& text) {
+  if (text == "original") {
+    return 0;
+  }
+  if (text == "fill") {
+    return 1;
+  }
+  return -1;
 }
 
 int parseBackend(const std::string& text) {
@@ -261,6 +278,17 @@ Options parseOptions(int argc, char** argv) {
       o.renderHeight = parseResolution(value());
       if (o.renderHeight < 0) {
         fail("--resolution: not original, window or a height from 448 to 4320: %s", argv[i]);
+      }
+    } else if (arg == "--aspect") {
+      o.aspect = parseAspect(value());
+      if (o.aspect < 0) {
+        fail("--aspect: not original or fill: %s", argv[i]);
+      }
+    } else if (arg == "--window-size") {
+      const std::string size = value();  // NOLINT
+      if (std::sscanf(size.c_str(), "%dx%d", &o.windowWidth, &o.windowHeight) != 2 || o.windowWidth < 64 ||
+          o.windowHeight < 64) {
+        fail("--window-size: not WIDTHxHEIGHT: %s", size.c_str());
       }
     } else if (arg == "--backend") {
       o.backend = value();

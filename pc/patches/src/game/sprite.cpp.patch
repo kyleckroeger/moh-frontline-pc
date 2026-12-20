@@ -1,14 +1,15 @@
 --- a/src/game/sprite.cpp
 +++ b/src/game/sprite.cpp
-@@ -33,6 +33,7 @@
+@@ -33,6 +33,8 @@
  // so the functions are written in reverse image order.
  #include <dolphin/gx.h>
  #include <dolphin/mtx.h>
 +#include <pc/prompts.h>  // PC
++#include <pc/widescreen.h>  // PC
  
  struct ShapeFile;
  
-@@ -54,16 +55,6 @@
+@@ -54,16 +56,6 @@
  
  extern CViewport g_viewport;
  
@@ -25,7 +26,7 @@
  #include "game/CColor.h"
  
  
-@@ -91,6 +82,8 @@
+@@ -91,6 +83,8 @@
  
  #include "game/CScreen.h"
  
@@ -34,7 +35,7 @@
  
  #include "game/ConfigView.h"
  
-@@ -143,6 +136,7 @@
+@@ -143,6 +137,7 @@
  CSprite::CSprite(const char* name, ESpriteLoadType type, ERenderPriority priority) {
      m_priority = priority;
      m_file = 0;
@@ -42,7 +43,7 @@
      if (!name)
          return;
  
-@@ -172,6 +166,7 @@
+@@ -172,6 +167,7 @@
  }
  
  CSprite::~CSprite() {
@@ -50,9 +51,17 @@
      g_pRenderList->UnRegister(*this);
      if (m_file) {
          TLT_CloseFile(m_file);
-@@ -280,12 +275,13 @@
+@@ -277,15 +273,28 @@
+         GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
+         GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+         GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
++        // PC: where each entry goes on a wider screen, and the bounds of those with black around them
++        // (pc/widescreen.h). A keycap in place of a button is placed as the button would be.
++        bool pcPillar = false;
++        float pcLeft = 1e9f, pcTop = 1e9f, pcRight = -1e9f, pcBottom = -1e9f;
          for (CDmaTag* current = tag; current; current = current->m_next) {
              DrawContextView* context = (DrawContextView*)current->m_data;
++            const bool pcAround = pcWideTagAnchor(current) == PC_WIDE_PILLAR;  // PC
              m_texture.Load(packet, 0);
 +            pcPromptSpriteLoad(this);  // PC: a keyboard or mouse picture in place of a GameCube button's
              if (context->m_polygon == 0) {
@@ -63,10 +72,17 @@
                  unsigned short height = (float)m_texture.m_height * g_HeightScale;
 -                float y1 = (float)height * g_screen.m_scaleY + y0;
 +                float y1 = (float)height * g_screen.m_heightScale + y0;
++                if (pcAround) {  // PC
++                    pcPillar = true;
++                    pcLeft = x0 < pcLeft ? x0 : pcLeft;
++                    pcRight = x1 > pcRight ? x1 : pcRight;
++                    pcTop = y0 < pcTop ? y0 : pcTop;
++                    pcBottom = y1 > pcBottom ? y1 : pcBottom;
++                }
                  unsigned char r = context->m_color.r;
                  unsigned char g = context->m_color.g;
                  unsigned char b = context->m_color.b;
-@@ -307,6 +303,7 @@
+@@ -307,6 +316,7 @@
                  GXColor4u8(MathFunClamp<int>(r * 2, 0, 255), MathFunClamp<int>(g * 2, 0, 255),
                             MathFunClamp<int>(b * 2, 0, 255), MathFunClamp<int>(a * 2, 0, 255));
                  GXTexCoord2f32(0.0f, 1.0f);
@@ -74,11 +90,28 @@
              } else if (context->m_polygon == 1) {
                  int count = context->m_count;
                  if (context->m_type == 5)
-@@ -320,6 +317,7 @@
+@@ -315,13 +325,24 @@
+                     GXBegin(GX_TRIANGLES, GX_VTXFMT0, count);
+                 for (int i = 0; i < count; i++) {
+                     _spritepolyvert vert = *(_spritepolyvert*)((char*)current->m_data + i * sizeof(_spritepolyvert) + sizeof(DrawContextView));
++                    if (pcAround) {  // PC
++                        pcPillar = true;
++                        pcLeft = vert.x < pcLeft ? vert.x : pcLeft;
++                        pcRight = vert.x > pcRight ? vert.x : pcRight;
++                        pcTop = vert.y < pcTop ? vert.y : pcTop;
++                        pcBottom = vert.y > pcBottom ? vert.y : pcBottom;
++                    }
+                     GXPosition3s16(vert.x, vert.y, 10);
+                     GXColor4u8(MathFunClamp<int>(((const CColor*)&vert.color)->r * 2, 0, 255), MathFunClamp<int>(((const CColor*)&vert.color)->g * 2, 0, 255),
                                 MathFunClamp<int>(((const CColor*)&vert.color)->b * 2, 0, 255), MathFunClamp<int>(((const CColor*)&vert.color)->a * 2, 0, 255));
                      GXTexCoord2f32(vert.u, vert.v);
                  }
 +                GXEnd();
              }
          }
++        if (pcPillar)  // PC
++            pcWidePillarFill(pcLeft, pcTop, pcRight, pcBottom);
++        pcWideLinkEnd();  // PC
          GXSetProjectionv(projection);
+     }
+ }

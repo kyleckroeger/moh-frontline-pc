@@ -1,10 +1,27 @@
 --- a/src/game/fader.cpp
 +++ b/src/game/fader.cpp
-@@ -171,6 +171,7 @@
+@@ -19,6 +19,7 @@
+ // register use.
+ #include <dolphin/gx.h>
+ #include <dolphin/mtx.h>
++#include <pc/widescreen.h>  // PC
+ 
+ class CDmaTag;
+ class CDmaPacket;
+@@ -141,6 +142,7 @@
+     GXGetProjectionv(projection);
+     MTXOrtho(ortho, 224.0f, -224.0f, -320.0f, 320.0f, 5.0f, 2000.0f);
+     GXSetProjection(ortho, GX_ORTHOGRAPHIC);
++    pcWideAnchor(PC_WIDE_STRETCH);  // PC: a fade covers the whole of a wider screen (pc/widescreen.h)
+     MTXIdentity(view);
+     view[2][3] = -1200.0f;
+     GXLoadPosMtxImm(view, GX_PNMTX0);
+@@ -171,6 +173,8 @@
      GXPosition3s16(-320, -224, 0);
      GXColor4u8(MathFunClamp<int>(g_color.r * 2, 0, 255), MathFunClamp<int>(g_color.g * 2, 0, 255),
                 MathFunClamp<int>(g_color.b * 2, 0, 255), MathFunClamp<int>(g_color.a * 2, 0, 255));
 +    GXEnd();
++    pcWideAnchor(PC_WIDE_CENTER);  // PC
      GXSetProjectionv(projection);
  }
  
