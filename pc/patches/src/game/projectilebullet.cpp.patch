@@ -17,6 +17,15 @@
  
  __declspec(weak) CProjectileBullet* CProjectileBullet::AsProjectile() {
      return this;
+@@ -528,7 +529,7 @@
+         side.d.v[2] = flipped.d.v[2] - g_XAxis.d.v[2];
+     }
+     float width = m_width * (g_bInMultiplayerMode ? 0.05f : 0.025f);
+-    side.Normalize();
++    side.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+     side.d.v[0] *= width;
+     side.d.v[1] *= width;
+     side.d.v[2] *= width;
 @@ -559,6 +560,7 @@
      copy.m_width = tracer->width;
      g_WorldToCamera = *g_pContext->m_worldToCamera;

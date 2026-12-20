@@ -1,0 +1,33 @@
+--- a/src/game/thrown_obj.cpp
++++ b/src/game/thrown_obj.cpp
+@@ -112,7 +112,7 @@
+ inline void CThrownObject::ClampVelocity() {
+     CVolSphere* sphere = (CVolSphere*)m_localVolume;
+     if (m_collisionId != -1) {
+-        float speed = sqrtf(m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]);
++        float speed = sqrtf(pcSquare(m_velocity.d.v[0]) + pcSquare(m_velocity.d.v[1]) + pcSquare(m_velocity.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+         float limit = 2.0f * sphere->GetRadius();
+         if (limit < speed) {
+             float scale = limit / speed;
+@@ -172,9 +172,9 @@
+     CVector3 right = root->axis0;
+     CVector3 front = root->axis1;
+     CVector3 up = root->axis2;
+-    float a = right.Length();
+-    float b = front.Length();
+-    float c = up.Length();
++    float a = right.LengthFusedXY();  // PC: x fused onto y*y, z apart, as MWCC
++    float b = front.LengthFusedXY();  // PC: x fused onto y*y, z apart, as MWCC
++    float c = up.LengthFusedXY();  // PC: x fused onto y*y, z apart, as MWCC
+     float radius = a > b ? a : b;
+     radius = radius > c ? radius : c;
+     CVolSphere* local = (CVolSphere*)AllocateSphereVolume();
+@@ -443,7 +443,7 @@
+     m_velocity = velocity;
+     if (m_collisionId != -1) {
+         CVolSphere* sphere = (CVolSphere*)m_localVolume;
+-        float speed = sqrtf(m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]);
++        float speed = sqrtf(pcSquare(m_velocity.d.v[0]) + pcSquare(m_velocity.d.v[1]) + pcSquare(m_velocity.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+         float limit = 2.0f * sphere->GetRadius();
+         if (limit < speed) {
+             float scale = limit / speed;

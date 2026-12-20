@@ -154,6 +154,15 @@
              node->m_rotation.GetMatrix(mount);
              mount.RotateZ(-m_mgYaw);
              CMatrix axis(mount);
+@@ -1588,7 +1614,7 @@
+                 } else {
+                     m_localVelocity.d.v[0] = 0.09175843f * (0.1f * strafe) + m_localVelocity.d.v[0];
+                     m_localVelocity.d.v[1] = 0.09175843f * (0.1f * forward) + m_localVelocity.d.v[1];
+-                    float lengthSq = m_localVelocity.d.v[0] * m_localVelocity.d.v[0] + m_localVelocity.d.v[1] * m_localVelocity.d.v[1];
++                    float lengthSq = pcSquare(m_localVelocity.d.v[0]) + pcSquare(m_localVelocity.d.v[1]);  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+                     if (lengthSq > 0.0084196096f) {
+                         float scale = 0.09175843f / std::sqrtf(lengthSq);
+                         m_localVelocity.d.v[0] *= scale;
 @@ -1623,6 +1649,14 @@
                  invert = g_inputMgr.m_inverted ? -1.0f : 1.0f;
              pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 10));
@@ -232,54 +241,42 @@
                  } else if (g_Shell.PassPlayersMultiPlayerControllerValue(m_controller) != 2) {
                      BSObjectTriggerEvent(m_script, 18, 0, 0, false);
                  }
-@@ -2405,7 +2456,11 @@
+@@ -2405,7 +2456,7 @@
          m_velocity.d.v[0] = velocity.d.v[0] - bx;
          m_velocity.d.v[1] = velocity.d.v[1] - by;
          m_velocity.d.v[2] = velocity.d.v[2] - bz;
-+#ifdef GAME_ADDR_TYPE
+-        length = sqrtf(m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]);
 +        length = sqrtf(m_velocity.LengthSq()); // PC: unfused, as on the GameCube (CVector3::LengthSq)
-+#else
-         length = sqrtf(m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]);
-+#endif
          changed = true;
          for (it = begin; it != end; ++it) {
              if (it == first)
-@@ -2426,14 +2481,22 @@
+@@ -2426,14 +2477,14 @@
          axis.d.v[0] = n1.d.v[1] * n2.d.v[2] - n1.d.v[2] * n2.d.v[1];
          axis.d.v[1] = n1.d.v[2] * n2.d.v[0] - n1.d.v[0] * n2.d.v[2];
          axis.d.v[2] = n1.d.v[0] * n2.d.v[1] - n1.d.v[1] * n2.d.v[0];
-+#ifdef GAME_ADDR_TYPE
+-        float len = axis.Normalize();
 +        float len = axis.NormalizeFused(); // PC: axis stays in registers, so the GameCube fuses its squares
-+#else
-         float len = axis.Normalize();
-+#endif
          found = len > 0.0034906515f;
          if (found) {
              float d = axis.d.v[0] * velocity.d.v[0] + axis.d.v[1] * velocity.d.v[1] + axis.d.v[2] * velocity.d.v[2];
              m_velocity.d.v[0] = d * axis.d.v[0];
              m_velocity.d.v[1] = d * axis.d.v[1];
              m_velocity.d.v[2] = d * axis.d.v[2];
-+#ifdef GAME_ADDR_TYPE
+-            length = sqrtf(m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]);
 +            length = sqrtf(m_velocity.LengthSq()); // PC: unfused, as on the GameCube (CVector3::LengthSq)
-+#else
-             length = sqrtf(m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]);
-+#endif
              changed = true;
          }
      }
-@@ -2845,7 +2908,11 @@
+@@ -2845,7 +2896,7 @@
      }
      if (m_motionShaking) {
          float step = m_motionShakeStrength / m_motionShakeTime;
-+#ifdef GAME_ADDR_TYPE
+-        float speed = (m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]) / 0.008419609628617764f;
 +        float speed = m_velocity.LengthSq() / 0.008419609628617764f; // PC: unfused (CVector3::LengthSq)
-+#else
-         float speed = (m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]) / 0.008419609628617764f;
-+#endif
          if (speed > 1.0f)
              speed = 1.0f;
          if (speed * m_motionShakeStrength >= m_motionShakeElapsed)
-@@ -2970,6 +3037,7 @@
+@@ -2970,6 +3021,7 @@
  }
  
  void CPlayerObject::SetUsingMountedMachineGun(bool use, CStaticObject* mg) {
@@ -287,7 +284,7 @@
      if (use && !m_usingMountedWeapon && !m_mountingMG) {
          m_weaponNode = mg;
          m_mgIsHier = mg->AsHierObject() != 0;
-@@ -3184,9 +3252,9 @@
+@@ -3184,9 +3236,9 @@
      if (m_currentWeapon >= 0) {
          m_weapons[m_currentWeapon]->m_drawEnabled = false;
          m_weapons[m_currentWeapon]->Shoot((EWeaponShootType)1, 0);
@@ -299,19 +296,16 @@
      }
      m_deathTime = 180.0f;
      m_flag396_01 = false;
-@@ -3400,7 +3468,11 @@
+@@ -3400,7 +3452,7 @@
              m_landTimer = 0;
          }
      }
-+#ifdef GAME_ADDR_TYPE
+-    float speed = m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2];
 +    float speed = m_velocity.LengthSq(); // PC: unfused (CVector3::LengthSq)
-+#else
-     float speed = m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2];
-+#endif
      if (m_onPath || speed < 1e-05f) {
          if (m_footstepTimer > 0.0f && (moving || m_climbing)) {
              PlayerSoundEvent event;
-@@ -3547,3 +3619,177 @@
+@@ -3547,3 +3599,177 @@
  bool GelziabarStone::Visit(ISceneNode& node) {
      return true;
  }

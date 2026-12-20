@@ -9,3 +9,12 @@
      m_scriptObject.m_sceneNode = this;
  }
  
+@@ -309,7 +309,7 @@
+             CVector3 up;
+             up.Cross(right, front);
+             front.Cross(up, right);
+-            up.Normalize();
++            up.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+             front.Normalize();
+             m_matrix.SetFront(front);
+             m_matrix.SetRight(right);

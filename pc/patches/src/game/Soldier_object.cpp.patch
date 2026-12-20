@@ -44,6 +44,15 @@
      m_volume = (CAnimatedVolume*)sphere;
      m_localVolume = sphere;
      m_worldVolume = (IVolume*)AllocateAnimatedVolume();
+@@ -408,7 +406,7 @@
+                     float fx = front.d.v[0];
+                     if (cf.d.v[0] * fx + cf.d.v[1] * front.d.v[1] + cf.d.v[2] * front.d.v[2] < 0.0f) {
+                         flat += ((cf.d.v[0] * fx + cf.d.v[1] * front.d.v[1] + cf.d.v[2] * front.d.v[2]) * -2.0f) * CVector3(fx, front.d.v[1], front.d.v[2]);
+-                        scale = dir.d.v[0] * dir.d.v[0] + dir.d.v[1] * dir.d.v[1];
++                        scale = pcSquare(dir.d.v[0]) + pcSquare(dir.d.v[1]);  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+                     }
+                     front = body.GetUp();
+                     side = dir;
 @@ -749,6 +747,10 @@
      myClass = mine;
      otherClass = theirs;
@@ -55,6 +64,17 @@
  void CSoldierObject::OnCollision(const CCollision& collision) {
      CAnimObject::OnCollision(collision);
      ISceneNode* other = collision.m_first == this ? collision.m_second : collision.m_first;
+@@ -789,8 +791,8 @@
+             }
+             float force = 30.0f * (float)__fabs(normal.d.v[2]);
+             normal.d.v[2] = 0.0f;
+-            if (force > 1.0f && sqrtf(normal.d.v[0] * normal.d.v[0] + normal.d.v[1] * normal.d.v[1] + normal.d.v[2] * normal.d.v[2]) > 0.0001f) {
+-                float length = sqrtf(normal.d.v[0] * normal.d.v[0] + normal.d.v[1] * normal.d.v[1] + normal.d.v[2] * normal.d.v[2]);
++            if (force > 1.0f && sqrtf(pcSquare(normal.d.v[0]) + pcSquare(normal.d.v[1]) + pcSquare(normal.d.v[2])) > 0.0001f) {  // PC: unfused, as MWCC squares a value from memory (pcSquare)
++                float length = sqrtf(pcSquare(normal.d.v[0]) + pcSquare(normal.d.v[1]) + pcSquare(normal.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+                 if (length != 0.0f) {
+                     normal.d.v[0] *= 1.0f / length;
+                     normal.d.v[1] *= 1.0f / length;
 @@ -807,12 +809,21 @@
          vertical.d.v[0] = 0.0f;
          vertical.d.v[1] = 0.0f;

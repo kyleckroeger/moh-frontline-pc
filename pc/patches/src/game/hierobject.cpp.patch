@@ -1,0 +1,28 @@
+--- a/src/game/hierobject.cpp
++++ b/src/game/hierobject.cpp
+@@ -460,14 +460,14 @@
+             CVector3 otherPos;
+             other->GetPosition(otherPos);
+             CVector3 push(contactPos.d.v[0] - otherPos.d.v[0], contactPos.d.v[1] - otherPos.d.v[1], contactPos.d.v[2] - otherPos.d.v[2]);
+-            push.Normalize();
++            push.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+             CVector3 normal;
+             if (IsFollowingPath()) {
+                 const CVector3& pos = m_matrix.GetPos();
+                 normal.d.v[0] = pos.d.v[0] - m_pathPosition.d.v[0];
+                 normal.d.v[1] = pos.d.v[1] - m_pathPosition.d.v[1];
+                 normal.d.v[2] = pos.d.v[2] - m_pathPosition.d.v[2];
+-                normal.Normalize();
++                normal.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+             } else if (m_scriptMove || m_scriptTurn || m_scriptValue) {
+                 CMatrix inverse;
+                 inverse.FastInverse(m_matrix);
+@@ -479,7 +479,7 @@
+                 normal.d.v[0] = contactPos.d.v[0] - local.d.v[0];
+                 normal.d.v[1] = contactPos.d.v[1] - local.d.v[1];
+                 normal.d.v[2] = contactPos.d.v[2] - local.d.v[2];
+-                normal.Normalize();
++                normal.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+             }
+             if (push.Dot(normal) < 0.0f) {
+                 m_moveStep = 0.0f;

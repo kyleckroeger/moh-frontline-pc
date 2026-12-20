@@ -1,0 +1,11 @@
+--- a/src/game/camera.cpp
++++ b/src/game/camera.cpp
+@@ -104,7 +104,7 @@
+ 
+ /* Inferred: scales a plane's normal to unit length. */
+ inline void NormalizeNormal(CPlane& plane) {
+-    float length = sqrtf(plane.m_normal.d.v[0] * plane.m_normal.d.v[0] + plane.m_normal.d.v[1] * plane.m_normal.d.v[1] + plane.m_normal.d.v[2] * plane.m_normal.d.v[2]);
++    float length = sqrtf(pcSquare(plane.m_normal.d.v[0]) + pcSquare(plane.m_normal.d.v[1]) + pcSquare(plane.m_normal.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (length != 0.0f) {
+         plane.m_normal.d.v[0] *= 1.0f / length;
+         plane.m_normal.d.v[1] *= 1.0f / length;

@@ -11,6 +11,15 @@
  void* AnimMotCreateWeightList(void*, void*, void*);
  }
  
+@@ -121,7 +121,7 @@
+ #include "game/CAnimMatrixCache.h"
+ 
+ 
+-static inline float LengthSq(const CVector3& v) { return v.d.v[0] * v.d.v[0] + v.d.v[1] * v.d.v[1] + v.d.v[2] * v.d.v[2]; }
++static inline float LengthSq(const CVector3& v) { return pcSquare(v.d.v[0]) + pcSquare(v.d.v[1]) + pcSquare(v.d.v[2]); }  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+ 
+ void CAnimated::InitClass() {
+     CAnimSkinned::InitClass();
 @@ -170,8 +170,8 @@
  }
  
@@ -31,3 +40,12 @@
      DMLighting_T lighting;
      memset(&lighting, 0, sizeof(lighting));
      lighting.colors[0][3] = 255.0f;
+@@ -259,7 +259,7 @@
+             d.d.v[0] -= pos.d.v[0];
+             d.d.v[1] -= py;
+             d.d.v[2] -= pz;
+-            float length = sqrtf(d.d.v[0] * d.d.v[0] + d.d.v[1] * d.d.v[1] + d.d.v[2] * d.d.v[2]);
++            float length = sqrtf(pcSquare(d.d.v[0]) + pcSquare(d.d.v[1]) + pcSquare(d.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+             if (length != 0.0f) {
+                 float scale = 1.0f / length;
+                 d.d.v[0] *= scale;

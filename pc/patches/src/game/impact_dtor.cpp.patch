@@ -9,3 +9,14 @@
      int damage;
      int fromBehind;
      int type;
+@@ -276,8 +276,8 @@
+                 !CSurfaceType::IsShootThru(collision.m_contacts->m_tri->m_info.m_word.m_surface))
+                 return false;
+         }
+-        if (sqrtf(delta.d.v[2] * delta.d.v[2] + (delta.d.v[0] * delta.d.v[0] + delta.d.v[1] * delta.d.v[1])) < m_closestDistance) {
+-            m_closestDistance = sqrtf(delta.d.v[2] * delta.d.v[2] + (delta.d.v[0] * delta.d.v[0] + delta.d.v[1] * delta.d.v[1]));
++        if (sqrtf(pcSquare(delta.d.v[2]) + (delta.d.v[0] * delta.d.v[0] + delta.d.v[1] * delta.d.v[1])) < m_closestDistance) {  // PC: unfused, as MWCC squares a value from memory (pcSquare)
++            m_closestDistance = sqrtf(pcSquare(delta.d.v[2]) + (delta.d.v[0] * delta.d.v[0] + delta.d.v[1] * delta.d.v[1]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+             m_closest = &node;
+             m_position = target;
+         }

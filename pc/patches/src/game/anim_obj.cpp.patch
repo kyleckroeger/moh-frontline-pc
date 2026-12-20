@@ -1,0 +1,29 @@
+--- a/src/game/anim_obj.cpp
++++ b/src/game/anim_obj.cpp
+@@ -115,7 +115,7 @@
+ 
+ // inferred: the collision normal is normalised with one divide per component
+ inline void NormalizeEach(CVector3& v) {
+-    float length = sqrtf(v.d.v[0] * v.d.v[0] + v.d.v[1] * v.d.v[1] + v.d.v[2] * v.d.v[2]);
++    float length = sqrtf(pcSquare(v.d.v[0]) + pcSquare(v.d.v[1]) + pcSquare(v.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (length != 0.0f) {
+         v.d.v[0] *= 1.0f / length;
+         v.d.v[1] *= 1.0f / length;
+@@ -704,7 +704,7 @@
+                 }
+             }
+         }
+-        if (sqrtf(m_velocity.d.v[0] * m_velocity.d.v[0] + m_velocity.d.v[1] * m_velocity.d.v[1] + m_velocity.d.v[2] * m_velocity.d.v[2]) > 0.5f)
++        if (sqrtf(pcSquare(m_velocity.d.v[0]) + pcSquare(m_velocity.d.v[1]) + pcSquare(m_velocity.d.v[2])) > 0.5f)  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+             m_velocity.d.v[0] = m_velocity.d.v[1] = m_velocity.d.v[2] = 0.0f;
+     }
+ }
+@@ -731,7 +731,7 @@
+             info.m_normal = contact->m_normal;
+         }
+         info.m_normal.d.v[2] = 0.0f;
+-        if (info.m_normal.d.v[0] * info.m_normal.d.v[0] + info.m_normal.d.v[1] * info.m_normal.d.v[1] + info.m_normal.d.v[2] * info.m_normal.d.v[2] > 0.001f) {
++        if (pcSquare(info.m_normal.d.v[0]) + pcSquare(info.m_normal.d.v[1]) + pcSquare(info.m_normal.d.v[2]) > 0.001f) {  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+             NormalizeEach(info.m_normal);
+             m_collisions.push_back(info);
+         }

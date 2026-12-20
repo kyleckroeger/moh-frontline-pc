@@ -78,6 +78,15 @@
          CColor saved;
          saved = font->GetColor();
          unsigned char alpha = 96.0f * m_nameFade * m_alpha;
+@@ -761,7 +755,7 @@
+         m_compassVelocity *= 0.95f;
+     CVector3 forward;
+     player->GetForward(forward);
+-    float length = sqrtf(forward.d.v[0] * forward.d.v[0] + forward.d.v[1] * forward.d.v[1] + forward.d.v[2] * forward.d.v[2]);
++    float length = sqrtf(pcSquare(forward.d.v[0]) + pcSquare(forward.d.v[1]) + pcSquare(forward.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (length != 0.0f) {
+         float scale = 1.0f / length;
+         forward.d.v[0] *= scale;
 @@ -836,9 +830,9 @@
          circleSprite->DrawPoly(TempVerts, 24, (CSprite::EPolyPrimType)3);
      }

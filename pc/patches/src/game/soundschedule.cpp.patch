@@ -1,0 +1,29 @@
+--- a/src/game/soundschedule.cpp
++++ b/src/game/soundschedule.cpp
+@@ -64,7 +64,7 @@
+ 
+ // view-only helper (ruling 11; inline in the original): the object's speed, the length of its velocity
+ static inline float ObjectVelocityLength(const CStaticObject* o) {
+-    return sqrtf(o->m_velocity.d.v[0] * o->m_velocity.d.v[0] + o->m_velocity.d.v[1] * o->m_velocity.d.v[1] + o->m_velocity.d.v[2] * o->m_velocity.d.v[2]);
++    return sqrtf(pcSquare(o->m_velocity.d.v[0]) + pcSquare(o->m_velocity.d.v[1]) + pcSquare(o->m_velocity.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+ }
+ 
+ #include "game/CScene.h"
+@@ -149,7 +149,7 @@
+     delta.d.v[0] -= listener.d.v[0];
+     delta.d.v[1] -= listener.d.v[1];
+     delta.d.v[2] -= listener.d.v[2];
+-    return sqrtf(delta.d.v[0] * delta.d.v[0] + delta.d.v[1] * delta.d.v[1] + delta.d.v[2] * delta.d.v[2]);
++    return sqrtf(pcSquare(delta.d.v[0]) + pcSquare(delta.d.v[1]) + pcSquare(delta.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+ }
+ static inline int PositionAzimuth(const CVector3& position) {
+     if (g_bInMultiplayerMode)
+@@ -165,7 +165,7 @@
+     listener.d.v[0] -= position.d.v[0];
+     listener.d.v[1] -= position.d.v[1];
+     listener.d.v[2] -= position.d.v[2];
+-    return sqrtf(listener.d.v[0] * listener.d.v[0] + listener.d.v[1] * listener.d.v[1] + listener.d.v[2] * listener.d.v[2]);
++    return sqrtf(pcSquare(listener.d.v[0]) + pcSquare(listener.d.v[1]) + pcSquare(listener.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+ }
+ unsigned int ObjectSpeed(CStaticObject* object);
+ 

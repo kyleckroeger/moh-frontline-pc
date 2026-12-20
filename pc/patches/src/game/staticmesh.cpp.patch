@@ -161,7 +161,15 @@
                      if (distance < radius) {
                          float value = 1.0f - distance / radius;
                          if (value > bestValue) {
-@@ -347,9 +279,9 @@
+@@ -340,16 +272,16 @@
+                     d.d.v[0] -= eye.d.v[0];
+                     d.d.v[1] -= eye.d.v[1];
+                     d.d.v[2] -= eye.d.v[2];
+-                    float length = sqrtf(d.d.v[0] * d.d.v[0] + d.d.v[1] * d.d.v[1] + d.d.v[2] * d.d.v[2]);
++                    float length = sqrtf(pcSquare(d.d.v[0]) + pcSquare(d.d.v[1]) + pcSquare(d.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+                     if (length != 0.0f) {
+                         float scale = 1.0f / length;
+                         d.d.v[0] *= scale;
                          d.d.v[1] *= scale;
                          d.d.v[2] *= scale;
                      }

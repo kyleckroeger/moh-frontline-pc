@@ -21,3 +21,30 @@
  #define RANDF ((float)rand() / 32767.0f)
  
  void CThrownBullet::Init(EThrownBulletTypes type, ThrownBulletProperties_struct* properties, const CVector3& position,
+@@ -610,7 +612,7 @@
+             up.Cross(right, front);
+             right.Cross(front, up);
+             right.Unitize();
+-            up.Unitize();
++            up.UnitizeFused();  // PC: fused, as MWCC does for a vector in registers
+             m_tm.SetFront(front);
+             m_tm.SetRight(right);
+             m_tm.SetUp(up);
+@@ -942,7 +944,7 @@
+         delta.d.v[0] = self->m_position.d.v[0] - delta.d.v[0];
+         delta.d.v[1] = self->m_position.d.v[1] - delta.d.v[1];
+         delta.d.v[2] = self->m_position.d.v[2] - delta.d.v[2];
+-        if (delta.d.v[0] * delta.d.v[0] + delta.d.v[1] * delta.d.v[1] < 36.0f) {
++        if (pcSquare(delta.d.v[0]) + pcSquare(delta.d.v[1]) < 36.0f) {  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+             BSObjectTriggerEvent(other->m_object, 174, &info, 0, true);
+             if (!AreEnemies(target->m_team, doodad->m_aiObject->m_team))
+                 info.m_count++;
+@@ -995,7 +997,7 @@
+                 }
+             }
+         } else if (delta.d.v[2] < 0.05f && speed < 0.05f) {
+-            float distance = delta.d.v[0] * delta.d.v[0] + delta.d.v[1] * delta.d.v[1];
++            float distance = pcSquare(delta.d.v[0]) + pcSquare(delta.d.v[1]);  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+             if (distance < 9.0f) {
+                 if (!best || distance < bestDistance) {
+                     m_warned = 1;

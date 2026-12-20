@@ -18,3 +18,30 @@
      int m_damage;
      int m_value08;
      int m_value0c;
+@@ -473,7 +473,7 @@
+     dir.d.v[0] = m_pathDest.d.v[0] - m_pathPosition.d.v[0];
+     dir.d.v[1] = m_pathDest.d.v[1] - m_pathPosition.d.v[1];
+     dir.d.v[2] = m_pathDest.d.v[2] - m_pathPosition.d.v[2];
+-    float length = sqrtf(dir.d.v[0] * dir.d.v[0] + dir.d.v[1] * dir.d.v[1] + dir.d.v[2] * dir.d.v[2]);
++    float length = sqrtf(pcSquare(dir.d.v[0]) + pcSquare(dir.d.v[1]) + pcSquare(dir.d.v[2]));  // PC: unfused, as MWCC squares a value from memory (pcSquare)
+     if (length != 0.0f) {
+         float inv = 1.0f / length;
+         dir.d.v[0] *= inv;
+@@ -690,7 +690,7 @@
+ // have (one more interference on motion.z, which then takes f3 for f10). The
+ // length goes through this one-line wrapper so the sqrtf's volatile is expanded as
+ // deep as away.Normalize()'s and the two stack slots keep the original's order.
+-static inline float MotionLength(const CVector3& v) { return v.Length(); }
++static inline float MotionLength(const CVector3& v) { return v.LengthFused(); }  // PC: fused, motion is in registers (CVector3::LengthFused)
+ 
+ void CStaticObject::OnCollision(const CCollision& collision) {
+     AttemptCollisionDamage(collision);
+@@ -721,7 +721,7 @@
+             player->GetPosition(position);
+             CVector3 away;
+             away.Sub(point, position);
+-            away.Normalize();
++            away.NormalizeFused();  // PC: fused, as MWCC does for a vector in registers
+             CVector3 motion;
+             motion.d.v[0] = point.d.v[0] - local.d.v[0];
+             motion.d.v[1] = point.d.v[1] - local.d.v[1];
