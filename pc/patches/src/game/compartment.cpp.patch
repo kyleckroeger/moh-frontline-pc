@@ -8,7 +8,15 @@
  
  #include "game/PlacementNew.h"
  #include "game/GamePtr32.h"
-@@ -55,6 +54,8 @@
+@@ -46,6 +45,7 @@
+ #include "game/CDmaTag.h"
+ #include "game/CLight.h"
+ #include "game/CPlane.h"
++#include <pc/widescreen.h>  // PC
+ #include "game/CDrawContext.h"
+ #include "game/CFog.h"
+ #include "game/ConfigView.h"
+@@ -55,6 +55,8 @@
  #include "game/CCollision.h"
  #include "game/CVolBox.h"
  #include "game/CCharacterShadow.h"
@@ -17,7 +25,7 @@
  
  inline bool CRenderBin::IsUsed() { return m_firstTag != 0; }
  
-@@ -64,16 +65,12 @@
+@@ -64,16 +66,12 @@
  class CVolSphere;
  
  void* TLT_LoadFileFromLevelBigFile(const char*, int*);
@@ -37,7 +45,7 @@
  };
  
  class CPTMaterial : public CRenderBin {
-@@ -90,16 +87,17 @@
+@@ -90,16 +88,17 @@
      virtual void Link(CDmaTag*, CDmaPacket&);
      void Load(int base);
  
@@ -62,7 +70,7 @@
  
  class CCptShadowCleanUpBin : public CRenderBin {
  public:
-@@ -185,9 +183,8 @@
+@@ -185,9 +184,8 @@
  static CCompartment g_GlobalCpt;
  static CCptSimpleBin g_CptSimpleBin(2);
  static CCptSimpleBin g_CptSimpleAlphaBin(4);
@@ -73,7 +81,7 @@
  static CTextureSwapCache g_TextureSwapCache;
  static CTextureCache g_TextureCache;
  static CLightPool g_LightPool;
-@@ -229,56 +226,10 @@
+@@ -229,56 +227,10 @@
      return 0;
  }
  
@@ -134,7 +142,7 @@
  }
  
  void CCompartment::Init() {
-@@ -308,7 +259,7 @@
+@@ -308,7 +260,7 @@
          bin->m_prev = previous;
          previous = bin;
          if (bin->m_flags & 2)
@@ -143,7 +151,7 @@
      }
      previous = 0;
      bin = m_header->m_alpha;
-@@ -319,31 +270,22 @@
+@@ -319,31 +271,22 @@
          bin->m_prev = previous;
          previous = bin;
          if (bin->m_flags & 2)
@@ -179,7 +187,7 @@
              DCFlushRange(list->m_commands, 52);
          }
          if (chunk->m_bin->m_flags & 2)
-@@ -352,6 +294,7 @@
+@@ -352,6 +295,7 @@
  
      node = m_header->m_nodes;
      for (i = 0; i < m_header->m_numNodes; i++, node++) {
@@ -187,7 +195,7 @@
          offsetPtr(node->m_children[0], base);
          offsetPtr(node->m_children[1], base);
          offsetPtr(node->m_chunks, base);
-@@ -359,7 +302,7 @@
+@@ -359,7 +303,7 @@
          swap = node->m_swaps;
          for (j = 0; j < node->m_numSwaps; j++, swap++) {
              offsetPtr(swap->m_node, base);
@@ -196,7 +204,7 @@
              offsetPtr(swap->m_bin, base);
              CPTDisplayList* list = swap->m_list;
              if (list) {
-@@ -367,17 +310,8 @@
+@@ -367,17 +311,8 @@
                  offsetPtr(list->m_normals, base);
                  offsetPtr(list->m_uvs, base);
                  offsetPtr(list->m_colors, base);
@@ -216,7 +224,7 @@
                  DCFlushRange(list->m_commands, 52);
              }
              if (swap->m_bin->m_flags & 2)
-@@ -423,9 +357,10 @@
+@@ -423,9 +358,10 @@
      offsetPtr(m_shape, base);
      if (!m_shape)
          return;
@@ -229,7 +237,7 @@
      ShapePalette* palette = GetPalette(header);
      m_hasPalette = palette != 0;
      unsigned int type = header->format;
-@@ -433,15 +368,15 @@
+@@ -433,15 +369,15 @@
      case 0x18:
      case 0x19: {
          GXCITexFmt format = type == 0x18 ? GX_TF_C4 : GX_TF_C8;
@@ -248,7 +256,32 @@
                       format, (m_flags & 8) ? GX_REPEAT : GX_CLAMP, (m_flags & 8) ? GX_REPEAT : GX_CLAMP, 0);
          break;
      }
-@@ -809,7 +744,7 @@
+@@ -665,6 +601,11 @@
+     node.m_numLights = lights.size();
+     if (node.m_numLights > 3)
+         node.m_numLights = 3;
++    if (pcWideGuard() && g_LightPool.m_count + node.m_numLights > g_LightPool.m_capacity) {  // PC: the wide pass sees more
++        node.m_lights = 0;
++        node.m_numLights = 0;
++        return;
++    }
+     CLightPoolEntry* link = AllocLight(g_LightPool);
+     node.m_lights = link;
+     CLight** it = lights.begin();
+@@ -804,12 +745,20 @@
+     node.m_lights = 0;
+     node.m_numLights = 0;
+     bool outside = IsOutside(node, planes, clipped);
++    if (outside && pcWideStatsOn && pcWideSceneDraw != 2) {  // PC: --wide-stats: would the whole screen show it?
++        CPlane* frustum = g_pFrustum;
++        unsigned int wideClipped = 0;
++        g_pFrustum = ((CPlane*)pcWidePlanes);
++        if (!IsOutside(node, planes, wideClipped))
++            pcWideCountDrawn(2);
++        g_pFrustum = frustum;
++    }
+     node.m_visible = !outside;
+     if (!node.m_visible)
          return;
      dwi::fast_vec<CLight*> lights = 2;
      if (parentLights.size()) {
@@ -257,7 +290,7 @@
          lights.reserve(buffer, parentLights.size());
          CLight** it;
          for (it = parentLights.begin(); it != parentLights.end(); it++) {
-@@ -856,7 +791,7 @@
+@@ -856,7 +805,7 @@
          DrawNode(*node.m_children[0], clipped, lights);
      if (node.m_children[1])
          DrawNode(*node.m_children[1], clipped, lights);
@@ -266,7 +299,7 @@
  }
  
  void CCompartment::DrawShadows(CDrawContext& context) {
-@@ -940,7 +875,7 @@
+@@ -940,7 +889,7 @@
      return g_CptShadowBin.IsUsed();
  }
  
@@ -275,7 +308,7 @@
      Load(base);
  }
  
-@@ -952,7 +887,7 @@
+@@ -952,7 +901,7 @@
          }
          packet.Add(m_nodes);
          SPTNode* node = m_nodes;
@@ -284,7 +317,7 @@
          node->m_next = 0;
      }
      packet.Add(0);
-@@ -960,8 +895,10 @@
+@@ -960,8 +909,10 @@
  }
  
  void CCPTMatBin::Link(CDmaTag* tag, CDmaPacket&) {
@@ -295,7 +328,7 @@
      while (t) {
          unsigned int next = ((unsigned int*)t->m_data)[0];
          index++;
-@@ -974,6 +911,7 @@
+@@ -974,6 +925,7 @@
                  GXSetVtxDesc(GX_VA_NRM, GX_INDEX8);
                  GXSetVtxDesc(GX_VA_CLR0, GX_INDEX8);
                  GXSetVtxDesc(GX_VA_TEX0, GX_INDEX8);
@@ -303,7 +336,7 @@
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_S8, 0);
                  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
-@@ -1005,16 +943,17 @@
+@@ -1005,16 +957,17 @@
                  g_CurrMaterial = 0;
                  next = ((unsigned int*)t->m_data)[index++];
              }
@@ -326,7 +359,7 @@
                  GXInitLightColor(&light->m_light, color);
                  CVector3 position;
                  light->GetPosition(position);
-@@ -1042,15 +981,15 @@
+@@ -1042,15 +995,15 @@
              if (list) {
                  if (mat != g_CurrMaterial) {
                      g_CurrMaterial = mat;
@@ -345,7 +378,7 @@
                      } else {
                          GXSetNumTexGens(0);
                          GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-@@ -1058,7 +997,6 @@
+@@ -1058,7 +1011,6 @@
                          GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_DIVIDE_2, GX_TRUE, GX_TEVPREV);
                      }
                  }
@@ -353,7 +386,7 @@
                  int format = list->m_flags & 1;
                  if (format != prevVertFormat) {
                      if (format != 1) {
-@@ -1074,7 +1012,9 @@
+@@ -1074,7 +1026,9 @@
                      }
                      prevVertFormat = format;
                  }
@@ -364,7 +397,7 @@
              }
              Mtx identity;
              PSMTXIdentity(identity);
-@@ -1085,6 +1025,7 @@
+@@ -1085,6 +1039,7 @@
          t = t->m_next;
          index = 0;
      }

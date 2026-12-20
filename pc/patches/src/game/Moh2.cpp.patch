@@ -17,7 +17,15 @@
  #include "game/CUserMessageTable.h"
  extern CUserMessageTable umTable;
  extern "C" void SYNCTASK_add(int (*)(int, int), int, int);
-@@ -325,6 +328,7 @@
+@@ -303,6 +306,7 @@
+     g_listDraw = 0;
+     g_listDraw -= OSGetTick();
+     theRenderList.Draw();
++    pcWideListDrawn();  // PC: what the game draws is shown again (pc/widescreen.h)
+     g_listDraw += OSGetTick();
+     g_ProfileBins[18].m_time += OSGetTick();
+     g_ProfileBins[18].m_count++;
+@@ -325,6 +329,7 @@
      g_flipWait -= OSGetTick();
      g_screen.Flip();
      g_frameDel = g_screen.Wait();
@@ -25,7 +33,7 @@
      g_flipWait += OSGetTick();
      g_ProfileBins[20].m_time += OSGetTick();
      g_ProfileBins[20].m_count++;
-@@ -371,7 +375,13 @@
+@@ -371,7 +376,13 @@
  }
  #pragma dont_inline reset
  
@@ -39,7 +47,7 @@
      float width = g_screen.GetWidth();
      float height = g_screen.GetHeight();
      if (background) {
-@@ -385,7 +395,9 @@
+@@ -385,7 +396,9 @@
          screen[2].x = width;
          screen[2].y = height;
          screen[3].y = height;
@@ -49,7 +57,7 @@
      }
      _spritepolyvert quad[4] = {
          {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x80808080},
-@@ -442,14 +454,16 @@
+@@ -442,14 +455,16 @@
      DrawStatusScreen(&screen, &bar, 0.0f);
      DrawStatusScreen(&screen, &bar, 0.0f);
      MohDVDErrorTask(0, 0);
@@ -67,7 +75,21 @@
      WaitRenderList();
      SendRenderList();
  }
-@@ -644,6 +658,13 @@
+@@ -582,6 +597,13 @@
+         g_viewport.SetViewport(g_screen);
+         g_Pause.PauseDraw(ticks);
+     } else {
++        // PC: on a wider screen, first a throw-away pass culled for the whole screen, which is what is shown; the
++        // game's own draw then runs as on the GameCube, unseen (pc/widescreen.h).
++        if (pcWidePassBegin()) {
++            g_scene.Draw(g_viewport, g_screen, theRenderList, g_fog);
++            theRenderList.Draw();
++            pcWidePassEnd();
++        }
+         g_scene.Draw(g_viewport, g_screen, theRenderList, g_fog);
+     }
+     g_drawTime += OSGetTick();
+@@ -644,6 +666,13 @@
          DebugProfTimerDumpAll();
  }
  
@@ -81,7 +103,7 @@
  int main() {
      char name[40];
      InitCORE(0);
-@@ -655,7 +676,9 @@
+@@ -655,7 +684,9 @@
      g_Shell.LoadData();
      g_Shell.ShellInit(delta);
      g_inputMgr.SetKeymap(0, g_config_keymap);
@@ -92,7 +114,7 @@
          RCMP_Initialize();
          sprintf(name, "data\\Movies\\ealogo%s.mpc", g_Shell.Get_LanguageSuffix());
          RCMP_PlayMovie(name, false);
-@@ -668,6 +691,17 @@
+@@ -668,6 +699,17 @@
      g_Shell.TurnShellOn();
      g_inputMgr.SetKeymap(0, g_config_keymap);
      g_uiGameState |= 2;
@@ -110,7 +132,7 @@
      while (true) {
          float delta = GetFrameDelta();
          g_frameNum++;
-@@ -715,6 +749,12 @@
+@@ -715,6 +757,12 @@
              g_ProfileBins[0].m_time += OSGetTick();
              g_ProfileBins[0].m_count++;
              PROFILE_UPDATE();

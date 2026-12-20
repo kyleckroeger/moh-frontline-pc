@@ -119,6 +119,13 @@ struct System {
   Thread* spinner = nullptr;  // in pcOSWaitForInterrupt: wake it when one is posted
   bool lockstep = false;       // pcOSSetLockstep
   int busyCalls = 0;           // lockstep: OS calls since the game last waited
+  bool sandbox = false;        // pcOSSandboxBegin
+  Thread* sandboxThread = nullptr;
+  bool sandboxIrq = true;      // irqEnabled when it began
+  int sandboxBusy = 0;         // busyCalls when it began
+  size_t sandboxPending = 0;   // the pending interrupts when it began (it posts after them)
+  std::deque<Pending> sandboxPosts;  // posted by it: dropped
+  int sandboxViolations = 0;
   std::condition_variable quiet;  // lockstep: told when the game may have stopped to wait
   OSThread defaultHandle{};
 };

@@ -30,6 +30,8 @@ namespace {
 struct Read {
   DVDCallback callback = nullptr;  // the game's
   u64 serial = 0;
+  void* addr = nullptr;  // where Aurora's worker writes it
+  s32 length = 0;
   bool completed = false;  // Aurora is done; the interrupt hasn't run yet
   s32 result = 0;
 };
@@ -109,11 +111,12 @@ bool tracked(const DVDCommandBlock* block) {
 extern "C" {
 
 BOOL pcDVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio) {
+  pcOSSandboxViolation("DVDReadAsyncPrio");
   u64 serial;
   {
     std::lock_guard lk{g_lock};
     serial = g_nextSerial++;
-    reads()[fileInfo] = Read{callback, serial};
+    reads()[fileInfo] = Read{callback, serial, addr, length};
   }
   const BOOL ok = DVDReadAsyncPrio(fileInfo, addr, length, offset, completed, prio);
   if (!ok) {
@@ -161,3 +164,14 @@ s32 pcDVDCancel(volatile DVDCommandBlock* block) {
 }
 
 }  // extern "C"
+
+// The wide pass (pc/main/wide_pass.cpp): the memory reads still under way may write at any moment, from Aurora's
+// worker, so it must not be rolled back.
+extern "C" void pcDVDReadsUnderWay(void (*range)(void* context, void* addr, s32 length), void* context) {
+  std::lock_guard lk{g_lock};
+  for (const auto& [fileInfo, read] : reads()) {
+    if (!read.completed && read.addr != nullptr && read.length > 0) {
+      range(context, read.addr, read.length);
+    }
+  }
+}

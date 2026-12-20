@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <algorithm>
 #include <cwchar>
 
 #define WIN32_LEAN_AND_MEAN
@@ -47,9 +48,9 @@ bool g_fixed = false;
 bool g_watched = false;
 
 __attribute__((constructor(102))) void createGameMemory() {
-  // Fingerprints hash only what was written since the frame before. The options aren't read yet.
-  const wchar_t* line = GetCommandLineW();
-  const bool watch = std::wcsstr(line, L"--fingerprint") != nullptr || std::wcsstr(line, L"--dump-memory") != nullptr;
+  // Fingerprints hash only what was written since the frame before, and the wide pass (wide_pass.cpp) puts back
+  // what it wrote. The options and settings aren't read yet, so it's always on.
+  const bool watch = true;
   // Zeroed, like calloc's.
   void* block = VirtualAlloc(reinterpret_cast<void*>(pc::kGameMemoryAddress), pc::kGameMemory,
                              MEM_RESERVE | MEM_COMMIT | (watch ? MEM_WRITE_WATCH : 0), PAGE_READWRITE);
@@ -76,6 +77,51 @@ namespace pc {
 bool gameMemoryAtFixedAddress() { return g_fixed; }
 
 bool gameMemoryWriteWatched() { return g_watched; }
+
+bool takeWrittenPages(WriteWatcher watcher, std::vector<u32>& pages) {
+  // Every watcher's pages written since it last asked, a bit each. Windows has one account, reset on each read.
+  constexpr size_t kWords = kGameMemoryPages / 64;
+  static std::vector<uint64_t> written[kWriteWatchers];
+  static std::vector<void*> addresses(kGameMemoryPages);
+  static bool failed[kWriteWatchers];
+  pages.clear();
+  if (!g_watched) {
+    return false;
+  }
+  if (written[0].empty()) {
+    for (auto& w : written) {
+      w.assign(kWords, 0);
+    }
+  }
+  ULONG_PTR count = addresses.size();
+  DWORD pageSize = 0;
+  auto* memory = reinterpret_cast<unsigned char*>(OSBaseAddress);
+  if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, memory, kGameMemory, addresses.data(), &count, &pageSize) != 0) {
+    for (bool& f : failed) {
+      f = true;
+    }
+  } else {
+    for (ULONG_PTR i = 0; i < count; ++i) {
+      const auto page = static_cast<u32>((static_cast<unsigned char*>(addresses[i]) - memory) / kGameMemoryPage);
+      for (auto& w : written) {
+        w[page / 64] |= uint64_t{1} << (page % 64);
+      }
+    }
+  }
+  if (failed[watcher]) {
+    failed[watcher] = false;
+    std::fill(written[watcher].begin(), written[watcher].end(), 0);
+    return false;
+  }
+  auto& mine = written[watcher];
+  for (size_t i = 0; i < kWords; ++i) {
+    for (uint64_t bits = mine[i]; bits != 0; bits &= bits - 1) {
+      pages.push_back(static_cast<u32>(i * 64 + static_cast<size_t>(__builtin_ctzll(bits))));
+    }
+    mine[i] = 0;
+  }
+  return true;
+}
 
 void initOS() {
   // A size of 0 makes OSInit keep the MEM1 above; it resets the arena, which the

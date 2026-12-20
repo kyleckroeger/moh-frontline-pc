@@ -40,7 +40,10 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace pc::os {
 
@@ -231,6 +234,8 @@ void fatal(const char* fmt, ...) {
   std::abort();
 }
 
+void sandboxCall(System& s, const char* function);
+
 Lock enter(const char* function) {
   System& s = sys();
   Lock lk(s.lock);
@@ -240,7 +245,29 @@ Lock enter(const char* function) {
   if (tlsHandler == 0 && (tlsSelf == nullptr || s.current != tlsSelf)) {
     fatal("%s called from a host thread that isn't running game code; use pcOSPostInterrupt", function);
   }
+  if (s.sandbox && tlsSelf == s.sandboxThread) {
+    sandboxCall(s, function);
+  }
   return lk;
+}
+
+// pcOSSandboxBegin: the OS calls a throw-away pass may make, since they change nothing the OS keeps.
+void sandboxCall(System& s, const char* function) {
+  static const char* const kHarmless[] = {
+      "OSDisableInterrupts", "OSEnableInterrupts", "OSRestoreInterrupts", "OSGetTime", "OSGetTick",
+      "OSGetCurrentThread", "OSIsThreadTerminated", "pcOSSafePoint", "OSGetSystemTime",
+  };
+  for (const char* name : kHarmless) {
+    if (std::strcmp(function, name) == 0) {
+      return;
+    }
+  }
+  ++s.sandboxViolations;
+  static std::vector<std::string> told;
+  if (std::find(told.begin(), told.end(), function) == told.end()) {
+    told.emplace_back(function);
+    std::fprintf(stderr, "wide pass: game code called %s, which can't be rolled back\n", function);
+  }
 }
 
 void WaitQueue::pushByPriority(Thread* t) {
@@ -347,7 +374,7 @@ void wakeAll(WaitQueue& q) {
 
 void reschedule(Lock& lk) {
   System& s = sys();
-  if (s.inHandler) {
+  if (s.inHandler || s.sandbox) {
     return;
   }
   select(s, false);
@@ -389,7 +416,7 @@ void waitIdle(Lock& lk, Thread* self, Done done, std::chrono::steady_clock::time
 
 void safePoint(Lock& lk) {
   System& s = sys();
-  if (s.inHandler || tlsSelf == nullptr || s.current != tlsSelf) {
+  if (s.inHandler || tlsSelf == nullptr || s.current != tlsSelf || s.sandbox) {
     return;
   }
   // Lockstep: game code that keeps running without waiting would never see time move, and a loop that polls for
@@ -410,6 +437,10 @@ void safePoint(Lock& lk) {
 
 void post(Lock& lk, void (*fn)(void*), void* arg) {
   System& s = sys();
+  if (s.sandbox && tlsSelf == s.sandboxThread && tlsHandler == 0) {
+    s.sandboxPosts.push_back({fn, arg});  // the pass's own: dropped with it
+    return;
+  }
   s.pending.push_back({fn, arg});
   if (!s.initialized) {
     return;  // nothing runs game code yet; the first OS call starts the clock
@@ -433,6 +464,35 @@ using namespace pc::os;
 bool pc::os::quiet(const System& s) {
   return s.initialized && s.inHandler == 0 && s.pending.empty() &&
          (s.current == nullptr || (s.spinner != nullptr && s.current == s.spinner));
+}
+
+extern "C" void pcOSSandboxBegin(void) {
+  Lock lk = enter("pcOSSandboxBegin");
+  System& s = sys();
+  s.sandbox = true;
+  s.sandboxThread = tlsSelf;
+  s.sandboxIrq = s.irqEnabled;
+  s.sandboxBusy = s.busyCalls;
+  s.sandboxViolations = 0;
+}
+
+extern "C" int pcOSSandboxEnd(void) {
+  System& s = sys();
+  Lock lk(s.lock);
+  s.sandbox = false;
+  s.sandboxThread = nullptr;
+  s.irqEnabled = s.sandboxIrq;
+  s.busyCalls = s.sandboxBusy;
+  s.sandboxPosts.clear();
+  return s.sandboxViolations;
+}
+
+extern "C" void pcOSSandboxViolation(const char* what) {
+  System& s = sys();
+  Lock lk(s.lock);
+  if (s.sandbox) {
+    sandboxCall(s, what);
+  }
 }
 
 extern "C" void pcOSPostInterrupt(void (*fn)(void*), void* arg) {

@@ -52,6 +52,7 @@ u32 ARGetBaseAddress(void) { return 0x4000; }
 // driver keeps its requests in a global). Nothing reads them back.
 void pcARQPostRequest(ARQRequest* request, u32 owner, u32 type, u32 priority, uintptr_t source, uintptr_t dest,
                       u32 length, ARQCallback callback) {
+  pcOSSandboxViolation("ARQPostRequest");
   request->next = nullptr;
   request->owner = owner;
   request->type = type;

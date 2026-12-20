@@ -52,6 +52,20 @@ void pcOSIdle(void);
  * or pcOSIdle. It runs without the OS lock and must not touch game state. */
 void pcOSSetHostIdle(void (*idle)(void));
 
+/* A throw-away pass of game code (the wide pass, pc/main/wide_pass.cpp),
+ * whose writes to game memory the caller rolls back: from pcOSSandboxBegin
+ * to pcOSSandboxEnd, on the calling game thread, no interrupt is delivered and
+ * no other thread runs, lockstep's count of calls without a wait stands
+ * still, interrupts it posts are dropped at the end, and the interrupt-enable
+ * flag is put back. OS calls it makes that would change the OS's own state
+ * (threads, queues, mutexes, alarms) can't be rolled back: they're counted,
+ * and pcOSSandboxEnd returns how many, naming each kind once on stderr. */
+void pcOSSandboxBegin(void);
+int pcOSSandboxEnd(void);
+/* For PC SDK code outside the OS (DVD, ARQ): in the sandbox, report `what` as
+ * a call that can't be rolled back. */
+void pcOSSandboxViolation(const char* what);
+
 /* Lockstep: for reproducible test runs, game time stands still while game code
  * runs and moves only when every game thread waits. Then it jumps to the next
  * moment a clock is due (the retrace, the sound frame, an alarm), and that

@@ -59,6 +59,37 @@ void pcWidePillarFill(f32 left, f32 top, f32 right, f32 bottom);
 /* The render list has been drawn and is reused: the notes are for the next frame. */
 void pcWideListKicked(void);
 
+/* The wide pass (pc/main/wide_pass.cpp): complete sides without changing the
+ * game. GameLoop, before the game's own scene draw:
+ *     if (pcWidePassBegin()) { draw the scene; draw the render list; pcWidePassEnd(); }
+ * Between the two, game code draws the scene culled for the whole screen and
+ * its render list, which is the picture shown; then game memory, the game's
+ * globals, GX and the OS are put back as they were. The game's own draw that
+ * follows runs as on the GameCube, unseen, until WaitRenderList has drawn the
+ * list (pcWideListDrawn). */
+BOOL pcWidePassBegin(void);
+void pcWidePassEnd(void);
+void pcWideListDrawn(void);
+/* What CScene::Draw is drawing: 0 the game's own scene, shown (no wide pass);
+ * 1 the wide pass, culled for the whole screen (pcWideCullScales: how much
+ * wider and taller than the game's view) and shown; 2 the game's own scene
+ * after a wide pass, not shown: it reports nothing to the host. */
+extern s32 pcWideSceneDraw;
+void pcWideCullScales(f32* x, f32* y);
+/* In the wide pass only: true where a list the wider view fills could
+ * overflow, so the pass stops adding to it (the game's own pass never does). */
+BOOL pcWideGuard(void);
+
+/* --wide-stats: counts, in the pass that is shown, 0 a scene node drawn, and
+ * 2 a world (compartment) node and 3 a static mesh node that the pass's
+ * culling leaves out but the whole screen would show (scene.cpp builds that
+ * view's planes into pcWidePlanes). */
+extern BOOL pcWideStatsOn;
+void pcWideCountDrawn(s32 kind);
+/* The whole screen's frustum planes (10 CPlane), host memory: a game global
+ * would move the game's own. */
+extern f32 pcWidePlanes[10 * 8];
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,19 +1,30 @@
 --- a/src/game/scene.cpp
 +++ b/src/game/scene.cpp
-@@ -51,6 +51,8 @@
+@@ -51,6 +51,10 @@
  static const float MAX_TIME_STEP = 1.0f;
  
  #include "game/CFog.h"
 +#include <pc/view.h>  // PC
 +#include <pc/draw_tag.h>  // PC
++#include <pc/widescreen.h>  // PC
++#include <string.h>  // PC
  
  /* inferred view: the event block sent with event 43 */
  struct ExclusionEventView {
-@@ -860,6 +862,22 @@
+@@ -854,25 +858,70 @@
+     fog.m_farPlane.Transform(tm);
+ }
+ 
++
++static_assert(sizeof(CPlane) * 10 <= sizeof(pcWidePlanes), "pcWidePlanes holds a frustum");  // PC
++
+ void CScene::Draw(CViewport& viewport, CScreen& screen, CRenderList& list, CFog& fog) {
+     ISceneNode* node2;
+     CCamera* camera;
      struct VRef { const CMatrix* p; } vr;
      vr.p = &(camera = static_cast<CCamera*>(m_camera))->m_projection;
      CDrawContext context(camera->m_worldToCamera, *vr.p, viewport.GetTMClipToView(), *screen.GetTMViewToScreen(), viewport.m_mode);
-+    {  // PC: the view this frame is drawn from, for turning it between updates (pc/view.h)
++    if (pcWideSceneDraw != 2) {  // PC: the view this frame is drawn from, for turning it between updates (pc/view.h)
 +        float view[3][4];
 +        camera->m_worldToCamera.GetGAMECUBEMatrix34(view);
 +        pcReportView(view, camera);
@@ -30,15 +41,42 @@
 +        pcDrawBegin();  // and which node draws what (pc/draw_tag.h)
 +    }
      SetupView(context, screen, viewport, fog);
++    // PC: the whole screen's view, for the wide pass (culled for it: pc/widescreen.h) and --wide-stats (what the
++    // game's culling leaves out of it). Only the planes widen; the camera's width and height are put back at once.
++    f32 pcWideX = 1.0f, pcWideY = 1.0f;
++    pcWideCullScales(&pcWideX, &pcWideY);
++    if ((pcWideSceneDraw == 1 || pcWideStatsOn) && (pcWideX != 1.0f || pcWideY != 1.0f)) {
++        CPlane pcPlanes[10];
++        memcpy(pcPlanes, camera->m_planes, sizeof pcPlanes);
++        const float width = camera->m_width;
++        const float height = camera->m_height;
++        camera->m_width = width * pcWideX;
++        camera->m_height = height * pcWideY;
++        ((CFrustum&)camera->m_planes).Set(*camera, screen, viewport);
++        ((CFrustum&)camera->m_planes).Transform(camera->m_tm);
++        memcpy(((CPlane*)pcWidePlanes), camera->m_planes, sizeof pcPlanes);
++        camera->m_width = width;
++        camera->m_height = height;
++        if (pcWideSceneDraw != 1)
++            memcpy(camera->m_planes, pcPlanes, sizeof pcPlanes);
++    }
      SetupFog(fog);
      m_lights.clear();
-@@ -870,9 +888,12 @@
+     m_shadows.clear();
+     for (CLight* node = m_lightHead; node; node = node->m_next) {
+-        if (node->IsVisible(context))
++        if (node->IsVisible(context)) {
++            if (pcWideGuard() && m_lights.size() >= m_lights.capacity())  // PC: the wide pass sees more
++                break;
+             m_lights.push_back(node);
++        }
      }
      m_updating = true;
      for (node2 = m_head; node2; node2 = node2->m_sceneNext) {
 -        if (node2->IsDrawEnabled() && node2->IsVisible(context))
 +        if (node2->IsDrawEnabled() && node2->IsVisible(context)) {
 +            pcDrawNode(node2);  // PC
++            pcWideCountDrawn(0);  // PC: --wide-stats
              node2->Draw(context);
 +        }
      }
@@ -46,7 +84,7 @@
      static_cast<CWorldObject*>(m_world)->DrawShadows(context);
      ProcessCommands();
  }
-@@ -919,6 +940,9 @@
+@@ -919,6 +968,9 @@
  
  void CScene::AddNodeExtents(ISceneNode& node) {
      ISceneNode::SExtent extent;

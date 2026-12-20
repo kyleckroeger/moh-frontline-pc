@@ -12,4 +12,8 @@ void setAspect(bool fill);
 // With aspect = fill: the HUD at the screen's edges (the default), or where it was in the game's shape.
 void setHudEdges(bool edges);
 
+// The anchors noted for this frame's render-list entries, to put back after a pass that is rolled back.
+std::unordered_map<const void*, int> wideTags();
+void setWideTags(const std::unordered_map<const void*, int>& tags);
+
 }  // namespace pc

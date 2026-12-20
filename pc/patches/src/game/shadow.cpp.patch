@@ -1,0 +1,19 @@
+--- a/src/game/shadow.cpp
++++ b/src/game/shadow.cpp
+@@ -27,6 +27,7 @@
+ // named shadow.cpp because the initialiser's name comes from it, and the unit
+ // defines g_texture, file-local as in the image). The rest of the file is in
+ // other units.
++#include <pc/widescreen.h>  // PC
+ #include "game/LevelFileContents.h"
+ class CDrawContext;
+ struct ShapeFile;
+@@ -117,6 +118,8 @@
+         m_drawAlpha *= (g_zDeltaMax - delta) / (g_zDeltaMax - g_zDeltaMin);
+     if (m_box.TestVisibility(context)) {
+         dwi::fast_vec<CCharacterShadow*>* list = context.m_shadows;
++        if (pcWideGuard() && list->m_size >= list->m_capacity)  // PC: the wide pass sees more (pc/widescreen.h)
++            return;
+         list->m_data[list->m_size++] = this;
+     }
+ }

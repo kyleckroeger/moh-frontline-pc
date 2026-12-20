@@ -44,6 +44,8 @@ first run (README: Controls).
                      the same height, or more above and below on narrower screens, and menus, movies and
                      the HUD keep the game's shape). Only the picture changes, never the game. Also set
                      by aspect = A in settings.ini
+  --wide-pass on|off with --aspect fill: draw what the game's own culling leaves out at the sides of a
+                     wider screen, from a throw-away pass the game never sees (default on)
   --hud H            with --aspect fill, where the HUD goes on a wider screen: edges (the compass at the
                      left edge, the ammo at the right; the default) or center (where they are in the
                      game's shape). Also set by hud = H in settings.ini
@@ -107,6 +109,8 @@ first run (README: Controls).
   --headless         draw without a window, and play no sound
   --window-size WxH  the window's size (default: as last time, else 1280x960), or with --headless the
                      picture's (default 640x448; 1920x1080 tests --aspect fill at 16:9)
+  --wide-stats FILE  for tests: write per game frame what the scene draw drew, what its culling left out
+                     that the whole screen would show, and what the wide pass cost, to FILE as CSV
   --lockstep         for tests: game time moves only when the game waits, so the same presses give the same
                      game every run, as fast as the PC can go. Plays no sound
   --fingerprint FILE for tests: write a hash of game state (game memory and the game's globals) to FILE
@@ -297,6 +301,14 @@ Options parseOptions(int argc, char** argv) {
       if (o.aspect < 0) {
         fail("--aspect: not original or fill: %s", argv[i]);
       }
+    } else if (arg == "--wide-pass") {
+      const std::string v = value();  // NOLINT
+      if (v != "on" && v != "off") {
+        fail("--wide-pass: not on or off: %s", v.c_str());
+      }
+      o.widePass = v == "on";
+    } else if (arg == "--wide-stats") {
+      o.wideStats = value();
     } else if (arg == "--hud") {
       o.hud = parseHud(value());
       if (o.hud < 0) {

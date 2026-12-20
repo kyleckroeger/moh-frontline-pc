@@ -58,7 +58,7 @@ std::vector<uintptr_t> g_rdataPointers;
 
 uint64_t g_blockHash[kBlocks];
 bool g_haveBlocks = false;
-std::vector<void*> g_written(kGameMemory / kPage);
+std::vector<u32> g_written;  // pages written since the frame before
 std::unordered_map<uint64_t, uint64_t> g_seen;
 unsigned char g_scratch[kBlock];
 
@@ -263,15 +263,12 @@ void hashGameMemory() {
   bool dirty[kBlocks];
   const bool all = !g_haveBlocks || g_full || !gameMemoryWriteWatched();
   std::fill(dirty, dirty + kBlocks, all);
-  ULONG_PTR count = g_written.size();
-  DWORD pageSize = 0;
   if (gameMemoryWriteWatched()) {
-    if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, const_cast<unsigned char*>(memory), kGameMemory, g_written.data(),
-                      &count, &pageSize) != 0) {
+    if (!takeWrittenPages(kWatchFingerprint, g_written)) {
       std::fill(dirty, dirty + kBlocks, true);
     } else if (!all) {
-      for (ULONG_PTR i = 0; i < count; ++i) {
-        dirty[(static_cast<const unsigned char*>(g_written[i]) - memory) / kBlock] = true;
+      for (const u32 page : g_written) {
+        dirty[page * kGameMemoryPage / kBlock] = true;
       }
     }
   }

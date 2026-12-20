@@ -202,7 +202,7 @@ index 94504b1..995aa0a 100644
  #ifdef __cplusplus
  }
 diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
-index 60a64be..b1e1bb2 100644
+index 60a64be..9da3e76 100644
 --- a/include/dolphin/gx/GXAurora.h
 +++ b/include/dolphin/gx/GXAurora.h
 @@ -13,6 +13,29 @@ extern "C" {
@@ -235,7 +235,7 @@ index 60a64be..b1e1bb2 100644
  /**
   * Sets the actual render viewport in native framebuffer coordinates.
   * Must be followed by six f32 values: left, top, width, height, nearz, farz.
-@@ -111,6 +134,22 @@ extern "C" {
+@@ -111,6 +134,28 @@ extern "C" {
  /** Sets whether subsequent draws wait for pipeline compilation. Followed by a u8 boolean. */
  #define GX_AURORA_SET_DRAWS_BLOCKING 0x0042
  
@@ -254,11 +254,17 @@ index 60a64be..b1e1bb2 100644
 + * (AuroraSetWidescreen). Followed by a u8 AuroraWideAnchor. */
 +#define GX_AURORA_SET_WIDE_ANCHOR 0x0046
 +
++/** Sets whether subsequent draws and EFB clears are left out, with all other state still followed
++ * (AuroraGXSandboxEnd). Followed by a u8 boolean. */
++#define GX_AURORA_SET_DISCARD_DRAWS 0x0047
++
++/** Saves (0) or puts back (1) the command processor's GX state (AuroraGXSandboxBegin and End). Followed by a u8. */
++#define GX_AURORA_STATE_SAVE_RESTORE 0x0048
 +
  /**
   * Asynchronous readback of EFB points.
   *
-@@ -202,6 +241,26 @@ void AuroraGXSync(void);
+@@ -202,6 +247,37 @@ void AuroraGXSync(void);
   */
  void AuroraSetDrawsBlocking(bool blocking);
  
@@ -281,6 +287,17 @@ index 60a64be..b1e1bb2 100644
 + */
 +void AuroraSetDrawTag(u64 tag);
 +
++/**
++ * A throw-away pass: GX calls between AuroraGXSandboxBegin and AuroraGXSandboxEnd draw as usual, but afterwards GX
++ * is as if they had never been made: its CPU-side state, the command processor's state, and the IDs that
++ * GXInitTexObj and GXInitTlutObj hand out (those made in the pass come from a range of their own, never used again).
++ * End waits until the pass has been processed, so that the caller may then change the memory it read.
++ */
++void AuroraGXSandboxBegin(void);
++void AuroraGXSandboxEnd(void);
++
++/** Leaves out the draws and EFB clears that follow, while following every other GX state change. Defaults to false. */
++void AuroraSetDiscardDraws(bool discard);
 +
  /**
   * Sets the actual render viewport in native framebuffer coordinates.
@@ -321,10 +338,10 @@ index 24b537e..c87a7f9 100644
      Log.error("Failed to open file at idx: {}", fileNo);
  
 diff --git a/lib/dolphin/gx/GXAurora.cpp b/lib/dolphin/gx/GXAurora.cpp
-index 6cfb354..152158a 100644
+index 6cfb354..8805d17 100644
 --- a/lib/dolphin/gx/GXAurora.cpp
 +++ b/lib/dolphin/gx/GXAurora.cpp
-@@ -56,6 +56,30 @@ void AuroraSetDrawsBlocking(bool blocking) {
+@@ -56,6 +56,55 @@ void AuroraSetDrawsBlocking(bool blocking) {
    GX_WRITE_U8(blocking);
  }
  
@@ -347,6 +364,31 @@ index 6cfb354..152158a 100644
 +
 +float AuroraGetWideScale() { return aurora::gx::wide_scale(); }
 +
++namespace {
++__GXData_struct sSandboxGX;
++} // namespace
++
++void AuroraGXSandboxBegin() {
++  sSandboxGX = *__gx;
++  aurora::gx::set_object_id_sandbox(true);
++  GX_WRITE_AURORA(GX_AURORA_STATE_SAVE_RESTORE);
++  GX_WRITE_U8(0);
++}
++
++void AuroraGXSandboxEnd() {
++  GX_WRITE_AURORA(GX_AURORA_STATE_SAVE_RESTORE);
++  GX_WRITE_U8(1);
++  GXFlush();
++  aurora::gx::fifo::drain();
++  *__gx = sSandboxGX;
++  aurora::gx::set_object_id_sandbox(false);
++}
++
++void AuroraSetDiscardDraws(bool discard) {
++  GX_WRITE_AURORA(GX_AURORA_SET_DISCARD_DRAWS);
++  GX_WRITE_U8(discard);
++}
++
 +void AuroraSetDrawTag(u64 tag) {
 +  GX_WRITE_AURORA(GX_AURORA_SET_DRAW_TAG);
 +  GX_WRITE_U64(tag);
@@ -355,6 +397,58 @@ index 6cfb354..152158a 100644
  void GXSetViewportRender(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
    GX_WRITE_AURORA(GX_AURORA_LOAD_VIEWPORT_RENDER);
    GX_WRITE_F32(left);
+diff --git a/lib/dolphin/gx/GXTexture.cpp b/lib/dolphin/gx/GXTexture.cpp
+index 7e31004..4e22e1c 100644
+--- a/lib/dolphin/gx/GXTexture.cpp
++++ b/lib/dolphin/gx/GXTexture.cpp
+@@ -21,16 +21,34 @@ constexpr GXTexFilter HW2GXFiltConv[8] = {GX_NEAR, GX_NEAR_MIP_NEAR, GX_NEAR_MIP
+ 
+ u32 sNextTexObjId = 1;
+ u32 sNextTlutObjId = 1;
++// AuroraGXSandboxBegin/End: IDs from the top half, each used once, so the game's own count is left as it was and no
++// ID made in a throw-away pass ever names another object.
++constexpr u32 kSandboxIds = 0x80000000u;
++bool sSandboxIds = false;
++u32 sNextSandboxTexObjId = kSandboxIds;
++u32 sNextSandboxTlutObjId = kSandboxIds;
+ 
+ u32 next_tex_obj_id() {
+-  if (sNextTexObjId == 0) {
++  if (sSandboxIds) {
++    if (sNextSandboxTexObjId == 0) {
++      FATAL("texObj ID overflow");
++    }
++    return sNextSandboxTexObjId++;
++  }
++  if (sNextTexObjId == 0 || sNextTexObjId >= kSandboxIds) {
+     FATAL("texObj ID overflow");
+   }
+   return sNextTexObjId++;
+ }
+ 
+ u32 next_tlut_obj_id() {
+-  if (sNextTlutObjId == 0) {
++  if (sSandboxIds) {
++    if (sNextSandboxTlutObjId == 0) {
++      FATAL("tlutObj ID overflow");
++    }
++    return sNextSandboxTlutObjId++;
++  }
++  if (sNextTlutObjId == 0 || sNextTlutObjId >= kSandboxIds) {
+     FATAL("tlutObj ID overflow");
+   }
+   return sNextTlutObjId++;
+@@ -102,6 +120,10 @@ void emit_loaded_tlut_metadata(const GXTlutObj_& obj, u32 idx) {
+ }
+ } // namespace
+ 
++namespace aurora::gx {
++void set_object_id_sandbox(bool sandbox) noexcept { sSandboxIds = sandbox; }
++} // namespace aurora::gx
++
+ extern "C" {
+ void GXInitTexObj(GXTexObj* obj_, const void* data, u16 width, u16 height, GXTexFmt format, GXTexWrapMode wrapS,
+                   GXTexWrapMode wrapT, GXBool mipmap) {
 diff --git a/lib/dolphin/os/OSTime.cpp b/lib/dolphin/os/OSTime.cpp
 index c9da595..e736541 100644
 --- a/lib/dolphin/os/OSTime.cpp
@@ -1672,10 +1766,24 @@ index f90454e..256f769 100644
    } else if (maxAnisotropy > 1) {
      magFilter = wgpu::FilterMode::Linear;
 diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
-index e846a89..5d42de6 100644
+index e846a89..9571be9 100644
 --- a/lib/gx/command_processor.cpp
 +++ b/lib/gx/command_processor.cpp
-@@ -714,6 +714,29 @@ void handle_aurora(ByteReader& reader) noexcept {
+@@ -1,3 +1,4 @@
++#include <optional>
+ #include "command_processor.hpp"
+ 
+ #include "../gfx/recording.hpp"
+@@ -524,7 +525,7 @@ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader&
+   const auto vertexData = reader.take(totalVtxBytes);
+ 
+   vtxCount = trunc_vtx_count(prim, vtxCount);
+-  if (vtxCount == 0)
++  if (vtxCount == 0 || g_gxState.discardDraws)
+     UNLIKELY { return; }
+ 
+   const bool cleanState = g_gxState.dirty == 0 && fmt == sDrawCache.lastDrawFmt && sDrawCache.lineMode == 0 &&
+@@ -714,6 +715,43 @@ void handle_aurora(ByteReader& reader) noexcept {
        g_gxState.clamp = clamp;
        g_gxState.dirty |= DirtyPipeline;
      }
@@ -1692,6 +1800,20 @@ index e846a89..5d42de6 100644
 +      g_gxState.tagNrmLoaded = 0;
 +      g_gxState.dirty |= DirtyUniform;
 +    }
++  } else if (subCmd == GX_AURORA_SET_DISCARD_DRAWS) {
++    g_gxState.discardDraws = reader.read<u8>() != 0;
++  } else if (subCmd == GX_AURORA_STATE_SAVE_RESTORE) {
++    // AuroraGXSandboxBegin and End: what a throw-away pass changed is put back.
++    static std::optional<GXState> saved;
++    if (reader.read<u8>() == 0) {
++      saved = g_gxState;
++    } else if (saved) {
++      g_gxState = std::move(*saved);
++      saved.reset();
++      g_gxState.dirty = DirtyAll;
++      g_gxState.clearVtxSizeCache();
++      clear_draw_cache();
++    }
 +  } else if (subCmd == GX_AURORA_SET_WIDE_ANCHOR) {
 +    if (const u8 anchor = reader.read<u8>(); anchor != g_gxState.wideAnchor) {
 +      g_gxState.wideAnchor = anchor;
@@ -1705,6 +1827,26 @@ index e846a89..5d42de6 100644
    } else if (subCmd == GX_AURORA_SET_DRAWS_BLOCKING) {
      const bool blocking = reader.read<u8>() != 0;
      if (g_gxState.drawsBlocking != blocking) {
+@@ -795,6 +833,9 @@ void handle_aurora(ByteReader& reader) noexcept {
+     }
+     const u32 totalVtxBytes = vtxCount * vtxSize;
+     const auto vertexData = reader.take(totalVtxBytes);
++    if (g_gxState.discardDraws) {
++      return;
++    }
+     const gfx::Range vertRange = gfx::push_verts(vertexData.data(), vertexData.size(), 4);
+     if (indexCount != 0) {
+       push_gx_draw(prim, fmt, vtxCount, vertRange, idxRange, indexCount);
+@@ -817,6 +858,9 @@ void handle_aurora(ByteReader& reader) noexcept {
+     };
+     const GXColor color{reader.read<u8>(), reader.read<u8>(), reader.read<u8>(), reader.read<u8>()};
+     const auto z = reader.read<u32>();
++    if (g_gxState.discardDraws) {
++      return;
++    }
+     clear_efb(rect, (flags & 0x08) != 0, (flags & 0x01) != 0, (flags & 0x02) != 0, (flags & 0x04) != 0, color, z);
+   }
+ 
 diff --git a/lib/gx/gx.cpp b/lib/gx/gx.cpp
 index 490de4c..394565d 100644
 --- a/lib/gx/gx.cpp
@@ -1753,7 +1895,7 @@ index 490de4c..394565d 100644
    return gfx::is_offscreen() ? gfx::get_render_target_size() : vi::configured_fb_size();
  }
 diff --git a/lib/gx/gx.hpp b/lib/gx/gx.hpp
-index 257f127..4c41d12 100644
+index 257f127..91b543a 100644
 --- a/lib/gx/gx.hpp
 +++ b/lib/gx/gx.hpp
 @@ -1,4 +1,6 @@
@@ -1763,7 +1905,7 @@ index 257f127..4c41d12 100644
  #include <dolphin/gx.h>
  #include <aurora/math.hpp>
  
-@@ -415,6 +417,12 @@ struct GXState {
+@@ -415,6 +417,13 @@ struct GXState {
  
    // Cache state
    bool drawsBlocking = false;
@@ -1771,15 +1913,18 @@ index 257f127..4c41d12 100644
 +  bool viewRotationOnly = false; // AuroraSetViewRotationOnly
 +  u64 drawTag = 0;               // AuroraSetDrawTag
 +  u8 wideAnchor = 0;             // AuroraSetWideAnchor
++  bool discardDraws = false;     // AuroraSetDiscardDraws
 +  u16 tagPosLoaded = 0;          // position matrix slots loaded since the tag was set, a bit each
 +  u16 tagNrmLoaded = 0;          // and normal matrix slots
    std::array<gfx::TextureBind, MaxTextures> textures;
    u16 lastVtxSize = 0;
    GXVtxFmt lastVtxFmt = GX_MAX_VTXFMT;
-@@ -441,6 +449,12 @@ void initialize() noexcept;
+@@ -441,6 +450,14 @@ void initialize() noexcept;
  void shutdown() noexcept;
  void update() noexcept;
  void set_viewport_policy(AuroraViewportPolicy policy) noexcept;
++// AuroraGXSandboxBegin/End: GXInitTexObj and GXInitTlutObj IDs from a range of their own (GXTexture.cpp).
++void set_object_id_sandbox(bool sandbox) noexcept;
 +// AuroraSetWidescreen.
 +void set_widescreen(bool enabled) noexcept;
 +// The x and y scales AuroraSetWidescreen gives projections in the render pass being recorded (1, 1 when off).

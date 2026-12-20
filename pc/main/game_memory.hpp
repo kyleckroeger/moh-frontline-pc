@@ -3,6 +3,7 @@
 #include <dolphin/types.h>
 
 #include <cstdint>
+#include <vector>
 
 namespace pc {
 
@@ -16,9 +17,18 @@ constexpr uintptr_t kGameMemoryAddress = 0x6D6F00000000;
 // Whether game memory got that address.
 bool gameMemoryAtFixedAddress();
 
-// Whether Windows tracks writes to game memory (GetWriteWatch), for fingerprints: only in runs that ask for
-// them (--fingerprint, --dump-memory).
+// Whether Windows tracks writes to game memory (GetWriteWatch): for fingerprints, and for the wide pass's roll back
+// (wide_pass.cpp).
 bool gameMemoryWriteWatched();
+
+// Who asks takeWrittenPages: each keeps its own account of what was written since it last asked.
+enum WriteWatcher { kWatchFingerprint, kWatchWidePass, kWriteWatchers };
+constexpr u32 kGameMemoryPage = 4096;
+constexpr u32 kGameMemoryPages = kGameMemory / kGameMemoryPage;
+
+// The pages of game memory written (by any thread) since `watcher` last asked, by index, in order. False if
+// Windows couldn't say: then count every page as written.
+bool takeWrittenPages(WriteWatcher watcher, std::vector<u32>& pages);
 
 // OSInit for a process whose game memory is already in use. After
 // aurora_initialize.

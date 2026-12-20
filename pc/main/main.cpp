@@ -14,6 +14,7 @@
 #include "game_memory.hpp"
 #include "fingerprint.hpp"
 #include "widescreen.hpp"
+#include "wide_pass.hpp"
 #include "focus_pause.hpp"
 #include "bindings.hpp"
 #include "keyboard.hpp"
@@ -164,6 +165,7 @@ void onFrame(void*, BOOL black) {
     pc::owePause();
   }
   pc::writeFingerprint(g_frames);
+  pc::endWidePassFrame(g_frames);
   pc::logFrame(g_frames);
   pc::attachFrameView();
   pc::endMouseFrame();
@@ -463,6 +465,8 @@ int main(int argc, char** argv) {
     g_options.hud = settingsChoice("hud", pc::parseHud, 1);
   }
   pc::setHudEdges(g_options.hud == 1);
+  pc::initWidePass(g_options.widePass);  // it runs only while the picture fills a wider or taller window
+  pc::initWideStats(g_options.wideStats);
   if (!g_options.headless) {
     pc::initWindow(info.window);
     pc::setCrashWindow(SDL_GetPointerProperty(SDL_GetWindowProperties(info.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER,

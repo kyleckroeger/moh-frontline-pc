@@ -1,6 +1,16 @@
 --- a/src/game/staticmesh.cpp
 +++ b/src/game/staticmesh.cpp
-@@ -43,6 +43,10 @@
+@@ -35,6 +35,9 @@
+ #include "game/CVector3.h"
+ #include "game/CMatrix.h"
+ #include "game/CPlane.h"
++#include <pc/widescreen.h>  // PC
++struct MSHNode;
++static void pcWideCountMeshNode(MSHNode& world, unsigned int planes);  // PC: at the end, so the statics keep their order
+ #include "game/CRenderBin.h"
+ #include "game/CUcodeRenderBin.h"
+ #include "game/CMSHMatBin.h"
+@@ -43,6 +46,10 @@
  #include "game/StaticMeshFile.h"
  #include "game/ShapeFile.h"
  #include "game/GamePtr32.h"
@@ -11,7 +21,7 @@
  
  extern "C" void* memset(void*, int, unsigned int);
  
-@@ -73,47 +77,9 @@
+@@ -73,47 +80,9 @@
  /* Inferred: the animated mesh data: the frame meshes at +8, their count and the ticks per frame. */
  struct SAnimMeshData {
      unsigned char unknown00[8];
@@ -62,7 +72,7 @@
  };
  
  #include "game/CFog.h"
-@@ -224,48 +190,11 @@
+@@ -224,48 +193,11 @@
  #include "game/PlacementNew.h"
  
  static inline int IsWrapped(unsigned int f) { unsigned int x = f & 8; return (-x | x) >> 31; }
@@ -115,7 +125,7 @@
  }
  
  // The functions follow in reverse image order (deferred inlining emits them in reverse).
-@@ -281,7 +210,7 @@
+@@ -281,7 +213,7 @@
              BPDLight* light;
              int i;
              SLightParam* param;
@@ -124,7 +134,7 @@
              param = &g_LightParam;
              count = 0;
              dir = g_LightParam.dir[0];
-@@ -310,20 +239,20 @@
+@@ -310,20 +242,20 @@
                  }
                  }
              }
@@ -151,7 +161,7 @@
                      if (distance < radius) {
                          float value = 1.0f - distance / radius;
                          if (value > bestValue) {
-@@ -347,9 +276,9 @@
+@@ -347,9 +279,9 @@
                          d.d.v[1] *= scale;
                          d.d.v[2] *= scale;
                      }
@@ -164,7 +174,7 @@
                      g_LightParam.dir[count][0] = d.d.v[0];
                      g_LightParam.dir[count][1] = d.d.v[1];
                      g_LightParam.dir[count][2] = d.d.v[2];
-@@ -422,7 +351,7 @@
+@@ -422,7 +354,7 @@
      for (j = 0; j < m_mesh->chunkCount; j++, chunk++) {
          offsetPtr(chunk->node, base);
          offsetPtr(chunk->material, base);
@@ -173,7 +183,7 @@
          list = (MSHDisplayList*)chunk->list;
          if (list) {
              offsetPtr(list->position, base);
-@@ -439,7 +368,11 @@
+@@ -439,7 +371,11 @@
          offsetPtr(node->first, base);
          offsetPtr(node->second, base);
          offsetPtr(node->chunk, base);
@@ -185,7 +195,20 @@
      if (CMSHMatBin* first = m_mesh->materials) {
          CRenderBin* old = g_MshSimpleBin.m_children;
          g_MshSimpleBin.m_children = first;
-@@ -613,11 +546,12 @@
+@@ -509,8 +445,11 @@
+     g_pModelToWorld->TransformVector(world.axis1, node.axis1);
+     g_pModelToWorld->TransformVector(world.axis2, node.axis2);
+     g_pModelToWorld->TransformPoint(world.center, node.center);
+-    if (IsOutside(world, planes, clipped))
++    if (IsOutside(world, planes, clipped)) {
++        if (pcWideStatsOn && pcWideSceneDraw != 2)  // PC: --wide-stats: would the whole screen show it?
++            pcWideCountMeshNode(world, planes);
+         return;
++    }
+     node.flags = 0;
+     if (clipped & 0x3c1)
+         node.flags |= 4;
+@@ -613,11 +552,12 @@
  /* Out of line, inlined into CStaticMesh::Init; the copy was stripped (see the top). The material
     record's shape offset is rebased and, for a shape in the file, the texture (and palette) object
     is set up from it. */
@@ -201,7 +224,7 @@
              unsigned char* palette = GetPalette(shape);
              m_hasTlut = palette != 0;
              switch (shape->format) {
-@@ -626,8 +560,8 @@
+@@ -626,8 +566,8 @@
                  int format = 9;
                  if (shape->format == 24)
                      format = 8;
@@ -212,7 +235,7 @@
                  break;
              }
              case 22:
-@@ -636,7 +570,7 @@
+@@ -636,7 +576,7 @@
                  if (shape->format == 30)
                      format = 14;
                  unsigned int flags = m_flags;
@@ -221,7 +244,7 @@
                  break;
              }
              default:
-@@ -647,6 +581,7 @@
+@@ -647,6 +587,7 @@
  }
  
  int CMSHMatBin::Render(CDmaPacket& packet, void*) {
@@ -229,7 +252,7 @@
      while (m_chunks) {
          if (g_CurrState) {
              packet.Add(g_CurrState);
-@@ -675,6 +610,7 @@
+@@ -675,6 +616,7 @@
      int index = 0;
      CDmaTag* t = tag;
      while (t) {
@@ -237,7 +260,7 @@
          unsigned int next = ((unsigned int*)t->m_data)[0];
          while (next) {
              int command = next;
-@@ -752,16 +688,16 @@
+@@ -752,16 +694,16 @@
                  GXSetChanAmbColor(GX_COLOR0A0, ambient);
                  GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
              }
@@ -258,7 +281,7 @@
                  }
                  if (list->flags & 1) {
                      if (CurIndexType != 1) {
-@@ -778,7 +714,9 @@
+@@ -778,7 +720,9 @@
                      GXSetVtxDesc(GX_VA_TEX0, GX_INDEX16);
                      CurIndexType = 2;
                  }
@@ -269,7 +292,7 @@
              }
              next = *(unsigned int*)&((unsigned int*)t->m_data)[index + 37];
              index += 38;
-@@ -786,6 +724,7 @@
+@@ -786,6 +730,7 @@
          t = t->m_next;
          index = 0;
      }
@@ -277,7 +300,7 @@
      GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
      float matrix[3][4];
      g_ActualWorldToCameraMatrix.GetGAMECUBEMatrix34(matrix);
-@@ -804,7 +743,7 @@
+@@ -804,7 +749,7 @@
  void CStaticAnimMesh::Init(void* data, bool relocate) {
      m_data = (SAnimMeshData*)data;
      if (relocate) {
@@ -286,3 +309,18 @@
          m_mesh = m_data->m_meshes[0];
      } else {
          m_mesh = m_data->m_meshes[0];
+@@ -829,3 +774,14 @@
+         CStaticMesh::Init();
+     }
+ }
++
++// PC: --wide-stats (pc/widescreen.h): counts a static mesh node the scene draw's culling leaves out that the whole
++// screen's view would show. Defined last, so that the file's statics are laid out as without it.
++static void pcWideCountMeshNode(MSHNode& world, unsigned int planes) {
++    CPlane* frustum = g_pFrustum;
++    unsigned int wideClipped = 0;
++    g_pFrustum = (CPlane*)pcWidePlanes;
++    if (!IsOutside(world, planes, wideClipped))
++        pcWideCountDrawn(3);
++    g_pFrustum = frustum;
++}

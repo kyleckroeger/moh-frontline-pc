@@ -33,6 +33,15 @@ void setAspect(bool fill) {
 
 void setHudEdges(bool edges) { g_hudEdges = edges; }
 
+std::unordered_map<const void*, int> wideTags() {
+  return {g_tags.begin(), g_tags.end()};
+}
+
+void setWideTags(const std::unordered_map<const void*, int>& tags) {
+  g_tags.clear();
+  g_tags.insert(tags.begin(), tags.end());
+}
+
 }  // namespace pc
 
 extern "C" {
