@@ -35,8 +35,8 @@ second build too (name: CONFIG@b), for before and after.
 
 `load` times starting each level as a player would, windowed with the default settings: from the process's start to
 the first update of play, in phases: until Aurora has started (with the pipelines compiled: S in the perf log), the
-game's start-up until its first frame, the frames before the loading screen (with --level, the shell's music fading
-out), the loading screen itself, and the disc reads and main thread CPU time in it. Each level's user folder is
+game's start-up until its first frame, the frames before the loading screen (on a first start, the memory card check's
+60 frames), the loading screen itself, and the disc reads and main thread CPU time in it. Each level's user folder is
 started once to fill its caches (pipelines, Dawn's shader cache), as after a player's first start, then timed
 --repeats times. --exe-b (or --b-extra, such as --loading-waits) times a second build or setting alike (name @b).
 """

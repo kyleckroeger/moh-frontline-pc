@@ -293,6 +293,10 @@ The port keeps 20 ms of sound queued for the sound device, so a new sound waits 
 - The caches go in the user folder, so test runs with `--user` each have their own and never touch the player's.
 - For tests: `--warp` draws with WARP, Windows' software renderer, instead of the graphics card, and `--gpu-validation` checks every graphics call and logs each kind of error once (Dawn's own checks, which release builds skip; and the driver-level checks of the D3D12 SDK layers or Vulkan's validation layer where they're installed). `python3 tools/frame_compare.py A B` compares two folders of `--dump-frames` pictures, as from the same lockstep run on two backends, within a tolerance.
 
+### Loading
+
+On the GameCube each step of a level's loading screen waited for the disc, and then for the next retrace. Reading from a disc image takes a fraction of a millisecond a step, so the port doesn't wait for the retrace there: the loading screen takes about a quarter of a second instead of about 0.7 (the steps a display refresh apart are shown, the rest only drawn). Only the time changes; in `--lockstep` runs no step ever waited, and they play exactly as before. `--loading-waits` brings back the old pacing, for comparison. With warm caches a level is in play about 2.5 s after the process starts: about 0.55 s until the graphics are ready, 0.55 s of the game's own start-up, a second of the game's memory card check (its message shown for 60 frames, as on the GameCube; only on a first start, not when the game starts itself again between levels), and the loading screen.
+
 ### Pausing when you switch away
 
 When the game window loses focus (Alt+Tab, another window clicked) during play, the game's own pause screen opens, as if you had pressed START; close it as usual when you come back. In the menus and movies nothing changes. `--no-pause-on-focus-loss`, or `pause_on_focus_loss = off` in `settings.ini` (Settings, Game), keeps the game running instead. Runs with `--press`, `--lockstep` or `--headless` never pause this way; `--focus-loss-at N` acts out a focus loss at frame N for tests.
@@ -363,6 +367,14 @@ python3 tools/parity_check.py check --exe /mnt/c/.../moh_frontline.exe --disc 'C
 ### Profiling
 
 `--profile FILE` samples every thread's stack about once a millisecond and writes, at exit, how much CPU time each thread used and where. A stack counts only the CPU time its thread actually used, so threads that wait don't look busy. `--profile-from N` starts at frame N, past loading. Read the file in WSL with `python3 tools/profile_report.py FILE` (`--help` for options); it names the executable's frames with llvm-mingw's `llvm-symbolizer`, so give it the `.exe` the file came from with `--exe` if that isn't `build/windows/moh-frontline/moh_frontline.exe`, with the `moh_frontline.debug` built with it in the same folder. Crash backtraces print offsets into the `.exe` the same way: `llvm-symbolizer --relative-address --obj=moh_frontline.exe OFFSET...` names them, given that `.debug` file.
+
+`--functions N` lists each busy thread's N functions with the most CPU time, counting what they call, and `--under FUNC` keeps only the stacks through FUNC.
+
+#### Benchmarks
+
+`--perf-log FILE` writes, at exit, the CPU time per game update of the game's main thread and of Aurora's FIFO processor (which turns the game's GX commands into draws), the render worker's CPU time per presented frame, each frame's GPU time (from timestamp queries), and the disc reads and the time since the process started. CPU times are each thread's own (`QueryThreadCycleTime`), so other programs on the PC disturb them much less than wall-clock times. A GPU time spans the frame's first command to its last on the GPU. A new frame's commands are sent while the game is still drawing it, so without smoothing its GPU time includes the gaps while the game works (6_1: about 4 ms); redraws, and with smoothing new frames' presents, are sent at once and measure the GPU's own work. `--cpu-cores N` runs the game on only N cores, as a slower PC would.
+
+`python3 tools/bench.py run --exe ... --disc ... --runs DIR` plays fixed stretches of the heaviest levels (3_3, 6_1 in the landing craft, 5_4, 2_3) in real time in a window that doesn't take focus, with `--fps max --no-vsync`, each level's golden script and the view turning all the time, once per configuration (`--configs`: the defaults, `smooth`, `fill`, `fill-nowide`, `fill-smooth`, `quality` for msaa 4 and aniso 16, `native` for 640x448), interleaved and `--repeats` times, and writes `summary.md`: game CPU per update (median, 95th and 99th percentile, worst), render worker CPU per new frame and per redraw, GPU time per frame, frames and redraws a second, 1% lows, and GPU and render worker time a second at 140 frames a second. `--exe-b` runs a second build alike, for before and after. `python3 tools/bench.py load ...` times each level's start in phases (Aurora and the pipelines, the game's start-up, the frames before the loading screen, the loading screen and its disc reads), with warm caches; `--b-extra=--loading-waits` compares the old loading pacing.
 
 ## Medal of Honor: Rising Sun
 
