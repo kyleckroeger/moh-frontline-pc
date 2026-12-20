@@ -1,15 +1,34 @@
 --- a/src/game/MemoryCardGC.cpp
 +++ b/src/game/MemoryCardGC.cpp
-@@ -423,7 +423,7 @@
+@@ -422,8 +422,17 @@
+ }
  #pragma dont_inline reset
  
++// PC: the icon's palette in the file, in the GameCube's byte order as the original writes it (a host copy of the
++// 16-bit colours would be little-endian): Dolphin and the GameCube's menu show the icon's colours from these bytes.
++static void PCStoreIconClut(char* out) {
++    for (int i = 0; i < 256; i++) {
++        out[2 * i] = (char)(ICON_CLUT_DATA[i] >> 8);
++        out[2 * i + 1] = (char)ICON_CLUT_DATA[i];
++    }
++}
++
  bool CMemoryCard::CreateNewSaveGame(unsigned int* index, char* name) {
 -    static unsigned char CARDData[8192] __attribute__((aligned(32)));
 +    static unsigned char CARDData[16384] __attribute__((aligned(32)));  // PC: the whole file (two sectors) is written from it
      static char HeaderC8[50][32] = {"Medal Of Honor Frontline\n", "Save: \n"};
      u32 sectorSize;
      CARDFileInfo info;
-@@ -758,7 +758,7 @@
+@@ -499,7 +508,7 @@
+         return false;
+     }
+     memcpy(HeaderC8[2], ICON_TEXTURE_DATA, 1024);
+-    memcpy(HeaderC8[34], ICON_CLUT_DATA, 512);
++    PCStoreIconClut(HeaderC8[34]);
+     memcpy(CARDData, HeaderC8, 1600);
+     CARDWriteAsync(&info, CARDData, stat.length, 0, 0);
+     slot = m_slot;
+@@ -758,7 +767,7 @@
      u32 sectorSize;
      char fileName[36];
      CARDStat stat;
@@ -18,3 +37,12 @@
      s32 result;
      if (MountPortIfRequired(m_slot) != 1)
          return false;
+@@ -793,7 +802,7 @@
+     }
+     CARDSetAttributes(m_slot, m_fileInfo.fileNo, 28);
+     memcpy(HeaderC8[2], ICON_TEXTURE_DATA, 1024);
+-    memcpy(HeaderC8[34], ICON_CLUT_DATA, 512);
++    PCStoreIconClut(HeaderC8[34]);
+     CARDSetCommentAddr(&stat, 0);
+     CARDSetIconAddr(&stat, 64);
+     CARDSetBannerFormat(&stat, 0);

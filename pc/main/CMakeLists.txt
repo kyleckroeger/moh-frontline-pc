@@ -31,9 +31,11 @@ add_library(moh_game OBJECT ${DECOMP_SOURCES})
 # The trace is test code built like the game's, but in a library of its own, linked after it, and with its globals
 # outside the game's sections (PC_NOT_GAME_STATE): adding to it never moves the game's globals or constants, so the
 # golden fingerprints stay valid.
-add_library(moh_parity OBJECT "${PC_PARITY_TRACE}")
+# The save format's conversion (pc/save) is built the same way: it needs the game's layout and is not game state.
+add_library(moh_parity OBJECT "${PC_PARITY_TRACE}" "${PROJECT_SOURCE_DIR}/pc/save/save_format.cpp")
 target_compile_definitions(moh_parity PRIVATE PC_NOT_GAME_STATE)
-set_source_files_properties(${DECOMP_SOURCES} "${PC_PARITY_TRACE}" PROPERTIES LANGUAGE CXX)
+set_source_files_properties(${DECOMP_SOURCES} "${PC_PARITY_TRACE}" "${PROJECT_SOURCE_DIR}/pc/save/save_format.cpp"
+  PROPERTIES LANGUAGE CXX)
 foreach (lib moh_game moh_parity)
   # -ftrivial-auto-var-init=zero: local variables the game leaves unset start as zero. On the GameCube they held
   # whatever the stack had, the same every run; here that can be halves of host addresses, which differ each run and

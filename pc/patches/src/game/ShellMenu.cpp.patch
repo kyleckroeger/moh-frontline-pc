@@ -1,14 +1,15 @@
 --- a/src/game/ShellMenu.cpp
 +++ b/src/game/ShellMenu.cpp
-@@ -70,6 +70,7 @@
+@@ -70,6 +70,8 @@
  #include "game/ScreenExport.h"
  
  #include "game/ObjectiveList.h"
 +#include <pc/parity.h>  // PC
++#include <pc/save_format.h>  // PC
  extern CInputManager g_inputMgr;
  extern CScreenFieldMode g_screen;
  extern CScene g_scene;
-@@ -945,11 +946,39 @@
+@@ -945,11 +947,39 @@
      return m_currentDifficulty;
  }
  
@@ -48,7 +49,35 @@
      return m_currentStage;
  }
  
-@@ -3145,7 +3174,14 @@
+@@ -1597,7 +1627,12 @@
+     }
+     if (!m_card->Open(created, true))
+         return 0;
+-    if (!m_card->Write((unsigned char*)this, (unsigned char*)&m_afterSaved - (unsigned char*)this)) {
++    // PC: written as the original writes it, in the GameCube's byte order with the CRC of those bytes, so the
++    // original (in Dolphin) reads the port's saves and the port the original's (pc/save/save_format.cpp).
++    const int pcCrcOffset = (unsigned char*)&m_crc - (unsigned char*)this;
++    unsigned char* pcSave = pcSaveToGameCube(this, pcCrcOffset);
++    pcSaveStoreBE32(pcSave + pcCrcOffset, DataCRC(pcSave, pcCrcOffset));
++    if (!m_card->Write(pcSave, (unsigned char*)&m_afterSaved - (unsigned char*)this)) {
+         m_card->Close();
+         return 0;
+     }
+@@ -1659,6 +1694,13 @@
+     m_languageSuffix = "";
+     unsigned int crc = 0;
+     memcpy(&crc, data + crcOffset, sizeof(crc));
++    // PC: a save in the GameCube's byte order (the original's, and the port's now): turned to the port's, with its
++    // CRC. One that fails that check is read as before (the port's earlier saves, in its own order).
++    if (CheckDataCRC(data, size - 4, pcSaveLoadBE32(data + crcOffset))) {
++        pcSaveFromGameCube(data, size - 4);
++        crc = DataCRC(data, size - 4);
++        memcpy(data + crcOffset, &crc, sizeof(crc));
++    }
+     if (CheckDataCRC(data, size - 4, crc)) {
+         unsigned char soundMode = ((unsigned char*)m_audio.m_settings)[2];
+         memcpy(self, data, size);
+@@ -3145,7 +3187,14 @@
      m_value19a5 = 1;
  }
  
@@ -64,7 +93,7 @@
      int status[24];
      int i;
  
-@@ -3154,27 +3190,27 @@
+@@ -3154,27 +3203,27 @@
          if (status[i] > 0)
              status[i] = 1;
      }
@@ -98,7 +127,7 @@
      int status[10];
      int values[20];
      int i;
-@@ -3189,11 +3225,11 @@
+@@ -3189,11 +3238,11 @@
              values[i * 2 + 1] = 0;
          }
      }
@@ -112,7 +141,7 @@
      m_audio.Store(0, settings[0]);
      m_audio.Store(1, settings[1]);
      m_audio.Store(2, settings[2]);
-@@ -3230,18 +3266,18 @@
+@@ -3230,18 +3279,18 @@
  }
  
  void CShellMenu::ResetAudio() {
@@ -134,7 +163,7 @@
      return 3;
  }
  
-@@ -3260,7 +3296,7 @@
+@@ -3260,7 +3309,7 @@
      count = m_journalSpriteCounts[entry];
      for (i = 0; i < count; i++) {
          if (LibraryInfo[11].objects[first + i]) {
@@ -143,7 +172,7 @@
              LibraryInfo[11].objects[first + i] = 0;
          }
      }
-@@ -3268,7 +3304,7 @@
+@@ -3268,7 +3317,7 @@
      m_journalEntry = -1;
  }
  
@@ -152,7 +181,7 @@
      m_options.Set(0, settings[0]);
      m_options.Set(1, settings[1]);
      m_options.Set(2, settings[2]);
-@@ -3276,14 +3312,14 @@
+@@ -3276,14 +3325,14 @@
      m_difficultyLocked = 1;
  }
  
@@ -169,7 +198,7 @@
      return 4;
  }
  
-@@ -3320,7 +3356,7 @@
+@@ -3320,7 +3369,7 @@
      }
  }
  
@@ -178,7 +207,7 @@
      int movieFlags[12];
      int extraFlags[5];
  
-@@ -3336,13 +3372,13 @@
+@@ -3336,13 +3385,13 @@
      movieFlags[9] = m_moviesUnlocked[9];
      movieFlags[10] = m_moviesUnlocked[10];
      movieFlags[11] = m_moviesUnlocked[11];
@@ -194,7 +223,7 @@
      return 12;
  }
  
-@@ -3436,7 +3472,7 @@
+@@ -3436,7 +3485,7 @@
      }
  }
  
@@ -203,7 +232,7 @@
      m_mp.players[player].invertLook = in[0];
      m_mp.players[player].crosshair = in[1];
      m_mp.players[player].cookGrenades = in[2];
-@@ -3445,7 +3481,7 @@
+@@ -3445,7 +3494,7 @@
      m_mp.handicaps[player] = in[5];
  }
  
@@ -212,7 +241,7 @@
      int values[6];
      values[0] = m_mp.players[player].invertLook;
      values[1] = m_mp.players[player].crosshair;
-@@ -3453,7 +3489,7 @@
+@@ -3453,7 +3502,7 @@
      values[3] = m_mp.players[player].rumble;
      values[4] = m_mp.players[player].radar;
      values[5] = m_mp.handicaps[player];
@@ -221,7 +250,7 @@
      return 6;
  }
  
-@@ -3466,16 +3502,16 @@
+@@ -3466,16 +3515,16 @@
      strcpy(out, m_mp.players[player].name);
  }
  
@@ -241,7 +270,7 @@
      return 2;
  }
  
-@@ -3487,7 +3523,7 @@
+@@ -3487,7 +3536,7 @@
      return m_mp.players[player].controller;
  }
  
@@ -250,7 +279,7 @@
      m_mp.weaponSetID = in[0];
      m_mp.stage = in[1];
      m_mp.timeLimit = in[2];
-@@ -3504,7 +3540,7 @@
+@@ -3504,7 +3553,7 @@
          m_mp.useScoreLimit = 0;
  }
  
@@ -259,7 +288,7 @@
      int values[6];
      values[0] = m_mp.weaponSetID;
      values[1] = m_mp.stage;
-@@ -3512,10 +3548,10 @@
+@@ -3512,10 +3561,10 @@
      values[3] = m_mp.scoreLimit;
      values[4] = m_mp.friendlyFire;
      values[5] = m_mp.musicTrack;
@@ -272,7 +301,7 @@
      for (int i = 0; i < 4; i++) {
          if (g_inputMgr.m_deviceMgr.IsReady(i) && windows[i] != 0)
              m_mp.activePlayers[i] = i;
-@@ -3524,7 +3560,7 @@
+@@ -3524,7 +3573,7 @@
      }
  }
  
@@ -281,7 +310,7 @@
      int count = 0;
      m_activeWindows[0] = windows[0];
      m_activeWindows[1] = windows[1];
-@@ -3541,7 +3577,7 @@
+@@ -3541,7 +3590,7 @@
      m_mp.activeWindowCount = count;
  }
  
@@ -290,7 +319,7 @@
      int windows[4];
  
      memset(windows, 0, sizeof(windows));
-@@ -3553,7 +3589,7 @@
+@@ -3553,7 +3602,7 @@
          windows[2] = m_activeWindows[2];
      if (m_activeWindows[3] > 0)
          windows[3] = m_activeWindows[3];
@@ -299,7 +328,7 @@
  }
  
  int CShellMenu::Get_NumPlayers() {
-@@ -3570,7 +3606,7 @@
+@@ -3570,7 +3619,7 @@
      return count;
  }
  
@@ -308,7 +337,7 @@
      int stats[6];
      stats[0] = m_mpStats[player].kills;
      stats[1] = m_mpStats[player].teamKills;
-@@ -3587,7 +3623,7 @@
+@@ -3587,7 +3636,7 @@
              accuracy = 1.0f;
      }
      stats[5] = 100.0f * accuracy;

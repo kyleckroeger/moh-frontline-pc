@@ -94,6 +94,8 @@ Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the f
 | `logs\moh_frontline.log` | the log of the last run; `moh_frontline.1.log` to `.4.log` are the runs before it |
 | `logs\crash-DATE-TIME.dmp` | a crash dump, written when the game crashes; the newest five are kept |
 
+The memory card is a folder of GCI files, as Dolphin keeps one (`69-GMFE-MOHFLx000.gci` is a saved game, `69-GMFE-MOHFLprefs.gci` says which one to load at start), and the saves are written as the original writes them, in the GameCube's byte order: the save of a scripted run is byte for byte the original's in Dolphin, but for the file's date and a few header bytes. To move saves between the port and Dolphin, copy both files to or from Dolphin's `GC\USA\Card A` folder in its user folder (with Slot A set to a GCI folder, the default in recent versions). The port still reads the saves it wrote before, in its own byte order, and writes them the GameCube's way the next time the game saves.
+
 ### Known issues
 
 - No person has played the game through on the port yet, and nothing has been compared with the original. Expect problems.
