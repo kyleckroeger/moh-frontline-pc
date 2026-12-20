@@ -11,10 +11,27 @@
 
 namespace pc {
 
+// What a test run counts across restarts, so that frame numbers (--exit-after, --press, --frame-log,
+// --fingerprint, --dump-frames) and the level updates go on from where the last process stopped.
+struct RestartCounters {
+  int frames = 0;
+  int levelUpdates = 0;
+  double logWallMs = 0.0;  // --frame-log's last time and CPU time, which the next process's go on from
+  double logCpuMs = 0.0;
+};
+
 // Reads the block the last run left, if this process was started by one.
 void loadRestartState(const Options& options);
 
-void setRestartArguments(int argc, char** argv, const char* userPath);
+// The counters the last process left (zero in a first process).
+RestartCounters restartCounters();
+
+// supervise: a test run, where something waits for this process and reads its output. The process that
+// starts it (the first) then stays and waits for the next one, starts each one after it in turn, and ends
+// with the last one's exit code, so a harness sees one process from start to end, with all the output.
+// supervised: this process is one of those. counters: what to carry over.
+void setRestartArguments(int argc, char** argv, const char* userPath, bool supervise, bool supervised,
+                         RestartCounters (*counters)());
 
 // OSResetSystem's hook: the game goes back to boot, as after the GameCube's
 // reset. The process starts itself again with an empty block, so nothing is

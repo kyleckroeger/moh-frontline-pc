@@ -13,7 +13,8 @@ bool parseLevel(const std::string& text, int* mission, int* stage);
 
 void initStartLevel(const Options& options);
 
-// Game updates so far in levels in this process (for --frame-log); 0 before the first level starts.
+// Game updates so far in levels (for --frame-log), counted on across a level's end in test runs; 0 before
+// the first level starts.
 int levelUpdates();
 
 }  // namespace pc

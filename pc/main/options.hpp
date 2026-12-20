@@ -19,6 +19,7 @@ struct Options {
   bool audioStats = false;   // print the sound's timing every 10 s
   bool playSound = false;    // for tests: play sound even with --headless
   std::string restartState;  // the block the last run left (restart.cpp)
+  bool restartSupervised = false;  // a test run's first process started this one and waits for it
   std::string presses;       // scripted input (keyboard.hpp)
   int dumpEvery = 60;
   int exitAfter = 0;  // frames; 0 runs until the window closes
@@ -70,6 +71,7 @@ struct Options {
   std::string level;        // start this campaign level, skipping the menus (start_level.hpp)
   int endLevel = 0;         // end that level as completed after this many game updates
   int retryLevel = 0;       // or play it again
+  int killPlayer = 0;       // the player dies after this many game updates
   std::string frameLog;     // write each frame's time, CPU time and memory here (frame_log.hpp)
   std::string inputScript;  // play this route script on the pad, one step per pad update (parity.hpp)
   std::string trace;        // write the parity trace here (parity.hpp)

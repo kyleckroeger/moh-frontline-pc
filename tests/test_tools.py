@@ -209,6 +209,50 @@ class LevelSmoke(unittest.TestCase):
             self.assertGreater(stats["black"], 0)
 
 
+    TRACE = """PT 0 B
+PT 0 E gamestate from=0xffffffff to=0x0
+PT 0 E level mission=6 stage=1
+PT 0 E complete from=-1 to=0
+PT 1973 E level mission=1 stage=1
+PT 2010 E gamestate from=0x0 to=0x4
+PT 2311 E health from=100 to=0
+PT 2344 E death from=0 to=1
+PT 2524 E gamestate from=0x4 to=0x1
+PT 2525 E gamestate from=0x1 to=0x4
+PT 2525 E respawn from=1 to=0
+PT 2525 E health from=0 to=100
+PT 2610 E gamestate from=0x4 to=0x1
+PT 2610 E complete from=0 to=1
+PT 0 B
+PT 0 E level mission=6 stage=1
+PT 1969 E level mission=1 stage=1
+PT 1971 E gamestate from=0x0 to=0x2
+PT 2466 E level mission=1 stage=2
+PT 2601 E gamestate from=0x2 to=0x4
+"""
+
+    def test_transitions_read_from_the_trace(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "trace.txt")
+            path.write_text(self.TRACE)
+            programs = level_smoke.read_trace(str(path))
+        self.assertEqual(len(programs), 2)
+        self.assertTrue(level_smoke.check_transition("end", "1_1", programs)[0])
+        self.assertTrue(level_smoke.check_transition("death", "1_1", programs)[0])
+        self.assertTrue(level_smoke.check_transition("retry", "1_1", programs)[0])
+        self.assertFalse(level_smoke.check_transition("end", "1_1", programs[:1])[0])
+        self.assertFalse(level_smoke.check_transition("death", "1_2", programs)[0])
+        self.assertEqual(level_smoke.next_level("5_4"), "6_1")
+        self.assertEqual(level_smoke.next_level("6_2"), "1_1")
+
+    def test_transition_script_is_in_frame_order(self):
+        for t in ("end", "retry", "death"):
+            frames = [int(p.split(":")[0].split("-")[0])
+                      for p in level_smoke.transition_script(t, 5000, 600).split(",")]
+            self.assertEqual(frames, sorted(frames))
+            self.assertLess(frames[-1], 5000)
+
+
 class Golden(unittest.TestCase):
     def fingerprints(self, frames, change_at=None, what=1):
         """Made-up fp.txt contents; from change_at on, game memory (what=1) or the globals (what=2) differ."""
@@ -230,6 +274,33 @@ class Golden(unittest.TestCase):
             self.assertLess(frames[-1], golden.level_frames(level))
             self.assertLess(len(script), 16000)
         self.assertNotEqual(golden.golden_script("1_1"), golden.golden_script("1_2"))
+
+    def test_coverage_from_a_trace(self):
+        def f(x):
+            return "~%08x" % struct.unpack("<I", struct.pack("<f", x))[0]
+        lines = ["PT 0 B", "PT 10 E gamestate from=0x0 to=0x4"]
+        for i, (x, clip, reserve, grenades, hp) in enumerate(
+                [(0.0, 8, 20, 5, 100), (3.0, 6, 20, 5, 100), (6.0, 8, 18, 4, 90), (9.0, 8, 18, 4, 0)]):
+            u = 15 + 5 * i
+            lines.append("PT %d P x=%s y=%s z=%s yaw=%s pitch=%s vx=%s vy=%s vz=%s hp=100 flags=0x0 weapon=6 clip=%d "
+                         "reserve=%d" % (u, f(x), f(0.0), f(0.0), f(0.0), f(0.0), f(0.0), f(0.0), f(0.0), clip, reserve))
+            lines.append("PT %d W slot=6 clip=%d reserve=%d" % (u, clip, reserve))
+            lines.append("PT %d W slot=33 clip=1 reserve=%d" % (u, grenades - 1))
+            lines.append("PT %d A i=0 kind=4 id=7 team=1 x=%s y=%s z=%s hp=%s flags=0x0 status=0x0 target=-1"
+                         % (u, f(x + 10.0), f(0.0), f(0.0), f(float(hp))))
+        lines.append("PT 31 E health from=100 to=60")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "trace.txt")
+            path.write_text("\n".join(lines) + "\n")
+            c = golden.coverage(str(path))
+        self.assertEqual(c["shots"], 2)
+        self.assertEqual(c["reloads"], 1)
+        self.assertEqual(c["grenades"], 1)
+        self.assertEqual(c["distance_m"], 9.0)
+        self.assertEqual(c["ai_engaged"], 1)
+        self.assertEqual(c["ai_killed"], 1)
+        self.assertEqual(c["damage_taken"], 40)
+        self.assertIsNotNone(c["first_shot_frame"])
 
     def test_same_run_matches_and_a_change_is_found(self):
         with tempfile.TemporaryDirectory() as d:

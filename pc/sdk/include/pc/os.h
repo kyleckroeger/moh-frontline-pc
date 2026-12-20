@@ -85,6 +85,10 @@ void pcOSAddLockstepClock(OSTime (*due)(void), void (*fire)(void));
  * that thread's host thread id, to print where it is. */
 void pcOSSetStallHook(void (*hook)(unsigned long hostThreadId));
 
+/* No more stall reports: the game thread has left the game for good (a test
+ * run's first process waiting for the next one, pc/main/restart.cpp). */
+void pcOSStopStallReports(void);
+
 /* What OSResetSystem does: the GameCube goes back to boot (the reset button,
  * B+X+START, the memory card screen's "manage the card" choice), so the host
  * starts the game again from nothing. Without a hook, the process exits. The

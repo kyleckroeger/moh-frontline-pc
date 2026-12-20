@@ -132,12 +132,15 @@
      while (true) {
          float delta = GetFrameDelta();
          g_frameNum++;
-@@ -715,6 +757,12 @@
+@@ -715,6 +757,15 @@
              g_ProfileBins[0].m_time += OSGetTick();
              g_ProfileBins[0].m_count++;
              PROFILE_UPDATE();
 +            const int pcEnd = pcEndLevel();  // PC: --end-level and --retry-level, as the script's EndLevel does
-+            if (pcEnd >= 0 && !(g_uiGameState & 1)) {
++            if (pcEnd == 2 && g_scene.GetPlayer(0)) {
++                // --kill-player: a fall from a great height, as UpdatePosition reports one (player.cpp)
++                g_scene.GetPlayer(0)->TriggerScriptEvent(232, (void*)1000, false);
++            } else if (pcEnd >= 0 && pcEnd < 2 && !(g_uiGameState & 1)) {
 +                g_Shell.m_complete = pcEnd;
 +                DestroyBuddyDataStructures();
 +                g_uiGameState |= 1;

@@ -2,7 +2,7 @@
 #define PC_LEVEL_H
 
 /* PC-only test options for starting and ending campaign levels
- * (pc/main/start_level.cpp; --level, --end-level, --retry-level).
+ * (pc/main/start_level.cpp; --level, --end-level, --retry-level, --kill-player).
  *
  * The campaign is six missions of 4, 3, 3, 3, 4 and 2 stages, numbered as the
  * game does (CShellMenu::GetNextLevel): play starts at mission 6 (D-Day), then
@@ -25,7 +25,7 @@ typedef const char* (*PCLevelNameFn)(int mission, int stage);
 BOOL pcStartLevel(PCLevelNameFn name, int* mission, int* stage);
 
 /* Called once per game update in a level: 1 to end the level as completed, 0
- * to play it again, -1 to go on. */
+ * to play it again, 2 to kill the player (--kill-player), -1 to go on. */
 int pcEndLevel(void);
 
 #ifdef __cplusplus

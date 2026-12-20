@@ -1,5 +1,6 @@
 #include "restart.hpp"
 
+#include <pc/os.h>
 #include <pc/restart.h>
 
 #include <cerrno>
@@ -11,11 +12,29 @@
 #include <vector>
 
 #include <windows.h>
+#include <psapi.h>
 
 namespace {
 alignas(32) unsigned char g_block[PC_RESTART_BLOCK_SIZE];
 std::vector<std::string> g_arguments;
 std::string g_statePath;
+bool g_supervise = false;  // a test run: wait for the next process (restart.hpp)
+bool g_supervised = false; // this process is one a test run's first process started
+pc::RestartCounters g_counters;
+pc::RestartCounters (*g_countersNow)() = nullptr;
+
+// After the block in the state file: what a test run counts across restarts.
+struct Trailer {
+  char magic[8];
+  int frames;
+  int levelUpdates;
+  double logWallMs;
+  double logCpuMs;
+};
+constexpr char kTrailerMagic[8] = {'P', 'C', 'R', 'S', 'T', 'C', 'N', '2'};
+
+// What a supervised process's exit code says: it ended a level, and the first process starts the next.
+constexpr DWORD kRestartExitCode = 0x52535452;  // "RSTR"
 
 // One argument as the C runtime's command-line parser reads it back.
 std::string quoted(const std::string& argument) {
@@ -47,21 +66,38 @@ void loadRestartState(const Options& options) {
   if (std::fread(g_block, 1, sizeof g_block, f) != sizeof g_block) {
     std::memset(g_block, 0, sizeof g_block);
   }
+  Trailer trailer{};
+  if (std::fread(&trailer, 1, sizeof trailer, f) == sizeof trailer &&
+      std::memcmp(trailer.magic, kTrailerMagic, sizeof kTrailerMagic) == 0) {
+    g_counters.frames = trailer.frames;
+    g_counters.levelUpdates = trailer.levelUpdates;
+    g_counters.logWallMs = trailer.logWallMs;
+    g_counters.logCpuMs = trailer.logCpuMs;
+  }
   std::fclose(f);
   std::error_code ec;
   std::filesystem::remove(options.restartState, ec);
 }
 
-void setRestartArguments(int argc, char** argv, const char* userPath) {
+void setRestartArguments(int argc, char** argv, const char* userPath, bool supervise, bool supervised,
+                         RestartCounters (*counters)()) {
   for (int i = 0; i < argc; ++i) {
     if (std::strcmp(argv[i], "--restart-state") == 0) {
       ++i;
       continue;
     }
+    if (std::strcmp(argv[i], "--restart-supervised") == 0) {
+      continue;
+    }
     g_arguments.emplace_back(argv[i]);
   }
   g_statePath = (std::filesystem::path(userPath) / "restart.bin").string();
+  g_supervise = supervise;
+  g_supervised = supervised;
+  g_countersNow = counters;
 }
+
+RestartCounters restartCounters() { return g_counters; }
 
 void resetGame() {
   std::memset(g_block, 0, sizeof g_block);
@@ -76,15 +112,31 @@ void* pcRestartBlock(void) { return g_block; }
 
 void pcRestartGame(void) {
   std::FILE* f = std::fopen(g_statePath.c_str(), "wb");
-  const bool saved = f != nullptr && std::fwrite(g_block, 1, sizeof g_block, f) == sizeof g_block;
+  Trailer trailer{};
+  std::memcpy(trailer.magic, kTrailerMagic, sizeof kTrailerMagic);
+  if (g_countersNow != nullptr) {
+    const pc::RestartCounters now = g_countersNow();
+    trailer.frames = now.frames;
+    trailer.levelUpdates = now.levelUpdates;
+    trailer.logWallMs = now.logWallMs;
+    trailer.logCpuMs = now.logCpuMs;
+  }
+  const bool saved = f != nullptr && std::fwrite(g_block, 1, sizeof g_block, f) == sizeof g_block &&
+                     std::fwrite(&trailer, 1, sizeof trailer, f) == sizeof trailer;
   if (f == nullptr || std::fclose(f) != 0 || !saved) {
     std::fprintf(stderr, "can't write %s: %s\n", g_statePath.c_str(), std::strerror(errno));
     std::fflush(nullptr);
     std::_Exit(1);
   }
+  std::fflush(nullptr);
+  if (g_supervised) {
+    std::_Exit(static_cast<int>(kRestartExitCode));  // the first process starts the next one
+  }
   std::vector<std::string> args = g_arguments;
   args.insert(args.begin() + 1, {"--restart-state", g_statePath});
-  std::fflush(nullptr);
+  if (g_supervise) {
+    args.insert(args.begin() + 1, "--restart-supervised");
+  }
   // _execv would split arguments at spaces, and paths have them.
   std::string line;
   for (const std::string& a : args) {
@@ -92,16 +144,38 @@ void pcRestartGame(void) {
     line += quoted(a);
   }
   char self[32768];
-  STARTUPINFOA startup{};
-  startup.cb = sizeof startup;
-  PROCESS_INFORMATION process{};
-  if (GetModuleFileNameA(nullptr, self, sizeof self) != 0 &&
-      CreateProcessA(self, line.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process)) {
-    std::_Exit(0);
+  if (GetModuleFileNameA(nullptr, self, sizeof self) == 0) {
+    std::fprintf(stderr, "GetModuleFileName failed: error %lu\n", GetLastError());
+    std::fflush(nullptr);
+    std::_Exit(1);
   }
-  std::fprintf(stderr, "CreateProcess failed: error %lu\n", GetLastError());
-  std::fflush(nullptr);
-  std::_Exit(1);
+  for (;;) {
+    STARTUPINFOA startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION process{};
+    std::string command = line;  // CreateProcess may write to it
+    if (!CreateProcessA(self, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process)) {
+      std::fprintf(stderr, "CreateProcess failed: error %lu\n", GetLastError());
+      std::fflush(nullptr);
+      std::_Exit(1);
+    }
+    CloseHandle(process.hThread);
+    if (!g_supervise) {
+      std::_Exit(0);
+    }
+    // A test run: whatever runs it waits for this process, and reads its output, so it stays until the game
+    // ends, out of the way (its memory paged out), and ends with the game's exit code. Each level end starts
+    // the next process from here, so there are never more than two.
+    pcOSStopStallReports();
+    EmptyWorkingSet(GetCurrentProcess());
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hProcess);
+    if (code != kRestartExitCode) {
+      std::_Exit(static_cast<int>(code));
+    }
+  }
 }
 
 }  // extern "C"

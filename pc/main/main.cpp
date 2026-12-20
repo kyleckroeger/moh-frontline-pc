@@ -482,14 +482,22 @@ int main(int argc, char** argv) {
                                               nullptr));
   }
 
-  pc::setRestartArguments(argc, argv, info.userPath);
+  pc::setRestartArguments(argc, argv, info.userPath, !interactive, g_options.restartSupervised, [] {
+    pc::RestartCounters now;
+    now.frames = g_frames;
+    now.levelUpdates = pc::levelUpdates();
+    pc::lastFrameLogTimes(&now.logWallMs, &now.logCpuMs);
+    return now;
+  });
   pc::loadRestartState(g_options);
+  g_frames = pc::restartCounters().frames;  // a test run's frames go on across a level's end
   pcOSSetResetHook(pc::resetGame);
   pc::initStartLevel(g_options);
   if (!pc::initParity(g_options, !g_options.restartState.empty())) {
     quit(2);
   }
-  pc::initFrameLog(g_options.frameLog);
+  pc::initFrameLog(g_options.frameLog, !g_options.restartState.empty(), pc::restartCounters().logWallMs,
+                   pc::restartCounters().logCpuMs);
   if (g_options.blendTest.empty()) {
     pc::initFrameDump(g_options.dumpDir, g_options.dumpEvery);
   }

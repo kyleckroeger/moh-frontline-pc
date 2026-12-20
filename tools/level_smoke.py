@@ -3,7 +3,7 @@
 
     python3 tools/level_smoke.py --exe /mnt/c/.../moh_frontline.exe --disc 'C:\\...\\disc.iso' \\
         --runs /mnt/c/.../level-runs [--template /mnt/c/.../user-template] [--levels 1,2,6_1...] \\
-        [--frames 4000] [--jobs 4] [--dump-every 500] [--extra '--end-level 600']
+        [--frames 4000] [--jobs 4] [--dump-every 500] [--transition end,retry,death] [--at 600]
 
 Run from WSL: the .exe runs through Windows interop, headless (no window, no sound) and with --lockstep, so a
 run is reproducible and as fast as the PC allows. The run folder (--runs) must be on a Windows drive. Each level
@@ -19,6 +19,22 @@ dumped frame, how much of it is black or magenta.
 
 The input script: after the level starts, A every 100 frames for a while (intro and objective screens), then
 the main stick forward, a turn left every 150 frames, a strafe every 400, and fire (Mouse1) every 45.
+
+Transitions (--transition, a list; each gets RUNS/<transition>/<level>/ and its own summary), --at N game updates
+into the level (default 600):
+- end: --end-level N, the level won. Then A and START in turn, every 100 frames: the results, the memory card
+  save (the codename screen's own name, MOHFL, and SEND), the next level's briefing. Passes when the next level in
+  the campaign (5_4: 6_1 again, as GetNextLevel says) starts and plays. A level end starts the game's process again
+  (pc/main/restart.cpp); in a test run the first process waits for the next, so each run is two processes.
+  Then save and load: a second run, RUNS/end/<level>/load/, boots the game with the first run's user folder, no
+  --level, A every 150 frames: the boot loads the save from the card (the level won, complete) and the main menu's
+  first choice, Next Mission, starts the next level. Passes when it does.
+- retry: --retry-level N, the level lost and played again, in the same process. Passes when it starts again and
+  plays.
+- death: --kill-player N, a fatal fall. Passes when the player dies, the level starts again (in the same process)
+  and the player is back with full health.
+Each run writes the parity trace's events (--trace; trace.txt), which say what the game did: the level, the game
+state (2: menus, 4: playing, 1: ending the level), the player's death and return, a level won.
 """
 
 import argparse
@@ -42,6 +58,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAMPAIGN = ["6_1", "6_2", "1_1", "1_2", "1_3", "1_4", "2_1", "2_2", "2_3", "3_1",
             "3_2", "3_3", "4_1", "4_2", "4_3", "5_1", "5_2", "5_3", "5_4"]
 
+START = 150  # where scripts start: past loading (the first update in a level is near frame 105)
+
 CRASH = re.compile(r"^(Access violation at address|Exception 0x|Aborted)")
 STALL = "lockstep: the game hasn't waited"
 
@@ -59,7 +77,7 @@ def windows_path(path):
     return subprocess.run(["wslpath", "-w", path], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def press_script(frames, start=150):
+def press_script(frames, start=START):
     """The scripted input, from `start`: presented frames; a press lasts 6, FROM-TO holds."""
     p = []
     for f in range(start, min(frames, start + 1200), 100):
@@ -150,18 +168,140 @@ def percentile(values, p):
     return s[min(len(s) - 1, int(round(p / 100 * (len(s) - 1))))]
 
 
-def run_level(args, level, presses):
-    run = os.path.join(args.runs, level)
+def transition_script(transition, frames, at):
+    """The input for a transition test: the usual script up to the event, then, after a level end, A and START in
+    turn every 100 frames through the results, the save (the codename screen starts on SEND with the name MOHFL;
+    START is SEND too, should an A have typed a letter) and the next briefing."""
+    event = START + at  # the level starts near frame 105: a little after the event
+    if transition != "end":
+        return press_script(frames)
+    p = [x for x in press_script(event).split(",") if x]
+    for f in range(event + 50, frames, 100):
+        p.append("%d:a" % f)
+        if f + 50 < frames:
+            p.append("%d:start" % (f + 50))
+    return ",".join(p)
+
+
+def load_script(frames):
+    """Booting with a save: A every 150 frames through the movies, the main menu's Next Mission and the briefing."""
+    return ",".join("%d:a" % f for f in range(300, frames, 150))
+
+
+def read_trace(path):
+    """The parity trace's events (pc/parity/parity_trace.cpp): a list per process (a level's end starts the game
+    again), each a list of (update, what, {key: value})."""
+    programs = []
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                p = line.split()
+                if len(p) < 3 or p[0] != "PT":
+                    continue
+                if p[2] == "B":
+                    programs.append([])
+                elif p[2] == "E" and programs and len(p) >= 4:
+                    values = dict(kv.split("=", 1) for kv in p[4:] if "=" in kv)
+                    programs[-1].append((int(p[1]), p[3], values))
+    except OSError:
+        pass
+    return programs
+
+
+def next_level(level):
+    """The level the campaign goes on to (CShellMenu::GetNextLevel): after 5_4, 6_1 again."""
+    return CAMPAIGN[(CAMPAIGN.index(level) + 1) % len(CAMPAIGN)]
+
+
+def plays(events, level, after=-1):
+    """The update at which `level` is played (game state 4) after event index `after`, or None."""
+    current = None
+    for i, (update, what, v) in enumerate(events):
+        if what == "level":
+            current = "%s_%s" % (v["mission"], v["stage"])
+        elif what == "gamestate" and i > after and current == level and int(v["to"], 16) & 4:
+            return i
+    return None
+
+
+def check_transition(transition, level, programs):
+    """Whether the trace shows the transition working: (passed, what happened)."""
+    events = [e for program in programs for e in program]
+    start = plays(events, level)
+    if start is None:
+        return False, "the level never played"
+    if transition == "end":
+        won = next((i for i, e in enumerate(events) if i > start and e[1] == "complete" and e[2].get("to") == "1"),
+                   None)
+        if won is None:
+            return False, "the level never ended won"
+        if len(programs) < 2:
+            return False, "the level ended but the game didn't start again"
+        nxt = next_level(level)
+        at = plays(events, nxt, won)
+        if at is None:
+            return False, "won; %d processes; %s never played" % (len(programs), nxt)
+        return True, "won; the game started again; %s plays" % nxt
+    if transition == "retry":
+        ended = next((i for i, e in enumerate(events) if i > start and e[1] == "gamestate"
+                      and int(e[2]["to"], 16) & 1), None)
+        if ended is None:
+            return False, "the level never ended"
+        if plays(events, level, ended) is None:
+            return False, "ended; never played again"
+        return True, "ended; %s plays again%s" % (level, "" if len(programs) == 1 else " (%d processes)" % len(programs))
+    if transition == "death":
+        died = next((i for i, e in enumerate(events) if i > start and e[1] == "death"), None)
+        if died is None:
+            return False, "the player never died"
+        back = next((i for i, e in enumerate(events) if i > died and e[1] == "respawn"), None)
+        if back is None:
+            return False, "died; never came back"
+        health = [e[2]["to"] for e in events[back:] if e[1] == "health"]
+        if plays(events, level, died) is None:
+            return False, "died; the level never played again"
+        return True, "died; the level started again with %s health" % (health[0] if health else "full")
+    raise ValueError(transition)
+
+
+def check_load(level, programs):
+    """The boot with the save: the card's progress says the level was won, and the next level plays."""
+    if not programs:
+        return False, "no trace"
+    events = programs[0]
+    current, loaded = None, None
+    for i, (update, what, v) in enumerate(events):
+        if what == "level":
+            current = "%s_%s" % (v["mission"], v["stage"])
+        elif what == "complete" and v.get("to") == "1" and loaded is None:
+            loaded = i if current == level else -1
+    won = loaded is not None and loaded >= 0
+    if not won:
+        return False, "the save didn't load as %s won" % level
+    nxt = next_level(level)
+    if plays(events, nxt, loaded) is None:
+        return False, "loaded; %s never played" % nxt
+    return True, "loaded %s won; %s plays" % (level, nxt)
+
+
+def run_level(args, level, presses, run=None, extra=(), with_level=True, template=None, frames=None):
+    run = run or os.path.join(args.runs, level)
+    frames = frames or args.frames
     shutil.rmtree(run, ignore_errors=True)
     os.makedirs(os.path.join(run, "dump"))
-    if args.template:
-        shutil.copytree(args.template, os.path.join(run, "user"))
+    template = template or args.template
+    if template:
+        shutil.copytree(template, os.path.join(run, "user"))
     else:
         os.makedirs(os.path.join(run, "user"))
     run_win = windows_path(run)
-    cmd = [args.exe, "--headless", "--lockstep", "--user", run_win + "\\user", "--level", level,
-           "--exit-after", str(args.frames), "--frame-log", run_win + "\\frames.csv",
-           "--dump-frames", run_win + "\\dump", "--dump-every", str(args.dump_every), "--press", presses]
+    cmd = [args.exe, "--headless", "--lockstep", "--user", run_win + "\\user"]
+    cmd += ["--level", level] if with_level else []
+    cmd += ["--exit-after", str(frames), "--frame-log", run_win + "\\frames.csv",
+            "--dump-frames", run_win + "\\dump", "--dump-every", str(args.dump_every), "--press", presses]
+    if args.transition_tests:
+        cmd += ["--trace", run_win + "\\trace.txt", "--trace-every", "100000"]
+    cmd += list(extra)
     cmd += args.extra.split() if args.extra else []
     cmd.append(args.disc)
     start = time.monotonic()
@@ -285,6 +425,10 @@ def main():
     ap.add_argument("--timeout", type=float, default=900, help="seconds before a run is ended")
     ap.add_argument("--no-input", action="store_true", help="no scripted input (the game idles)")
     ap.add_argument("--extra", default="", help="more options for the game")
+    ap.add_argument("--transition", default="", help="transition tests, comma-separated: end (with save and load), "
+                    "retry, death")
+    ap.add_argument("--at", type=int, default=600, help="game updates into the level for the transition")
+    ap.add_argument("--load-frames", type=int, default=5000, help="frames for the boot with the save")
     args = ap.parse_args()
     args.exe_wsl = os.path.abspath(args.exe)
     args.runs = os.path.abspath(args.runs)
@@ -293,20 +437,95 @@ def main():
     if args.no_input:
         presses = "%d:lookleft" % (args.frames + 100)  # scripted, so the real keyboard and mouse stay out
     os.makedirs(args.runs, exist_ok=True)
+    transitions = [t.strip() for t in args.transition.split(",") if t.strip()] if args.transition else []
+    for t in transitions:
+        if t not in TRANSITIONS:
+            ap.error("not a transition: %s (%s)" % (t, ", ".join(TRANSITIONS)))
+    args.transition_tests = bool(transitions)
+    if not transitions:
+        results = run_all(args, levels, lambda level: run_level(args, level, presses))
+        write_summary(args.runs, results, summary(results))
+        return
+    root = args.runs
+    failed = 0
+    for t in transitions:
+        args.runs = os.path.join(root, t)
+        os.makedirs(args.runs, exist_ok=True)
+        results = run_all(args, levels, lambda level, t=t: run_transition(args, level, t))
+        failed += sum(1 for r in results if not r["passed"])
+        write_summary(args.runs, results, summary(results) + "\n" + transition_summary(t, results))
+    sys.exit(1 if failed else 0)
+
+
+TRANSITIONS = ("end", "retry", "death")
+
+
+def run_all(args, levels, one):
     results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(args.jobs, 4))) as pool:
-        futures = {pool.submit(run_level, args, level, presses): level for level in levels}
+        futures = {pool.submit(one, level): level for level in levels}
         for fut in concurrent.futures.as_completed(futures):
             r = fut.result()
             results.append(r)
-            print("%s: %s, %d frames, %s" % (r["level"], "started" if r["loaded"] else "did not start", r["frames"],
-                                             "crash" if r["crash"] else "hang" if r["stall"] else "ok"), flush=True)
+            print("%s: %s, %d frames, %s%s" % (
+                r["level"], "started" if r["loaded"] else "did not start", r["frames"],
+                "crash" if r["crash"] else "hang" if r["stall"] else "ok",
+                "" if "passed" not in r else "; %s: %s" % ("passed" if r["passed"] else "FAILED", r["what"])),
+                flush=True)
     results.sort(key=lambda r: r["index"])
-    with open(os.path.join(args.runs, "summary.json"), "w") as f:
+    return results
+
+
+def write_summary(runs, results, text):
+    with open(os.path.join(runs, "summary.json"), "w") as f:
         json.dump(results, f, indent=1)
-    with open(os.path.join(args.runs, "summary.md"), "w") as f:
-        f.write(summary(results))
-    print(summary(results))
+    with open(os.path.join(runs, "summary.md"), "w") as f:
+        f.write(text)
+    print(text)
+
+
+def run_transition(args, level, transition):
+    at = args.at
+    flag = {"end": "--end-level", "retry": "--retry-level", "death": "--kill-player"}[transition]
+    r = run_level(args, level, transition_script(transition, args.frames, at), extra=[flag, str(at)])
+    run = os.path.join(args.runs, level)
+    ok = not r["crash"] and not r["stall"] and not r.get("timed_out")
+    passed, what = check_transition(transition, level, read_trace(os.path.join(run, "trace.txt")))
+    r["passed"], r["what"] = passed and ok, what if ok else "crash or hang; " + what
+    r["transition_passed"] = r["passed"]
+    if transition == "end":
+        # Save and load: boot with the user folder the level end saved to.
+        user = os.path.join(run, "user")
+        for name in ("restart.bin",):
+            if os.path.exists(os.path.join(user, name)):
+                os.remove(os.path.join(user, name))
+        saves = [n for n in os.listdir(os.path.join(user, "USA", "Card A"))
+                 if n.endswith(".gci")] if os.path.isdir(os.path.join(user, "USA", "Card A")) else []
+        load = run_level(args, level, load_script(args.load_frames), run=os.path.join(run, "load"),
+                         with_level=False, template=user, frames=args.load_frames)
+        lok = not load["crash"] and not load["stall"] and not load.get("timed_out")
+        lpassed, lwhat = check_load(level, read_trace(os.path.join(run, "load", "trace.txt")))
+        r["saves"] = saves
+        r["load_passed"] = lpassed and lok and bool(saves)
+        r["load_what"] = (lwhat if lok else "crash or hang; " + lwhat) if saves else "no save on the card"
+        r["passed"] = r["passed"] and r["load_passed"]
+    with open(os.path.join(run, "result.json"), "w") as f:
+        json.dump(r, f, indent=1)
+    return r
+
+
+def transition_summary(transition, results):
+    out = ["| # | Level | %s | %s |" % (transition, "Save and load" if transition == "end" else ""),
+           "|---|---|---|---|"]
+    for r in results:
+        out.append("| %d | %s | %s: %s | %s |" % (
+            r["index"], r["level"], "pass" if r.get("transition_passed") else "FAIL",
+            r.get("what"), ("%s: %s" % ("pass" if r.get("load_passed") else "FAIL", r.get("load_what")))
+            if transition == "end" else ""))
+    passed = sum(1 for r in results if r.get("passed"))
+    out.append("")
+    out.append("%s: %d of %d levels passed" % (transition, passed, len(results)))
+    return "\n".join(out) + "\n"
 
 
 if __name__ == "__main__":

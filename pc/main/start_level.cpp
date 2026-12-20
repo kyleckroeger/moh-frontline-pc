@@ -2,6 +2,8 @@
 
 #include <pc/level.h>
 
+#include "restart.hpp"
+
 #include <cstdio>
 #include <cstdlib>
 
@@ -23,6 +25,7 @@ int g_mission = -1;  // -1: no --level; 0: list
 int g_stage = 0;
 int g_endAfter = 0;    // --end-level: game updates into the level
 int g_retryAfter = 0;  // --retry-level
+int g_killAfter = 0;   // --kill-player
 int g_updates = 0;
 bool g_started = false;  // --level started this process's level
 
@@ -56,6 +59,7 @@ bool parseLevel(const std::string& text, int* mission, int* stage) {
 }
 
 void initStartLevel(const Options& options) {
+  g_updates = restartCounters().levelUpdates;  // a test run counts on across a level's end
   // A process the game started again (a level ended) goes on as the game says.
   if (options.level.empty() || !options.restartState.empty()) {
     return;
@@ -63,6 +67,7 @@ void initStartLevel(const Options& options) {
   parseLevel(options.level, &g_mission, &g_stage);
   g_endAfter = options.endLevel;
   g_retryAfter = options.retryLevel;
+  g_killAfter = options.killPlayer;
 }
 
 int levelUpdates() { return g_updates; }
@@ -105,6 +110,10 @@ int pcEndLevel(void) {
   if (g_retryAfter != 0 && g_updates == g_retryAfter) {
     std::fprintf(stderr, "--retry-level: playing the level again after %d updates\n", g_updates);
     return 0;
+  }
+  if (g_killAfter != 0 && g_updates == g_killAfter) {
+    std::fprintf(stderr, "--kill-player: the player falls to his death after %d updates\n", g_updates);
+    return 2;
   }
   return -1;
 }

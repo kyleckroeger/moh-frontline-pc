@@ -36,6 +36,7 @@ std::atomic<OSTime> g_now{kStart};
 std::vector<Clock> g_clocks;  // guarded by System::lock
 std::atomic<bool> g_on{false};  // System::lockstep, readable without the lock
 std::atomic<void (*)(unsigned long)> g_stallHook{nullptr};
+std::atomic<bool> g_stallReports{true};
 
 OSTime now() { return g_now.load(std::memory_order_relaxed); }
 
@@ -65,7 +66,7 @@ void run() {
       bool reported = false;
       while (!quiet(s)) {
         s.quiet.wait_for(lk, std::chrono::milliseconds(2));
-        if (!reported && std::chrono::steady_clock::now() - since > std::chrono::seconds(5)) {
+        if (!reported && g_stallReports && std::chrono::steady_clock::now() - since > std::chrono::seconds(5)) {
           report(s, "the game hasn't waited for 5 s");
           reported = true;
           const auto hook = g_stallHook.load();
@@ -118,6 +119,8 @@ extern "C" void pcOSSetLockstep(void) {
 }
 
 extern "C" void pcOSSetStallHook(void (*hook)(unsigned long)) { g_stallHook = hook; }
+
+extern "C" void pcOSStopStallReports(void) { g_stallReports = false; }
 
 extern "C" BOOL pcOSIsLockstep(void) { return g_on.load(); }
 

@@ -149,6 +149,8 @@ first run (README: Controls).
                      script does, and go on to the results screen
   --retry-level N    for tests, with --level: end the level after N game updates and play it again, as
                      after dying
+  --kill-player N    for tests, with --level: after N game updates the player falls to his death, as from
+                     a great height, and the game goes on as it does after any death
   --frame-log FILE   for tests: write each presented frame's time, the process's CPU time and memory, and
                      the game updates into a --level level, to FILE as CSV
   --input-script FILE  for parity tests: play the decomp's route script FILE (research/movies/route_*.txt)
@@ -298,6 +300,8 @@ Options parseOptions(int argc, char** argv) {
       o.presses = value();
     } else if (arg == "--restart-state") {  // internal: restart.cpp passes it
       o.restartState = value();
+    } else if (arg == "--restart-supervised") {  // internal: restart.cpp passes it in test runs
+      o.restartSupervised = true;
     } else if (arg == "--headless") {
       o.headless = true;
     } else if (arg == "--fullscreen") {
@@ -478,6 +482,8 @@ Options parseOptions(int argc, char** argv) {
       o.endLevel = number();
     } else if (arg == "--retry-level") {
       o.retryLevel = number();
+    } else if (arg == "--kill-player") {
+      o.killPlayer = number();
     } else if (arg == "--input-script") {
       o.inputScript = value();
     } else if (arg == "--trace") {
@@ -520,8 +526,8 @@ Options parseOptions(int argc, char** argv) {
       o.disc = env;
     }
   }
-  if ((o.endLevel != 0 || o.retryLevel != 0) && o.level.empty()) {
-    fail("%s", "--end-level and --retry-level need --level");
+  if ((o.endLevel != 0 || o.retryLevel != 0 || o.killPlayer != 0) && o.level.empty()) {
+    fail("%s", "--end-level, --retry-level and --kill-player need --level");
   }
   if (!o.blendTest.empty() && (o.dumpDir.empty() || o.headless)) {
     fail("%s", "--blend-test needs --dump-frames DIR, and a window");

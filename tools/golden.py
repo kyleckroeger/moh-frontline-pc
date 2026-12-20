@@ -23,6 +23,7 @@ import argparse
 import bisect
 import concurrent.futures
 import hashlib
+import json
 import os
 import random
 import shutil
@@ -238,6 +239,122 @@ def run_level(args, exe, level, run, frames, extra=(), stop=None):
     except OSError:
         result["fps"] = {}
     return result
+
+
+# Coverage: what a level's script gets the player to do, from the parity trace (pc/parity/parity_trace.cpp).
+
+GRENADE_SLOTS = (33, 34)  # the hand grenades' weapon slots (in 1_1, 2_1, 4_2 the player is given a few)
+TRACE_EVERY = 5  # updates between state records in a coverage run
+MET_M = 25.0  # an enemy this close (in metres, across the ground) counts as met
+
+
+def float_bits(text):
+    """A trace float, ~ and its IEEE bits in hex."""
+    return struct.unpack("<f", struct.pack("<I", int(text.lstrip("~"), 16)))[0]
+
+
+def play_frames(frames_csv):
+    """frames.csv: the first frame at which each count of level updates is reached."""
+    first = {}
+    try:
+        with open(frames_csv) as f:
+            header = f.readline().strip().split(",")
+            col = header.index("level_updates")
+            for line in f:
+                p = line.split(",")
+                n = int(p[col])
+                if n not in first:
+                    first[n] = int(p[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    return first
+
+
+def coverage(trace_path, frames_csv=None):
+    """What the player did in a run: first shot, shots, reloads, grenades, distance, AI met and killed, damage."""
+    first_frame = play_frames(frames_csv) if frames_csv else {}
+    play_start = None
+    out = {"first_shot_frame": None, "shots": 0, "reloads": 0, "grenades": 0, "distance_m": 0.0,
+           "ai_engaged": 0, "ai_killed": 0, "damage_taken": 0, "deaths": 0, "first_damage_frame": None}
+    slots = {}
+    last_pos = None
+    engaged, killed, alive = set(), set(), {}
+
+    def frame_of(update):
+        if play_start is None:
+            return None
+        n = update - play_start
+        while n > 0 and n not in first_frame:
+            n -= 1
+        return first_frame.get(n, n + START)
+
+    try:
+        f = open(trace_path, errors="replace")
+    except OSError:
+        return None
+    with f:
+        for line in f:
+            p = line.split()
+            if len(p) < 3 or p[0] != "PT":
+                continue
+            update, kind = int(p[1]), p[2]
+            if kind == "B":
+                play_start, last_pos, slots = None, None, {}
+                continue
+            if kind == "E":
+                if p[3] == "gamestate" and play_start is None and int(p[5].split("=")[1], 16) & 4:
+                    play_start = update
+                elif p[3] == "health":
+                    a, b = int(p[4].split("=")[1]), int(p[5].split("=")[1])
+                    if b < a and play_start is not None:
+                        out["damage_taken"] += a - b
+                        if out["first_damage_frame"] is None:
+                            out["first_damage_frame"] = frame_of(update)
+                elif p[3] == "death":
+                    if p[5] == "to=1":
+                        out["deaths"] += 1
+                    last_pos = None
+                continue
+            if play_start is None:
+                continue
+            v = dict(kv.split("=", 1) for kv in p[3:] if "=" in kv)
+            if kind == "P":
+                pos = (float_bits(v["x"]), float_bits(v["y"]))
+                if last_pos is not None and int(v["flags"], 16) & 1 == 0:
+                    step = ((pos[0] - last_pos[0]) ** 2 + (pos[1] - last_pos[1]) ** 2) ** 0.5
+                    if step < 20.0:  # not a respawn or a scripted move
+                        out["distance_m"] += step
+                last_pos = pos
+            elif kind == "W":
+                slot, clip, reserve = int(v["slot"]), int(v["clip"]), int(v["reserve"])
+                was = slots.get(slot)
+                if was is not None:
+                    total, was_total = clip + reserve, was[0] + was[1]
+                    if slot in GRENADE_SLOTS:
+                        out["grenades"] += max(0, was_total - total)
+                    else:
+                        if clip > was[0] and reserve < was[1]:
+                            out["reloads"] += 1
+                        used = max(0, was_total - total)
+                        if used:
+                            out["shots"] += used
+                            if out["first_shot_frame"] is None:
+                                out["first_shot_frame"] = frame_of(update)
+                slots[slot] = (clip, reserve)
+            elif kind == "A" and v["team"] == "1" and v["kind"] in ("4", "7"):  # an enemy soldier or tank
+                ident = v["id"]
+                hp = float_bits(v["hp"])
+                if hp > 0:
+                    alive[ident] = True
+                    if last_pos is not None and ((float_bits(v["x"]) - last_pos[0]) ** 2 +
+                                                 (float_bits(v["y"]) - last_pos[1]) ** 2) ** 0.5 < MET_M:
+                        engaged.add(ident)
+                elif alive.get(ident):
+                    killed.add(ident)
+    out["ai_engaged"] = len(engaged)
+    out["ai_killed"] = len(killed)
+    out["distance_m"] = round(out["distance_m"], 1)
+    return out
 
 
 # Symbol-aware differences between two dumps (--reference-exe).
@@ -470,7 +587,7 @@ def explain(args, level, frames, frame):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("action", choices=("record", "check", "script"))
+    ap.add_argument("action", choices=("record", "check", "script", "coverage"))
     ap.add_argument("--exe", help="moh_frontline.exe, a WSL path on a Windows drive")
     ap.add_argument("--disc", help="the disc image, as a Windows path")
     ap.add_argument("--runs", help="folder for the runs, on a Windows drive (WSL path)")
@@ -500,6 +617,8 @@ def main():
     os.makedirs(args.runs, exist_ok=True)
     os.makedirs(args.golden, exist_ok=True)
     start = time.monotonic()
+    if args.action == "coverage":
+        return coverage_runs(args, levels)
 
     def one(level):
         if args.action == "record":
@@ -551,6 +670,45 @@ def main():
                                              "recorded" if args.action == "record" else "identical",
                                              time.monotonic() - start))
     return 1 if failed else 0
+
+
+COVERAGE_COLUMNS = (("first_shot_frame", "First shot"), ("shots", "Rounds"), ("reloads", "Reloads"),
+                    ("grenades", "Grenades"), ("distance_m", "Distance (m)"), ("ai_engaged", "Enemies met"),
+                    ("ai_killed", "Enemies killed"), ("damage_taken", "Damage taken"), ("first_damage_frame", "First hit"),
+                    ("deaths", "Deaths"))
+
+
+def coverage_runs(args, levels):
+    """Plays each level's script with the parity trace and reports what the player did (coverage)."""
+    def one(level):
+        frames = args.frames or level_frames(level)
+        run = os.path.join(args.runs, level)
+        run_win = windows_path(run)
+        r = run_level(args, args.exe, level, run, frames,
+                      extra=["--trace", run_win + "\\trace.txt", "--trace-every", str(TRACE_EVERY),
+                             "--frame-log", run_win + "\\frames.csv"])
+        c = coverage(os.path.join(run, "trace.txt"), os.path.join(run, "frames.csv")) or {}
+        c["problem"] = r.get("crash") or r.get("killed")
+        return level, c
+
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(args.jobs, 4))) as pool:
+        for level, c in pool.map(one, levels):
+            results[level] = c
+            print("%s: %s" % (level, c), flush=True)
+    lines = ["| Level | " + " | ".join(name for _, name in COVERAGE_COLUMNS) + " |",
+             "|---|" + "---|" * len(COVERAGE_COLUMNS)]
+    for level in levels:
+        c = results[level]
+        lines.append("| %s | %s |" % (level, " | ".join("-" if c.get(k) is None else str(c.get(k))
+                                                         for k, _ in COVERAGE_COLUMNS)))
+    text = "\n".join(lines) + "\n"
+    with open(os.path.join(args.runs, "coverage.md"), "w") as f:
+        f.write(text)
+    with open(os.path.join(args.runs, "coverage.json"), "w") as f:
+        json.dump(results, f, indent=1)
+    print(text)
+    return 0
 
 
 if __name__ == "__main__":
