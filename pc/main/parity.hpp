@@ -15,6 +15,9 @@ bool initParity(const Options& options, bool restarted);
 // Whether --input-script gave the pad's input.
 bool parityInput();
 
+// Whether --bot's bot has ended (the route is written): code 0 the level is complete, 1 it gave up.
+bool botEnded(int* code);
+
 // --route-level's value: MISSION_STAGE, or 1_3_carry. False if it's neither.
 bool parseRouteLevel(const std::string& text, int* kind, int* mission, int* stage);
 

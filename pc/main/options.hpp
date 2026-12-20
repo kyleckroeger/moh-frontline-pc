@@ -81,6 +81,10 @@ struct Options {
   std::string frameLog;     // write each frame's time, CPU time and memory here (frame_log.hpp)
   std::string inputScript;  // play this route script on the pad, one step per pad update (parity.hpp)
   std::string trace;        // write the parity trace here (parity.hpp)
+  std::string bot;          // the bot plays from the script's end and writes the route it played here (parity.hpp)
+  std::string botPlan;      // the bot's plan for the level: places to go, in order (pc/parity/bot.cpp)
+  std::string botPrefix;    // the boot and menus the bot's route starts with; default the --input-script
+  int botFrom = -1;         // the update the bot takes over at; -1: the script's last step
   int traceEvery = 0;       // a state record every N updates; 0: the script's, or 30
   int frameVsyncs = -1;     // every frame N retraces long; -1: 3 with --input-script, else as the game runs
   long long seed = -1;      // rand's seed; -1: 0x1234 with --input-script, else the game's (the clock at boot)

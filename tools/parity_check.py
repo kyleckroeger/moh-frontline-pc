@@ -58,7 +58,21 @@ ROUTES = collections.OrderedDict(
     + [("route_7_%d" % i, ("research/movies/route_7_%d.txt" % i, "7_%d" % i)) for i in range(1, 9)]
     + [("route_menu", ("research/movies/route_menu.txt", None)),
        ("route_quit_1_2", ("research/movies/route_quit_1_2.txt", "1_2"))])
-SKIP = ("D",)  # disc reads: the port ends them on Dolphin's schedule, so they only echo it
+# Full playthroughs: routes the bot made (pc/parity/bot.cpp, tools/route_bot.py), kept in this repo
+# (tests/parity/full/full_LEVEL.txt; "@" marks a path in this repo), each from boot to the level's end.
+FULL = os.path.join(DIGESTS, "full")
+for _name in sorted(os.listdir(FULL)) if os.path.isdir(FULL) else []:
+    if _name.startswith("full_") and _name.endswith(".txt"):
+        _level = _name[len("full_"):-len(".txt")]
+        ROUTES[_name[:-4]] = ("@tests/parity/full/" + _name, "1_3_carry" if _level == "1_3" else
+                              None if _level == "6_1" else _level)
+SKIP = ("D",)
+
+
+def script_path(args, route):
+    """A route's script: in the decomp, or ("@...") in this repo."""
+    script = ROUTES[route][0]
+    return os.path.join(ROOT, script[1:]) if script.startswith("@") else os.path.join(args.decomp, script)  # disc reads: the port ends them on Dolphin's schedule, so they only echo it
 
 
 def script_end(path):
@@ -79,8 +93,8 @@ def script_end(path):
                 cursor += 6
         elif op in ("stick", "cstick"):
             cursor += int(words[3])
-        elif op == "trigger":
-            cursor += int(words[2])
+        elif op in ("trigger", "pad"):
+            cursor += int(words[2 if op == "trigger" else 1])
         last = max(last, cursor)
     return last
 
@@ -233,7 +247,7 @@ def cmd_import(args):
         os.makedirs(args.ref, exist_ok=True)
     status = 0
     for route in args.routes:
-        script = os.path.join(args.decomp, ROUTES[route][0])
+        script = script_path(args, route)
         runs = [os.path.join(args.logs, "%s_%s.log" % (route, t)) for t in ("a", "b")]
         missing = [r for r in runs if not os.path.exists(r)]
         if missing:
@@ -275,8 +289,8 @@ def run_route(args, route, run, schedule_path, frames):
         shutil.copytree(args.template, os.path.join(run, "user"))
     else:
         os.makedirs(os.path.join(run, "user"))
-    script, level = ROUTES[route]
-    shutil.copy(os.path.join(args.decomp, script), os.path.join(run, "route.txt"))
+    level = ROUTES[route][1]
+    shutil.copy(script_path(args, route), os.path.join(run, "route.txt"))
     shutil.copy(schedule_path, os.path.join(run, "schedule.txt"))
     run_win = windows_path(run)
     cmd = [args.exe, "--headless", "--lockstep", "--user", run_win + "\\user", "--exit-after", str(frames),
@@ -286,6 +300,8 @@ def run_route(args, route, run, schedule_path, frames):
         cmd += ["--route-level", level]
     cmd.append(args.disc)
     start = time.monotonic()
+    # Long routes (full playthroughs) get longer: the port plays about 50 updates a second.
+    timeout = max(args.timeout, frames / 25.0)
     result = dict(route=route)
     lines = []
     stalled_at = None
@@ -304,7 +320,7 @@ def run_route(args, route, run, schedule_path, frames):
             elapsed = time.monotonic() - start
             if stalled_at is None and any(STALL in l for l in lines[-50:]):
                 stalled_at = elapsed
-            if (stalled_at is not None and elapsed - stalled_at > 10) or elapsed > args.timeout:
+            if (stalled_at is not None and elapsed - stalled_at > 10) or elapsed > timeout:
                 kill_leftovers(run_win)
                 result["killed"] = "hang" if stalled_at is not None else "timeout"
                 proc.wait(30)
@@ -323,7 +339,7 @@ def check_route(args, route, expected):
         return route, "no reference (%s) and no digest (%s)" % (ref_path, digest_path), [], False
     run = os.path.join(args.runs, route)
     os.makedirs(run, exist_ok=True)
-    script = os.path.join(args.decomp, ROUTES[route][0])
+    script = script_path(args, route)
     end = script_end(script) + 59
     if have_ref:
         ref = pt_lines(ref_path)

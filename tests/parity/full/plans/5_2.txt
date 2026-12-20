@@ -1,0 +1,11 @@
+# 5_2 Enemy Mine: pick up the weapons and ammunition on the cart's platform (not the health below it: the bot
+# would drop off the platform), get into the mine cart and stay in it; the ride starts after a while, and the
+# bot fights from the cart to the end of the line.
+trigger 142
+trigger 62
+trigger 63
+trigger 64
+trigger 65
+trigger 61
+use -199.3 -235.6 6.1 0.5   # in the cart (trigger 69): ACTION starts the ride
+wait 60000

@@ -190,6 +190,11 @@ void onFrame(void*, BOOL black) {
   }
   aurora_end_frame();
   pumpEvents();
+  int botCode = 0;
+  if (pc::botEnded(&botCode)) {
+    std::fprintf(stderr, "the bot has ended (%s): stopping\n", botCode == 0 ? "level complete" : "gave up");
+    quit(botCode);
+  }
   if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter && !pc::frameDumpPending()) {
     std::fprintf(stderr, "stopping after %d frames\n", g_frames);
     quit(0);

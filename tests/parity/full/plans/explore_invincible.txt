@@ -1,0 +1,3 @@
+# Any level: the invincibility cheat (the fallback), then the bot explores the triggers on its own.
+invincible
+explore

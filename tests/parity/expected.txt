@@ -50,3 +50,4 @@ route_7_7 shift 3 +3
 route_7_8 shift 3 +3
 route_menu shift 3 +3
 route_quit_1_2 shift 3 +3
+full_5_2 shift 3 +3

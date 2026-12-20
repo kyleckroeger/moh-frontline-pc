@@ -32,9 +32,11 @@ add_library(moh_game OBJECT ${DECOMP_SOURCES})
 # outside the game's sections (PC_NOT_GAME_STATE): adding to it never moves the game's globals or constants, so the
 # golden fingerprints stay valid.
 # The save format's conversion (pc/save) is built the same way: it needs the game's layout and is not game state.
-add_library(moh_parity OBJECT "${PC_PARITY_TRACE}" "${PROJECT_SOURCE_DIR}/pc/save/save_format.cpp")
+add_library(moh_parity OBJECT "${PC_PARITY_TRACE}" "${PROJECT_SOURCE_DIR}/pc/save/save_format.cpp"
+  "${PROJECT_SOURCE_DIR}/pc/parity/bot.cpp")
 target_compile_definitions(moh_parity PRIVATE PC_NOT_GAME_STATE)
 set_source_files_properties(${DECOMP_SOURCES} "${PC_PARITY_TRACE}" "${PROJECT_SOURCE_DIR}/pc/save/save_format.cpp"
+  "${PROJECT_SOURCE_DIR}/pc/parity/bot.cpp"
   PROPERTIES LANGUAGE CXX)
 foreach (lib moh_game moh_parity)
   # -ftrivial-auto-var-init=zero: local variables the game leaves unset start as zero. On the GameCube they held

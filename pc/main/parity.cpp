@@ -38,6 +38,19 @@ struct Step {
 
 std::vector<Step> g_steps;
 size_t g_step = 0;
+std::string g_scriptText;  // the script as read, the start of the bot's route
+
+// --bot: the route is recorded from g_botRecordFrom (the end of the boot and menus, g_botPrefix), the script's
+// steps played until g_botFrom (a route made before, to go on from), and the bot's from there.
+bool g_bot = false;
+unsigned g_botFrom = 0;
+unsigned g_botRecordFrom = 0;
+std::string g_botPrefix;
+std::string g_botRoute;
+std::FILE* g_botLog = nullptr;
+std::vector<Step> g_botSteps;  // one per update from g_botFrom
+int g_botResult = -1;          // once it has ended: 1 the level is complete, 2 it gave up
+unsigned g_botWritten = 0;
 bool g_scripted = false;
 int g_pads = 1;
 unsigned g_update = 0;  // pad updates since the process started, as the probe's s_update
@@ -151,6 +164,7 @@ bool parseScript(const std::string& path, int* traceEvery) {
   }
   std::vector<Step> steps{Step{}};
   unsigned cursor = 0;
+  g_scriptText.clear();
   int trace = 30;
   int pads = 1;
   const auto add = [&](int length, Step s) {
@@ -165,6 +179,7 @@ bool parseScript(const std::string& path, int* traceEvery) {
   int lineNumber = 0;
   while (std::getline(file, line)) {
     ++lineNumber;
+    g_scriptText += line + "\n";
     std::istringstream in(line.substr(0, line.find('#')));
     std::vector<std::string> words;
     for (std::string w; in >> w;) {
@@ -211,6 +226,19 @@ bool parseScript(const std::string& path, int* traceEvery) {
           s.substickX = static_cast<s8>(x);
           s.substickY = static_cast<s8>(y);
         }
+        add(n, s);
+      } else if (op == "pad") {
+        // The whole pad for N updates: main stick, C stick and buttons, the analog triggers following L and R
+        // (the bot's routes, pc/parity/bot.cpp).
+        Step s;
+        const int n = number(words, 1);
+        s.stickX = static_cast<s8>(number(words, 2));
+        s.stickY = static_cast<s8>(number(words, 3));
+        s.substickX = static_cast<s8>(number(words, 4));
+        s.substickY = static_cast<s8>(number(words, 5));
+        s.button = words.size() > 6 ? buttons(words[6]) : 0;
+        s.triggerLeft = (s.button & 0x40) != 0 ? 255 : 0;
+        s.triggerRight = (s.button & 0x20) != 0 ? 255 : 0;
         add(n, s);
       } else if (op == "trigger") {
         if (words.size() < 3) {
@@ -440,6 +468,71 @@ unsigned bootsSoFar(const std::string& trace) {
   return boots;
 }
 
+
+// The bot's side (pc/parity/bot.cpp, built as game code).
+struct BotPad {
+  unsigned short button;
+  signed char stickX, stickY, substickX, substickY;
+};
+extern "C" int ParityBotPad(unsigned int update, BotPad* pad);
+extern "C" void ParityBotSetPlan(const char* text);
+
+std::string buttonNames(u16 bits) {
+  static const char* kNames[] = {"LEFT", "RIGHT", "DOWN", "UP", "Z", "R", "L", "", "A", "B", "X", "Y", "START"};
+  std::string out;
+  for (int i = 0; i < 13; ++i) {
+    if ((bits & (1u << i)) != 0 && kNames[i][0] != 0) {
+      out += (out.empty() ? "" : "+") + std::string(kNames[i]);
+    }
+  }
+  return out;
+}
+
+// The route the bot played: the script up to the bot's start, then a `pad` line per change.
+void writeBotRoute() {
+  std::string text = "# Made by the port's bot (--bot, pc/parity/bot.cpp, tools/route_bot.py): the boot and menus, then from "
+                     "update " + std::to_string(g_botRecordFrom) + " the pad, a line per change.\n";
+  text += g_botPrefix;
+  text += "at " + std::to_string(g_botRecordFrom) + "\n";
+  size_t i = 0;
+  while (i < g_botSteps.size()) {
+    const Step& s = g_botSteps[i];
+    size_t j = i + 1;
+    while (j < g_botSteps.size() && g_botSteps[j].button == s.button && g_botSteps[j].stickX == s.stickX &&
+           g_botSteps[j].stickY == s.stickY && g_botSteps[j].substickX == s.substickX &&
+           g_botSteps[j].substickY == s.substickY) {
+      ++j;
+    }
+    char line[96];
+    std::snprintf(line, sizeof(line), "pad %zu %d %d %d %d %s\n", j - i, s.stickX, s.stickY, s.substickX,
+                  s.substickY, buttonNames(s.button).c_str());
+    text += line;
+    i = j;
+  }
+  const std::string temp = g_botRoute + ".tmp";
+  std::FILE* f = std::fopen(temp.c_str(), "wb");
+  if (f == nullptr) {
+    std::fprintf(stderr, "--bot: can't write %s\n", temp.c_str());
+    return;
+  }
+  std::fwrite(text.data(), 1, text.size(), f);
+  std::fclose(f);
+  std::remove(g_botRoute.c_str());
+  std::rename(temp.c_str(), g_botRoute.c_str());
+  g_botWritten = static_cast<unsigned>(g_botSteps.size());
+}
+
+}  // namespace
+
+extern "C" void pcBotLog(const char* line) {
+  std::fprintf(stderr, "bot: %s", line);
+  if (g_botLog != nullptr) {
+    std::fprintf(g_botLog, "%u %s", g_update, line);
+    std::fflush(g_botLog);
+  }
+}
+
+namespace {
 }  // namespace
 
 namespace pc {
@@ -477,6 +570,48 @@ bool initParity(const Options& options, bool restarted) {
   }
   if (options.traceEvery > 0) {
     traceEvery = options.traceEvery;
+  }
+  if (!options.bot.empty()) {
+    if (!g_scripted) {
+      std::fprintf(stderr, "--bot needs --input-script (the boot and menus it starts from)\n");
+      return false;
+    }
+    if (restarted) {
+      std::fprintf(stderr, "--bot: the program started again (the level ended or the game reset): stopping\n");
+      return false;
+    }
+    g_bot = true;
+    g_botRoute = options.bot;
+    if (!options.botPrefix.empty()) {
+      // The boot and menus: the route starts with them, and is recorded from their end.
+      int unused = 0;
+      if (!parseScript(options.botPrefix, &unused)) {
+        return false;
+      }
+      g_botPrefix = g_scriptText;
+      g_botRecordFrom = g_steps.back().update;
+      if (!parseScript(options.inputScript, &unused)) {
+        return false;
+      }
+    } else {
+      g_botPrefix = g_scriptText;
+      g_botRecordFrom = g_steps.back().update;
+    }
+    g_botFrom = options.botFrom >= 0 ? static_cast<unsigned>(options.botFrom) : g_steps.back().update;
+    if (g_botFrom < g_botRecordFrom) {
+      g_botFrom = g_botRecordFrom;
+    }
+    g_botLog = std::fopen((options.bot + ".log").c_str(), "wb");
+    if (!options.botPlan.empty()) {
+      std::ifstream plan(options.botPlan, std::ios::binary);
+      if (!plan) {
+        std::fprintf(stderr, "--bot-plan: can't read %s\n", options.botPlan.c_str());
+        return false;
+      }
+      std::stringstream text;
+      text << plan.rdbuf();
+      ParityBotSetPlan(text.str().c_str());
+    }
   }
   // The probes' conditions come with the script, unless given otherwise (clock_probe.cpp).
   const int vsyncs = options.frameVsyncs >= 0 ? options.frameVsyncs : (g_scripted ? 3 : 0);
@@ -528,6 +663,14 @@ bool initParity(const Options& options, bool restarted) {
 
 bool parityInput() { return g_scripted; }
 
+bool botEnded(int* code) {
+  if (g_botResult < 0) {
+    return false;
+  }
+  *code = g_botResult == 1 ? 0 : 1;
+  return true;
+}
+
 }  // namespace pc
 
 extern "C" {
@@ -549,8 +692,37 @@ BOOL pcParityPad(PADStatus* status) {
   pad.substickY = s.substickY;
   pad.triggerLeft = s.triggerLeft;
   pad.triggerRight = s.triggerRight;
-  pad.analogA = (s.button & 0x100) != 0 ? 0xff : 0;
-  pad.analogB = (s.button & 0x200) != 0 ? 0xff : 0;
+  if (g_bot && g_update >= g_botRecordFrom && g_botResult < 0) {
+    BotPad chosen{s.button, s.stickX, s.stickY, s.substickX, s.substickY};
+    int result = ParityBotPad(g_update, &chosen);  // before g_botFrom it only looks
+    if (g_update < g_botFrom) {
+      chosen = BotPad{s.button, s.stickX, s.stickY, s.substickX, s.substickY};
+      result = 0;
+    }
+    Step b;
+    b.update = g_update;
+    b.button = chosen.button;
+    b.stickX = chosen.stickX;
+    b.stickY = chosen.stickY;
+    b.substickX = chosen.substickX;
+    b.substickY = chosen.substickY;
+    g_botSteps.push_back(b);
+    pad.button = b.button;
+    pad.stickX = b.stickX;
+    pad.stickY = b.stickY;
+    pad.substickX = b.substickX;
+    pad.substickY = b.substickY;
+    pad.triggerLeft = (b.button & 0x40) != 0 ? 255 : 0;
+    pad.triggerRight = (b.button & 0x20) != 0 ? 255 : 0;
+    if (result != 0 || g_botSteps.size() - g_botWritten >= 1200) {
+      writeBotRoute();
+    }
+    if (result != 0) {
+      g_botResult = result;
+    }
+  }
+  pad.analogA = (pad.button & 0x100) != 0 ? 0xff : 0;
+  pad.analogB = (pad.button & 0x200) != 0 ? 0xff : 0;
   pad.err = 0;
   pad.extButton = 0;
   // Controllers 2..pads are connected and idle (a multiplayer game pauses when a player's

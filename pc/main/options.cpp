@@ -179,6 +179,15 @@ first run (README: Controls).
   --input-script FILE  for parity tests: play the decomp's route script FILE (research/movies/route_*.txt)
                      on the controllers, one step per game update, as its input probe does in Dolphin.
                      It also sets --frame-vsyncs 3 and --seed 0x1234, as its clock probe does
+  --bot FILE         for making routes: after the --input-script's last step a bot plays the level (pc/parity/bot.cpp),
+                     deciding the pad from the game's state, and FILE gets the route it played (the script, then a
+                     `pad` line per change), which replays the same without the bot, in the port and in Dolphin.
+                     The run ends when the level is complete, the player dies or the bot gives up
+  --bot-plan FILE    the bot's plan for the level: places to go and what to do there, in order
+  --bot-from N       the bot takes over at update N instead of the script's end: the script (a route made
+                     before) plays until then, and the bot only watches
+  --bot-prefix FILE  the boot and menus the route starts with (default: the --input-script); the route is
+                     recorded from their end
   --trace FILE       for parity tests: write the decomp's parity trace (player, AI, objectives, random
                      generators, level events) to FILE (tools/trace_compare.py compares two)
   --trace-sound      the trace also gets, every update, each sound voice that changed: what it plays, its
@@ -562,6 +571,14 @@ Options parseOptions(int argc, char** argv) {
       o.inputScript = value();
     } else if (arg == "--trace") {
       o.trace = value();
+    } else if (arg == "--bot") {
+      o.bot = value();
+    } else if (arg == "--bot-plan") {
+      o.botPlan = value();
+    } else if (arg == "--bot-prefix") {
+      o.botPrefix = value();
+    } else if (arg == "--bot-from") {
+      o.botFrom = number();
     } else if (arg == "--trace-every") {
       o.traceEvery = number();
     } else if (arg == "--frame-vsyncs") {
