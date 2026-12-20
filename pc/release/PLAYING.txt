@@ -2,9 +2,10 @@ Medal of Honor: Frontline PC Port @VERSION@
 ==========================================
 
 An unofficial native Windows port of Medal of Honor: Frontline (GameCube, 2002). It contains no game data: it plays
-your own copy of the game, from a disc image.
+your own copy of the game, from a disc image of your US GameCube disc.
 
 The project: https://github.com/kyleckroeger/moh-frontline-pc (the README there is the full guide).
+Known issues: https://github.com/kyleckroeger/moh-frontline-pc/blob/main/KNOWN_ISSUES.md
 
 What you need
 -------------
@@ -16,7 +17,7 @@ What you need
   or older, the game says so when it starts and offers to install it from Microsoft (about 20 MB; Windows asks
   for your permission). Or install it yourself: https://aka.ms/vc14/vc_redist.x64.exe
 - A disc image of your own Medal of Honor: Frontline disc, USA, revision 0 (GMFE69): .iso, .gcm, .rvz, .wia,
-  .ciso, .gcz, .wbfs or .tgc, as Dolphin or a disc dumper writes it.
+  .gcz or .ciso, as Dolphin or a disc dumper writes it.
 
 Starting
 --------
@@ -30,27 +31,59 @@ The .exe isn't signed yet, so Windows may warn about it or block it (SmartScreen
 Keys
 ----
 
-Mouse to look, W A S D to move, left mouse button to fire, right to aim, R reload, E use, Space jump, Ctrl or C
-crouch, Q melee, F grenade, 1-9 weapons, mouse wheel next or previous weapon, Tab hint, Esc pause.
+Mouse to look, W A S D to move, left mouse button to fire, right to aim, E use, R reload, Ctrl or C crouch,
+Space jump, Q melee, F grenade, 1-9 weapons, mouse wheel next or previous weapon, V level the view, Tab hint
+from HQ, Esc pause.
 
-F1 opens the settings (video, sound, controls and every key) in any menu or while playing. Alt+Enter switches
-between a window and full screen.
+In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
+
+F1 opens the settings in any menu or while playing. Alt+Enter switches between a window and full screen.
+Version 1 is for the keyboard and mouse; controllers aren't supported yet.
+
+Settings (F1)
+-------------
+
+Video: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics
+API, picture shape, HUD placement, complete sides. Sound: master volume (the game's own Options screen has the
+effects and music levels). Controls: mouse sensitivity, invert mouse, button prompts and every key. Game: pause
+when the window loses focus. Changes apply at once, except those marked "Restart to apply".
+
+High refresh rates: the game runs 60 updates a second, as on the GameCube, but the port draws as many frames as
+your display shows, turning the view with the newest mouse input, so turning is immediate. Smooth motion (off by
+default) also draws soldiers, vehicles and props moving smoothly between updates, up to 16.7 ms late.
+
+Widescreen: the picture is 4:3 with black bars by default, never stretched. Picture shape: Fill uses the whole
+screen, with the HUD at its edges. Complete sides draws everything at the wider sides; it costs some CPU, so
+Automatic turns it on with 6 or more processor threads.
+
+Multiplayer maps alone
+----------------------
+
+Main menu, Multiplayer, press P to join as Player 1, PLAY on the dossier, set up the match, PLAY. The original has
+no computer players, so the map is yours alone. Split screen isn't a feature of the port.
 
 Where your files are
 --------------------
 
-%APPDATA%\Medal of Honor Frontline holds your saved games (USA\Card A), settings.ini, bindings.ini and the logs
-(logs\moh_frontline.log, and crash dumps if the game crashes).
+%APPDATA%\Medal of Honor Frontline (paste it into Explorer's address bar) holds:
+
+- USA\Card A: your saved games. They are Dolphin's GCI files: to move saves to or from Dolphin, copy both
+  69-GMFE-MOHFLx000.gci and 69-GMFE-MOHFLprefs.gci between this folder and GC\USA\Card A in Dolphin's user
+  folder (with Dolphin's Slot A set to a GCI folder).
+- settings.ini and bindings.ini: the settings and keys.
+- logs\moh_frontline.log: the log of the last run (.1.log to .4.log are the runs before), and
+  logs\crash-DATE-TIME.dmp if the game crashed.
 
 Problems
 --------
 
-This is an early build: expect problems. Report them at
+This is an early build: expect problems. Check the known issues (link above), then report them at
 https://github.com/kyleckroeger/moh-frontline-pc/issues with logs\moh_frontline.log from that folder, and the
 crash dump (zipped) if the game crashed; the message it shows names it.
 
-From a terminal, moh_frontline.exe --help lists the options. In PowerShell add | Out-Host to wait for the output
-(.\moh_frontline.exe --help | Out-Host), since a terminal doesn't wait for a Windows program.
+From a terminal, moh_frontline.exe --help lists the options and --version prints the version. In PowerShell add
+| Out-Host to wait for the output (.\moh_frontline.exe --help | Out-Host), since a terminal doesn't wait for a
+Windows program.
 
 Licenses
 --------

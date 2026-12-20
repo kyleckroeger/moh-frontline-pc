@@ -1,5 +1,6 @@
 """Tests for the Python tools. Run: python3 -m unittest discover -s tests"""
 import json
+import re
 import struct
 import sys
 import tempfile
@@ -383,6 +384,59 @@ class Release(unittest.TestCase):
 
     def test_package_version_is_version_h(self):
         self.assertRegex(package.version(), r"^\d+\.\d+\.\d+")
+
+
+class Docs(unittest.TestCase):
+    """The player and release docs: links to files and headings that exist, and PLAYING.txt fit for Notepad."""
+
+    DOCS = ("README.md", "KNOWN_ISSUES.md", "RELEASE_CHECKLIST.md", "THIRD_PARTY_NOTICES.md")
+    REPO = "https://github.com/kyleckroeger/moh-frontline-pc/blob/main/"
+
+    @staticmethod
+    def anchors(path):
+        """GitHub's anchors for a Markdown file's headings: lower case, punctuation dropped, spaces to dashes, and
+        -1, -2... after repeats."""
+        seen, out = {}, set()
+        fenced = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("```"):
+                fenced = not fenced
+            m = None if fenced else re.match(r"^#{1,6} +(.*?) *#*$", line)
+            if m:
+                slug = re.sub(r"[^\w\- ]", "", m.group(1).lower()).replace(" ", "-")
+                n = seen.get(slug, 0)
+                seen[slug] = n + 1
+                out.add(slug if n == 0 else "%s-%d" % (slug, n))
+        return out
+
+    def links(self, text):
+        text = re.sub(r"```.*?```", "", text, flags=re.S)
+        return re.findall(r"\]\(([^)\s]+)\)", text)
+
+    def test_relative_links_and_anchors_resolve(self):
+        for doc in self.DOCS:
+            for link in self.links((ROOT / doc).read_text(encoding="utf-8")):
+                if re.match(r"^[a-z]+:", link):
+                    continue
+                target, _, anchor = link.partition("#")
+                path = (ROOT / doc).parent / target if target else ROOT / doc
+                self.assertTrue(path.exists(), "%s links to %s, which isn't there" % (doc, link))
+                if anchor:
+                    self.assertIn(anchor, self.anchors(path), "%s links to %s: no such heading" % (doc, link))
+
+    def test_links_to_this_repository_name_files_in_it(self):
+        texts = {p: (ROOT / p).read_text(encoding="utf-8") for p in
+                 self.DOCS + ("pc/release/PLAYING.txt", ".github/ISSUE_TEMPLATE/problem.yml")}
+        for name, text in texts.items():
+            for target in re.findall(re.escape(self.REPO) + r"([\w./-]+)", text):
+                self.assertTrue((ROOT / target.rstrip(".")).exists(), "%s links to %s, which isn't there" % (name, target))
+
+    def test_playing_txt_reads_in_notepad(self):
+        text = (ROOT / "pc/release/PLAYING.txt").read_text(encoding="utf-8")
+        self.assertIn("@VERSION@", text.splitlines()[0])  # tools/package.py fills it in
+        for n, line in enumerate(text.splitlines(), 1):
+            self.assertLessEqual(len(line), 116, "PLAYING.txt line %d is longer than 116 characters" % n)
+            self.assertNotIn("`", line, "PLAYING.txt line %d: Markdown in a text file" % n)
 
 
 class PipelineSeed(unittest.TestCase):

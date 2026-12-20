@@ -6,21 +6,90 @@ The goal is the best way to play the game: very high frame rates, fast loading, 
 
 > **Status: early development, not yet played.** The game builds as a native Windows program and boots from your own disc image. Scripted test runs start all 19 campaign levels on Windows and play about a minute of each without crashing, but no person has played the game yet. Sound plays but hasn't been checked by ear, and nothing has been compared with the original game.
 
-## You need your own copy of the game
+## Player guide
 
-This repository contains no game data and never will. The port reads the game's files at runtime from a disc image of your own copy of the US GameCube release (`GMFE69`, revision 0).
+### What it is
 
-## Playing
+A native Windows version of the GameCube game, built from its decompiled source code. This repository contains no game data and never will: the port reads the game's files at runtime from a disc image of your own copy of the US GameCube release (`GMFE69`, revision 0). Other regions and revisions aren't supported.
 
-There is no release to download yet: for now the game has to be built (see Building). These are the steps as they will be for a release: a zip, `moh-frontline-VERSION-COMMIT-windows-x64.zip`, from the repository's Releases page (see Release package).
+There is no release to download yet: for now the game has to be built (see [Building](#building)). The steps below are as they will be for a release.
 
 ### What you need
 
 - Windows 10 or 11, 64-bit.
-- A processor with FMA3 instructions: Intel Haswell (2013), AMD Piledriver (2012) or later. The game checks this when it starts and says so if yours lacks them.
-- A graphics card with Direct3D 12 or Vulkan. Only an NVIDIA RTX 2080 has been tried.
-- The Microsoft Visual C++ Redistributable (x64), version 14.51 or later, which many PCs already have. Some of the libraries the port ships (SDL, Dawn, the shader compiler, nod) are built with Visual C++ 14.51 and need it. The game checks for it when it starts: if it is missing or older, the game says so and offers to install it (see Starting the game).
-- A disc image of your own *Medal of Honor: Frontline* disc, USA, revision 0: `.iso`, `.gcm`, `.rvz`, `.wia`, `.ciso`, `.gcz`, `.wbfs` or `.tgc`, as Dolphin or a disc dumper writes it. Other regions and revisions aren't supported.
+- A processor with FMA3: Intel Haswell (2013), AMD Piledriver (2012) or later. The game checks this when it starts and says so if yours lacks it.
+- A graphics card with Direct3D 12 or Vulkan.
+- The Microsoft Visual C++ Redistributable (x64), 14.51 or later, which many PCs already have. If yours doesn't, the game says so when it starts and offers to install it from Microsoft (about 20 MB; Windows asks for your permission).
+- A disc image of your own *Medal of Honor: Frontline* disc (USA): `.iso`, `.gcm`, `.rvz`, `.wia`, `.gcz` or `.ciso`, as Dolphin or a disc dumper writes it.
+
+### Starting
+
+1. Download `moh-frontline-VERSION-COMMIT-windows-x64.zip` from the Releases page and unzip it into a folder of its own, anywhere.
+2. Run `moh_frontline.exe`. It isn't signed yet, so Windows may warn about it (SmartScreen: More info, Run anyway), and Smart App Control may block it.
+3. The first time, choose your disc image in the file dialog. The game checks it once (a few seconds) and remembers it. A wrong game, region or revision, or a damaged image, gets a message that says what's wrong.
+
+### Keys
+
+| Action | Keys |
+|---|---|
+| Move | W A S D |
+| Look | Mouse (the arrow keys turn too) |
+| Fire / aim or scope | Left / right mouse button |
+| Use (open, pick up) | E |
+| Reload | R |
+| Crouch | Ctrl or C (toggles) |
+| Jump | Space |
+| Melee | Q |
+| Grenade | F: switches to a grenade, throws when you let go, switches back |
+| Weapons | 1-9, or the mouse wheel |
+| Level the view / hint from HQ | V / Tab |
+| Pause | Esc |
+| Settings | F1 |
+| Window or full screen | Alt+Enter |
+
+In the menus: the arrow keys or W A S D move, Enter or Space accepts, Esc or Backspace goes back, and P is START. The menus and hints show the keys you use. Every key can be changed in the settings (F1, Controls). Version 1 is for the keyboard and mouse: a controller works through the game's own layouts, but isn't supported yet (see [Known issues](KNOWN_ISSUES.md)). More in [Controls](#controls) below.
+
+### Settings (F1)
+
+F1 opens the settings over the game, in any menu or while playing (a level pauses behind them). Each change is saved and applied at once, except those marked *Restart to apply*.
+
+- **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics API, picture shape, HUD placement and complete sides.
+- **Sound**: the master volume. The game's own Options screen has the effects and music levels.
+- **Controls**: mouse sensitivity, inverted mouse, button prompts, and every key.
+- **Game**: pausing when the window loses focus.
+
+### High refresh rates and smooth motion
+
+The game runs 60 updates a second, as on the GameCube; the port draws as many frames as your display shows (Frame limit, *The display's refresh rate* by default). The frames between updates turn the view with the newest mouse input, so turning is immediate at any frame rate. **Smooth motion** (F1, Video; off by default, restart to apply) also draws soldiers, vehicles and props moving smoothly between updates instead of 60 times a second, showing them up to 16.7 ms late. For the most frames, turn VSync off and set the frame limit to Unlimited (the picture can tear). The details are in [Frame rate](#frame-rate).
+
+### Widescreen
+
+By default the picture keeps the game's 4:3 shape, with black bars on a wider screen. It is never stretched. **Picture shape: Fill** (F1, Video) uses the whole screen: the 3D view sees more at the sides, the HUD moves to the screen's edges (**HUD placement**), and menus and movies keep their shape. **Complete sides** draws everything at the sides of the wider view; it costs about 3 ms of CPU a game update, so *Automatic* turns it on with 6 or more processor threads and off with fewer, where objects beside the old 4:3 view can appear late at the edges. The details are in [Resolution](#resolution).
+
+### Saved games
+
+Your saves are in `%APPDATA%\Medal of Honor Frontline\USA\Card A`, as Dolphin keeps a memory card. To move them to or from Dolphin, copy both `69-GMFE-MOHFLx000.gci` and `69-GMFE-MOHFLprefs.gci` between that folder and the `GC\USA\Card A` folder in Dolphin's user folder (with Dolphin's Slot A set to a GCI folder, the default in recent versions).
+
+### Deathmatch maps alone
+
+The game's eight deathmatch maps can be played alone: on the main menu choose Multiplayer, press P (START) to join as Player 1, choose PLAY on the dossier, set up the match and choose PLAY. The match fills the whole screen. The original has no computer players, so you have the map to yourself. It ends at its time limit, or with Esc, QUIT. Split screen isn't a feature of the port.
+
+### Logs and crash dumps
+
+They are in `%APPDATA%\Medal of Honor Frontline\logs` (paste that into Explorer's address bar):
+
+- `moh_frontline.log`, the log of the last run; `moh_frontline.1.log` to `.4.log` are the runs before it.
+- `crash-DATE-TIME.dmp`, written if the game crashes; the message it shows names it. The newest five are kept.
+
+### Reporting a problem
+
+[Open an issue](https://github.com/kyleckroeger/moh-frontline-pc/issues/new/choose) and say what you were doing when it happened. Attach `logs\moh_frontline.log` from the user folder; if the game crashed, it says so in a message box that names the crash dump (`crash-DATE-TIME.dmp`, in the same folder): attach that too, zipped, since GitHub doesn't take `.dmp` files. The log names the port's version and the commit it was built from, your Windows version, processor and graphics card, and the command line; the dump holds the game's state at the crash (thread stacks and the program's globals), not your files. If the game started again since, the log you want may be `moh_frontline.1.log`.
+
+Check [Known issues](KNOWN_ISSUES.md) first: it lists what is known not to work yet.
+
+## Playing in detail
+
+The player guide above is the short version; these are the details. A release is a zip, `moh-frontline-VERSION-COMMIT-windows-x64.zip`, from the repository's Releases page (see Release package).
 
 ### Starting the game
 
@@ -36,7 +105,6 @@ The `.exe` isn't signed yet, so Windows' Smart App Control may block it.
 
 If the Microsoft Visual C++ Redistributable is missing or older than 14.51, the game says so when it starts and offers to install it. Install downloads Microsoft's installer from Microsoft's permanent link ([aka.ms/vc14/vc_redist.x64.exe](https://aka.ms/vc14/vc_redist.x64.exe), about 20 MB) with its progress shown, checks that it carries a valid Authenticode signature by Microsoft, and runs it (`/install /passive /norestart`) after Windows' permission prompt; once it has finished, the game checks again and starts. Nothing is installed without your click. If the download, the signature or the installation fails, the message says why and offers the same download in your browser: run `VC_redist.x64.exe`, then start the game again. Test runs and runs with output redirected (`--headless`, `--lockstep`, `--press`, `--input-script`, `--window-test`, `--help`, `--version`, `--verify-disc`, a pipe or a file) print that one line instead and exit with code 3.
 
-How it works: Windows won't start a program at all if a DLL it imports is missing, before any of the program's code runs. So the three shipped DLLs that need the runtime (`SDL3.dll`, `webgpu_dawn.dll`, `nod.dll`; Dawn loads the shader compiler itself, later) are delay-loaded (`-Wl,--delayload`, `pc/main/CMakeLists.txt`), and `pc/main/vc_runtime.cpp` checks first, in a static constructor that runs before the game's: it loads `vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll` and `msvcp140_atomic_wait.dll` as those DLLs' imports would be found and checks each one's version against the Visual C++ version the DLLs were built with (Microsoft requires a runtime at least that new; 14.40 also changed `std::mutex` in a way older runtimes crash on). Then it loads the delay-loaded DLLs from the game's folder, as Windows did before. `tools/package.py` checks that nothing the `.exe` loads with it needs the runtime, that the check covers every runtime DLL the shipped DLLs use, and that its version is at least theirs. The log notes the runtime found (`Visual C++ runtime 14.51.36247 (needs 14.51)`). For tests, environment variables act out a missing or old runtime and stop short of installing anything (`MOH_TEST_VCRT`, listed at the top of `vc_runtime.cpp`).
 
 The game is a Windows program, not a console one, so no console window opens with it; what it reports goes to the log (see Where files are kept). Started from a terminal, it writes there too, and with its output redirected (`> out.txt`, a pipe), there. A terminal doesn't wait for a Windows program, so the prompt comes back at once and the output appears after it; in PowerShell, `| Out-Host` waits for it and sets `$LASTEXITCODE`:
 
@@ -51,131 +119,6 @@ A mistake on the command line (an unknown option, say) with nowhere to print it,
 See [Controls](#controls) below for the default keys. **F1** opens the settings, where the keys can be changed too. Alt+Enter switches between a window and full screen.
 
 The menus and hints show the keys you use: while you play with the keyboard and mouse, the game's GameCube buttons are drawn as the keys they're bound to (Enter in place of A, Esc in place of B, the arrow keys in place of the control pad, and "Press E to Open Door" in place of "Press ACTION to Open Door"), and they follow your key changes. Once you use a controller, the GameCube buttons come back. The game's controller layout screens (Options, Controller) stay as they are, since they show a controller, with a note that the keys are in the settings.
-
-### Settings
-
-**F1** opens the settings over the game, in any menu or while playing (in a level the game's pause screen opens behind them). They work with the mouse and the keyboard; F1, Esc or Close puts them away. Each change is saved at once and applies at once, except where it says *Restart to apply*. While they are open the game gets no key or mouse input. F1 is kept for them: it can't be bound to an action.
-
-- **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), and the picture's shape (for widescreen, when it comes).
-- **Sound**: the master volume. The game's own Options screen has the effects and music levels.
-- **Controls**: mouse sensitivity, inverted mouse, which button prompts the menus show, and every key: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults.
-- **Game**: pausing when the window loses focus.
-
-They are kept in `settings.ini` in the user folder, one `key = value` per line, which can be edited by hand too:
-
-| Key | Values | |
-|---|---|---|
-| `disc` | a path | the disc image, set when you choose one |
-| `resolution` | `original`, `720`, `1080`, `1440`, `2160`, a height, or `window` | how sharp the picture is drawn (see Resolution below) |
-| `fullscreen` | `on`, `off` | kept from the last run: Alt+Enter changes it |
-| `vsync` | `on`, `off` | wait for the display (on by default) |
-| `fps` | `display`, a number from 30 to 1000, or `max` | the frame limit (the display's refresh rate by default) |
-| `smooth_motion` | `on`, `off` | `--smooth-motion` (off by default) |
-| `msaa` | `1`, `4` | anti-aliasing samples |
-| `aniso` | `1`, `2`, `4`, `8`, `16` | anisotropic filtering |
-| `backend` | `auto`, `d3d12`, `vulkan` | the graphics API |
-| `master_volume` | 0 to 100 | |
-| `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see Sound below; `shared` by default) |
-| `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (2.5 by default) |
-| `invert_mouse` | `on`, `off` | |
-| `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
-| `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
-| `window_x`, `window_y`, `window_width`, `window_height` | pixels | the window's place and size, kept from the last run. A window that was on a monitor that isn't there any more opens on the main one |
-
-A value the port can't use is reported when it starts and the default is used. Command-line options (`--help` lists them) override the file for that run. The port writes `disc_check` and `disc_accepted` itself: they remember the disc check.
-
-Full screen is borderless, on the monitor the window is on. The window is DPI-aware per monitor, so Windows doesn't scale it up and blur it on high-DPI screens.
-
-### Multiplayer maps alone
-
-The game's eight deathmatch maps can be played alone. Choose Multiplayer on the main menu, press START (P) in Player 1's window to join, choose PLAY on the dossier, set up the match (map, weapon set, time and kill limits) and choose PLAY. The original needs two to four players on one screen and waits for a second; the port lets one player start, and draws the match on the whole screen like the campaign, with the HUD at the screen's edges and the wide pass. The match is the game's own: the original has no computer players, so a lone player has the map to himself and scores only by losing points to his own grenades and rockets. It ends at its time limit (TIME), or with QUIT on the pause screen, which goes to the battle report and from there to the match settings or the main menu. With two or more controllers, split screen is the original's and unchanged, but it isn't a port feature and isn't tested.
-
-### Where files are kept
-
-Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the folder given with `--user DIR`):
-
-| File | |
-|---|---|
-| `USA\Card A` | the memory card: your saved games |
-| `settings.ini` | settings (above) |
-| `bindings.ini` | keys and mouse buttons |
-| `logs\moh_frontline.log` | the log of the last run; `moh_frontline.1.log` to `.4.log` are the runs before it |
-| `logs\crash-DATE-TIME.dmp` | a crash dump, written when the game crashes; the newest five are kept |
-
-The memory card is a folder of GCI files, as Dolphin keeps one (`69-GMFE-MOHFLx000.gci` is a saved game, `69-GMFE-MOHFLprefs.gci` says which one to load at start), and the saves are written as the original writes them, in the GameCube's byte order: the save of a scripted run is byte for byte the original's in Dolphin, but for the file's date and a few header bytes. To move saves between the port and Dolphin, copy both files to or from Dolphin's `GC\USA\Card A` folder in its user folder (with Slot A set to a GCI folder, the default in recent versions). The port still reads the saves it wrote before, in its own byte order, and writes them the GameCube's way the next time the game saves.
-
-### Known issues
-
-- No person has played the game through on the port yet, and nothing has been compared with the original. Expect problems.
-- The picture is 4:3 by default, with black bars on wider screens. Picture shape: Fill in the settings overlay (or `aspect = fill`, `--aspect fill`) fills any window shape instead; it's being tested before it becomes the default.
-- Sound plays but hasn't been checked by ear.
-- Controllers work through the game's own button layouts, but are untested and can't be adjusted.
-- Only one graphics card has been tried.
-
-### Reporting a problem
-
-[Open an issue](https://github.com/kyleckroeger/moh-frontline-pc/issues/new/choose) and say what you were doing when it happened. Attach `logs\moh_frontline.log` from the user folder; if the game crashed, it says so in a message box that names the crash dump (`crash-DATE-TIME.dmp`, in the same folder): attach that too, zipped, since GitHub doesn't take `.dmp` files. The log names the port's version and the commit it was built from, your Windows version, processor and graphics card, and the command line; the dump holds the game's state at the crash (thread stacks and the program's globals), not your files. If the game started again since, the log you want may be `moh_frontline.1.log`.
-
-## Planned features
-
-- Done: mouse and keyboard controls with raw input and no acceleration
-- Done: a mouse sensitivity that behaves the same at any frame rate, set in the settings (F1)
-- Done: fully remappable keybinds, with mouse buttons and wheel support, in the settings (F1) or `bindings.ini`
-- Done: button prompts that show your keys while you play with the keyboard and mouse
-- Done: a dedicated grenade button and direct weapon-slot keys
-- Not yet: FOV control, widescreen and ultrawide support, and a correctly anchored HUD
-- After version 1: full controller support, including rebinding and dead zones. Version 1 is for keyboard and mouse; a controller already works with the game's own button layouts, but nothing about it is tested or adjustable
-- Done: standard video and audio settings in a settings overlay (F1): resolution, full screen, VSync, frame limit, anti-aliasing, anisotropic filtering, the graphics API and master volume (the game's own Options screen has the effects and music levels). It is separate from the game's menus for now
-
-A very long-term dream, if it turns out to be possible at all, is online co-op so up to four friends can play the campaign together. It is not planned work.
-
-## Performance targets
-
-These are goals, not measurements. Nothing has been benchmarked against them yet: so far CPU use and frame pacing have only been measured on one desktop. There is no 15 W laptop to test on, so the laptop target will be checked on a desktop held to a laptop's limits.
-
-| Measure | Target |
-|---|---|
-| Minimum | 140+ fps 1% lows at 1080p on a 15 W laptop (i7-1355U class) |
-| Expected | 500+ fps average on a mid-range desktop at 1440p |
-| Stutter | No shader-compilation hitches |
-| Loading | Levels in under 2 seconds from an SSD |
-
-## How it will work
-
-- **Native source port.** The decompiled game code is compiled directly for 64-bit Windows, rather than emulated or machine-translated.
-- **Graphics through [Aurora](https://github.com/encounter/aurora).** Aurora reimplements the GameCube's GX graphics API on modern graphics backends.
-- **Kept in sync with the decomp.** The decompilation's code is complete, but names and types still improve, and those changes keep flowing into the port. The original matching build must stay byte-identical.
-- **Tested against the original.** The port's behavior will be compared with the original game running in Dolphin, using recorded inputs and replays.
-
-The approach is expected to change as testing produces real data.
-
-### Frame rate
-
-The game's logic stays exactly as on the GameCube: 59.94 updates a second, each one a whole step. Running it faster or in fractional steps would change how the game plays: timers, animation blending, AI and weapon timing all assume whole steps.
-
-Above 60 frames a second, the frames between updates are the last frame drawn again, with the view turned by the stick and mouse input that has arrived since. The next update turns by exactly that amount, so turning reaches the screen within a millisecond or two of the stick moving, and the game itself is unaffected. Everything else in those frames is as the last update left it, so objects still move 60 times a second unless `--smooth-motion` blends them.
-
-`--smooth-motion` (off by default) draws soldiers, vehicles, props and the weapon in hand partway between the last two updates: each frame shows them partway from where the update before the last put them to where the last update did, so they move smoothly instead of stepping 60 times a second, but show up to one update (16.7 ms) late. Only drawing is blended, never the game. On foot the camera's position isn't blended: it stays where the last update put it. Turning is never blended and stays immediate. Particles (smoke, dust, sparks, splashes, explosions, muzzle flashes) are drawn where they were partway through the update, from where the game would have put them an update earlier; particles that appeared in the last update show up where they are. Tracers are blended from the matching tracer of the update before, if it points the same way and lies on its line; new ones show up where they are. Faces (the soldiers' animated mouths and eyes) are blended vertex by vertex if no vertex moved more than half a unit. Lights still change 60 times a second. `--hold-vertices` leaves particles, tracers and faces unblended, to compare. An object isn't blended if any part of it moved more than 2 units or turned more than 45 degrees in one update, or appeared; nothing is blended across respawns, being placed at a start, mounting a gun, restarts, a change of camera, camera jumps of more than a few steps, or in the frame after those.
-
-While the game has the player riding something (attached to a moving object such as the landing craft, or on a mounted gun that moves with a vehicle), the camera's position is blended too, like the objects. Otherwise what carries the camera would be drawn behind the held camera and jump back at each update. Blended together, the craft and the soldiers in it stay still in the view. The camera starts and stops blending with a game update, so the picture never steps backward. Measured in the landing craft at about 380 frames a second, things riding with the camera move on screen by a median of about 0.1–0.4 milliradians when an update arrives, against about 0.7–1.8 with the camera held. The cost is that the camera position on screen is about half an update older while riding: about 18–22 ms old on average, against 11–17 ms held.
-
-Blending costs about 0.7 ms of the render thread per game update and about 0.13 ms per redrawn frame in the landing craft, which has about 1,000 blended draws. The blended matrices go to the GPU in one upload a frame, and a compute pass copies them into place, so smooth motion redraws about 85% as many frames a second as `--extrapolate-motion`.
-
-- `--fps N` presents at most N frames a second. The default is the display's refresh rate. `--fps 60` shows only the game's own frames. Without tearing, no more frames can be shown than the display refreshes, so `--fps max` goes past the refresh rate only with `--no-vsync`, which shows each frame as soon as it's drawn and lets the picture tear.
-- `--latency` prints how old the turning input is when frames are presented, how soon mouse motion reaches the screen, and the snap check: how far each new game frame's view is from the turned frame shown before it. Near zero means turning doesn't jump when an update arrives. It also prints how old the camera position on screen is, averaged over time, with `--smooth-motion` or without.
-- `--extrapolate-motion` shows the camera ahead of the last update, as if it kept moving the same way. That has no delay, but overshoots and jumps back whenever the camera stops or changes direction.
-- `--blend-camera`, for comparison, blends the camera's position on foot too, as while riding: walking then glides, but the camera position on screen is about half an update older (see the riding numbers above).
-- `--hold-camera`, for comparison, holds the camera's position even while riding.
-- With `--smooth-motion`, `--latency` also prints the riding check: how many game frames carried the camera, and how far things riding with it moved on screen when a new game frame was shown and between redraws.
-
-### Mouse look
-
-The mouse turns the view on foot and while aiming, as the C stick does. The game reads it once per update and adds all the motion since the last update straight to the player's yaw and pitch, with no acceleration or smoothing, and on top of the stick. Frames drawn between updates show the motion the moment it arrives, so mouse turning reaches the screen within a millisecond or two, and the next update turns by exactly what is already on screen. A new game frame is presented turned by any motion that arrived after its update read the mouse, so it doesn't jump back either. The motion is raw, read in SDL's relative mouse mode, so Windows' pointer speed and acceleration don't apply. Scoped and zoomed weapons scale the mouse as they scale the stick.
-
-The cursor is captured while the game window has focus and you're playing. It's freed when the window loses focus (Alt+Tab), and half a second after the player stops updating, as in the front-end menus. Mouse motion made while the player isn't updating is dropped.
-
-- `--mouse-sensitivity N` sets how far the mouse turns: 0.022 degrees per count for each unit, the scale Quake and Source games use, so the sensitivity you use there turns the same here. The default is 2.5, about 0.055 degrees per count.
-- `--invert-mouse` makes moving the mouse forward look down. The game's own inverted look setting inverts the mouse too.
 
 ### Controls
 
@@ -232,6 +175,126 @@ Each line is an action and its keys, separated by commas; an empty right side le
 
 Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming with the game's controller layout 2, which pitches the aimed view with the left stick's Y (the mouse works there).
 
+### Settings
+
+**F1** opens the settings over the game, in any menu or while playing (in a level the game's pause screen opens behind them). They work with the mouse and the keyboard; F1, Esc or Close puts them away. Each change is saved at once and applies at once, except where it says *Restart to apply*. While they are open the game gets no key or mouse input. F1 is kept for them: it can't be bound to an action.
+
+- **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), and the picture's shape, HUD placement and complete sides (see Resolution).
+- **Sound**: the master volume. The game's own Options screen has the effects and music levels.
+- **Controls**: mouse sensitivity, inverted mouse, which button prompts the menus show, and every key: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults.
+- **Game**: pausing when the window loses focus.
+
+They are kept in `settings.ini` in the user folder, one `key = value` per line, which can be edited by hand too:
+
+| Key | Values | |
+|---|---|---|
+| `disc` | a path | the disc image, set when you choose one |
+| `resolution` | `original`, `720`, `1080`, `1440`, `2160`, a height, or `window` | how sharp the picture is drawn (see Resolution below) |
+| `fullscreen` | `on`, `off` | kept from the last run: Alt+Enter changes it |
+| `vsync` | `on`, `off` | wait for the display (on by default) |
+| `fps` | `display`, a number from 30 to 1000, or `max` | the frame limit (the display's refresh rate by default) |
+| `smooth_motion` | `on`, `off` | `--smooth-motion` (off by default) |
+| `msaa` | `1`, `4` | anti-aliasing samples |
+| `aniso` | `1`, `2`, `4`, `8`, `16` | anisotropic filtering |
+| `backend` | `auto`, `d3d12`, `vulkan` | the graphics API |
+| `master_volume` | 0 to 100 | |
+| `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see Sound below; `shared` by default) |
+| `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (2.5 by default) |
+| `invert_mouse` | `on`, `off` | |
+| `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
+| `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
+| `window_x`, `window_y`, `window_width`, `window_height` | pixels | the window's place and size, kept from the last run. A window that was on a monitor that isn't there any more opens on the main one |
+
+A value the port can't use is reported when it starts and the default is used. Command-line options (`--help` lists them) override the file for that run. The port writes `disc_check` and `disc_accepted` itself: they remember the disc check.
+
+Full screen is borderless, on the monitor the window is on. The window is DPI-aware per monitor, so Windows doesn't scale it up and blur it on high-DPI screens.
+
+### Multiplayer maps alone
+
+The game's eight deathmatch maps can be played alone. Choose Multiplayer on the main menu, press START (P) in Player 1's window to join, choose PLAY on the dossier, set up the match (map, weapon set, time and kill limits) and choose PLAY. The original needs two to four players on one screen and waits for a second; the port lets one player start, and draws the match on the whole screen like the campaign, with the HUD at the screen's edges and the wide pass. The match is the game's own: the original has no computer players, so a lone player has the map to himself and scores only by losing points to his own grenades and rockets. It ends at its time limit (TIME), or with QUIT on the pause screen, which goes to the battle report and from there to the match settings or the main menu. With two or more controllers, split screen is the original's and unchanged, but it isn't a port feature and isn't tested.
+
+### Where files are kept
+
+Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the folder given with `--user DIR`):
+
+| File | |
+|---|---|
+| `USA\Card A` | the memory card: your saved games |
+| `settings.ini` | settings (above) |
+| `bindings.ini` | keys and mouse buttons |
+| `logs\moh_frontline.log` | the log of the last run; `moh_frontline.1.log` to `.4.log` are the runs before it |
+| `logs\crash-DATE-TIME.dmp` | a crash dump, written when the game crashes; the newest five are kept |
+
+The memory card is a folder of GCI files, as Dolphin keeps one (`69-GMFE-MOHFLx000.gci` is a saved game, `69-GMFE-MOHFLprefs.gci` says which one to load at start), and the saves are written as the original writes them, in the GameCube's byte order: the save of a scripted run is byte for byte the original's in Dolphin, but for the file's date and a few header bytes. To move saves between the port and Dolphin, copy both files to or from Dolphin's `GC\USA\Card A` folder in its user folder (with Slot A set to a GCI folder, the default in recent versions). The port still reads the saves it wrote before, in its own byte order, and writes them the GameCube's way the next time the game saves.
+
+---
+
+# For developers
+
+Everything below is about the project's plans, how the port works, and how it is built and tested. Players need none of it to play.
+
+## Planned features
+
+- Done: mouse and keyboard controls with raw input and no acceleration
+- Done: a mouse sensitivity that behaves the same at any frame rate, set in the settings (F1)
+- Done: fully remappable keybinds, with mouse buttons and wheel support, in the settings (F1) or `bindings.ini`
+- Done: button prompts that show your keys while you play with the keyboard and mouse
+- Done: a dedicated grenade button and direct weapon-slot keys
+- Being tested: widescreen and ultrawide with the HUD at the screen's edges (Picture shape: Fill, in the settings); not yet the default
+- Not yet: FOV control
+- After version 1: full controller support, including rebinding and dead zones. Version 1 is for keyboard and mouse; a controller already works with the game's own button layouts, but nothing about it is tested or adjustable
+- Done: standard video and audio settings in a settings overlay (F1): resolution, full screen, VSync, frame limit, anti-aliasing, anisotropic filtering, the graphics API and master volume (the game's own Options screen has the effects and music levels). It is separate from the game's menus for now
+
+A very long-term dream, if it turns out to be possible at all, is online co-op so up to four friends can play the campaign together. It is not planned work.
+
+## Performance targets
+
+These are goals, not measurements. Nothing has been benchmarked against them yet: so far CPU use and frame pacing have only been measured on one desktop. There is no 15 W laptop to test on, so the laptop target will be checked on a desktop held to a laptop's limits.
+
+| Measure | Target |
+|---|---|
+| Minimum | 140+ fps 1% lows at 1080p on a 15 W laptop (i7-1355U class) |
+| Expected | 500+ fps average on a mid-range desktop at 1440p |
+| Stutter | No shader-compilation hitches |
+| Loading | Levels in under 2 seconds from an SSD |
+
+## How it will work
+
+- **Native source port.** The decompiled game code is compiled directly for 64-bit Windows, rather than emulated or machine-translated.
+- **Graphics through [Aurora](https://github.com/encounter/aurora).** Aurora reimplements the GameCube's GX graphics API on modern graphics backends.
+- **Kept in sync with the decomp.** The decompilation's code is complete, but names and types still improve, and those changes keep flowing into the port. The original matching build must stay byte-identical.
+- **Tested against the original.** The port's behavior will be compared with the original game running in Dolphin, using recorded inputs and replays.
+
+The approach is expected to change as testing produces real data.
+
+### Frame rate
+
+The game's logic stays exactly as on the GameCube: 59.94 updates a second, each one a whole step. Running it faster or in fractional steps would change how the game plays: timers, animation blending, AI and weapon timing all assume whole steps.
+
+Above 60 frames a second, the frames between updates are the last frame drawn again, with the view turned by the stick and mouse input that has arrived since. The next update turns by exactly that amount, so turning reaches the screen within a millisecond or two of the stick moving, and the game itself is unaffected. Everything else in those frames is as the last update left it, so objects still move 60 times a second unless `--smooth-motion` blends them.
+
+`--smooth-motion` (off by default) draws soldiers, vehicles, props and the weapon in hand partway between the last two updates: each frame shows them partway from where the update before the last put them to where the last update did, so they move smoothly instead of stepping 60 times a second, but show up to one update (16.7 ms) late. Only drawing is blended, never the game. On foot the camera's position isn't blended: it stays where the last update put it. Turning is never blended and stays immediate. Particles (smoke, dust, sparks, splashes, explosions, muzzle flashes) are drawn where they were partway through the update, from where the game would have put them an update earlier; particles that appeared in the last update show up where they are. Tracers are blended from the matching tracer of the update before, if it points the same way and lies on its line; new ones show up where they are. Faces (the soldiers' animated mouths and eyes) are blended vertex by vertex if no vertex moved more than half a unit. Lights still change 60 times a second. `--hold-vertices` leaves particles, tracers and faces unblended, to compare. An object isn't blended if any part of it moved more than 2 units or turned more than 45 degrees in one update, or appeared; nothing is blended across respawns, being placed at a start, mounting a gun, restarts, a change of camera, camera jumps of more than a few steps, or in the frame after those.
+
+While the game has the player riding something (attached to a moving object such as the landing craft, or on a mounted gun that moves with a vehicle), the camera's position is blended too, like the objects. Otherwise what carries the camera would be drawn behind the held camera and jump back at each update. Blended together, the craft and the soldiers in it stay still in the view. The camera starts and stops blending with a game update, so the picture never steps backward. Measured in the landing craft at about 380 frames a second, things riding with the camera move on screen by a median of about 0.1–0.4 milliradians when an update arrives, against about 0.7–1.8 with the camera held. The cost is that the camera position on screen is about half an update older while riding: about 18–22 ms old on average, against 11–17 ms held.
+
+Blending costs about 0.7 ms of the render thread per game update and about 0.13 ms per redrawn frame in the landing craft, which has about 1,000 blended draws. The blended matrices go to the GPU in one upload a frame, and a compute pass copies them into place, so smooth motion redraws about 85% as many frames a second as `--extrapolate-motion`.
+
+- `--fps N` presents at most N frames a second. The default is the display's refresh rate. `--fps 60` shows only the game's own frames. Without tearing, no more frames can be shown than the display refreshes, so `--fps max` goes past the refresh rate only with `--no-vsync`, which shows each frame as soon as it's drawn and lets the picture tear.
+- `--latency` prints how old the turning input is when frames are presented, how soon mouse motion reaches the screen, and the snap check: how far each new game frame's view is from the turned frame shown before it. Near zero means turning doesn't jump when an update arrives. It also prints how old the camera position on screen is, averaged over time, with `--smooth-motion` or without.
+- `--extrapolate-motion` shows the camera ahead of the last update, as if it kept moving the same way. That has no delay, but overshoots and jumps back whenever the camera stops or changes direction.
+- `--blend-camera`, for comparison, blends the camera's position on foot too, as while riding: walking then glides, but the camera position on screen is about half an update older (see the riding numbers above).
+- `--hold-camera`, for comparison, holds the camera's position even while riding.
+- With `--smooth-motion`, `--latency` also prints the riding check: how many game frames carried the camera, and how far things riding with it moved on screen when a new game frame was shown and between redraws.
+
+### Mouse look
+
+The mouse turns the view on foot and while aiming, as the C stick does. The game reads it once per update and adds all the motion since the last update straight to the player's yaw and pitch, with no acceleration or smoothing, and on top of the stick. Frames drawn between updates show the motion the moment it arrives, so mouse turning reaches the screen within a millisecond or two, and the next update turns by exactly what is already on screen. A new game frame is presented turned by any motion that arrived after its update read the mouse, so it doesn't jump back either. The motion is raw, read in SDL's relative mouse mode, so Windows' pointer speed and acceleration don't apply. Scoped and zoomed weapons scale the mouse as they scale the stick.
+
+The cursor is captured while the game window has focus and you're playing. It's freed when the window loses focus (Alt+Tab), and half a second after the player stops updating, as in the front-end menus. Mouse motion made while the player isn't updating is dropped.
+
+- `--mouse-sensitivity N` sets how far the mouse turns: 0.022 degrees per count for each unit, the scale Quake and Source games use, so the sensitivity you use there turns the same here. The default is 2.5, about 0.055 degrees per count.
+- `--invert-mouse` makes moving the mouse forward look down. The game's own inverted look setting inverts the mouse too.
+
 ## Repository layout
 
 | Path | Contents |
@@ -264,6 +327,9 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 | `tools/package.py` | Builds the release zips from the build's release folder (see Release package) |
 | `tools/pipeline_seed.py` | Adds the pipelines test runs used to `pc/aurora/initial_pipeline_cache.db` (see Graphics) |
 | `pc/release/PLAYING.txt` | The short "how to start" text in the release zip |
+| `KNOWN_ISSUES.md` | What is known not to work yet, for players |
+| `RELEASE_CHECKLIST.md` | The steps to cut a release, and the fresh-Windows test |
+| `tools/release_smoke.ps1` | Smoke-tests a release zip in a fresh folder on Windows: `--version`, `--verify-disc` and a short headless run (see `RELEASE_CHECKLIST.md`) |
 | `.github/workflows/build.yml` | The automatic build on GitHub (see Automatic builds) |
 | `THIRD_PARTY_NOTICES.md` | The third-party software in a release, its licenses and what they ask of a release |
 
@@ -288,6 +354,12 @@ The build fills `build/windows/moh-frontline` with the `.exe`, its DLLs, `THIRD_
 
 It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the GameCube's fused multiply-add rounds as FMA3 does, and the game's movement and collision need the same results. Where the GameCube's compiler left a product unfused (the square of a value it loads in the same expression, or a product it computes once and reuses), a PC patch writes it `pcSquare` or `pcMul` (`pc/sdk/include/pc/game_prelude.h`), so clang doesn't fuse it either. For the same reason the game's `sin`, `atan2`, `pow`, `sqrtf` and so on are the GameCube C library's, not Windows'. The `.exe` isn't signed, so Windows' Smart App Control may block it.
 
+### Visual C++ runtime check
+
+Some of the libraries the port ships (SDL, Dawn, the shader compiler, nod) are built with Visual C++ 14.51 and need its runtime, version 14.51 or later. The game checks for it when it starts: if it is missing or older, the game says so and offers to install it (see Starting the game).
+
+How it works: Windows won't start a program at all if a DLL it imports is missing, before any of the program's code runs. So the three shipped DLLs that need the runtime (`SDL3.dll`, `webgpu_dawn.dll`, `nod.dll`; Dawn loads the shader compiler itself, later) are delay-loaded (`-Wl,--delayload`, `pc/main/CMakeLists.txt`), and `pc/main/vc_runtime.cpp` checks first, in a static constructor that runs before the game's: it loads `vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll` and `msvcp140_atomic_wait.dll` as those DLLs' imports would be found and checks each one's version against the Visual C++ version the DLLs were built with (Microsoft requires a runtime at least that new; 14.40 also changed `std::mutex` in a way older runtimes crash on). Then it loads the delay-loaded DLLs from the game's folder, as Windows did before. `tools/package.py` checks that nothing the `.exe` loads with it needs the runtime, that the check covers every runtime DLL the shipped DLLs use, and that its version is at least theirs. The log notes the runtime found (`Visual C++ runtime 14.51.36247 (needs 14.51)`). For tests, environment variables act out a missing or old runtime and stop short of installing anything (`MOH_TEST_VCRT`, listed at the top of `vc_runtime.cpp`).
+
 ### Release package
 
 `python3 tools/package.py` turns the release folder into the zips a release ships, in `build/package`:
@@ -295,7 +367,7 @@ It needs a processor with FMA3 (Intel Haswell, AMD Piledriver or later): the Gam
 - `moh-frontline-VERSION-COMMIT-windows-x64.zip`: a folder of that name holding `moh_frontline.exe`, its DLLs, `initial_pipeline_cache.db`, `PLAYING.txt` (from `pc/release`), `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and the `licenses` folder. About 21 MB (49 MB unzipped). No game data, and no `settings.ini` or `bindings.ini`: the game writes those in the user folder on its first run.
 - `moh-frontline-VERSION-COMMIT-windows-x64-debug.zip`: `moh_frontline.debug`, about 19 MB, for symbolising a player's crash backtrace or dump: unzip it next to that release's `.exe`.
 
-VERSION is `PC_VERSION_STRING` in `pc/main/version.h`; COMMIT is the commit, which the `.exe` carries too (the log's first line, `--version`). The tool refuses an `.exe` built from another commit than the one checked out, warns if it was built with uncommitted changes, checks that every DLL the `.exe` and its DLLs load is in the folder or comes with Windows (or is the Visual C++ runtime), and checks that the runtime check runs before anything needs the runtime (see Starting the game).
+To cut a release, follow [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md). VERSION is `PC_VERSION_STRING` in `pc/main/version.h`; COMMIT is the commit, which the `.exe` carries too (the log's first line, `--version`). The tool refuses an `.exe` built from another commit than the one checked out, warns if it was built with uncommitted changes, checks that every DLL the `.exe` and its DLLs load is in the folder or comes with Windows (or is the Visual C++ runtime), and checks that the runtime check runs before anything needs the runtime (see Starting the game).
 
 ### Automatic builds
 

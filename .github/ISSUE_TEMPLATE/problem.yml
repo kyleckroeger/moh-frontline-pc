@@ -40,9 +40,25 @@ body:
     id: version
     attributes:
       label: Version
-      description: The first line of the log names it, for example `0.1.0-dev (built ...)`.
+      description: |
+        The first line of the log names it, for example `0.1.0-dev (fc022f0613, built ...)`. Or, in PowerShell in the
+        game's folder: `.\moh_frontline.exe --version | Out-Host`.
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Windows version and graphics card
+      description: |
+        For example `Windows 11 24H2, NVIDIA RTX 3060` (the log's second line and its `Detected GPU` lines name them
+        too). A laptop with two graphics chips: say so.
+  - type: input
+    id: disc
+    attributes:
+      label: Disc image format
+      description: The kind of file you chose for your disc, for example `.iso` or `.rvz`.
   - type: textarea
     id: anything
     attributes:
       label: Anything else
-      description: Screenshots, changes you made to settings.ini or bindings.ini, a controller, more than one monitor, and so on.
+      description: Screenshots, settings you changed (F1, settings.ini or bindings.ini), a controller, more than one monitor, and so on. Check the [known issues](https://github.com/kyleckroeger/moh-frontline-pc/blob/main/KNOWN_ISSUES.md) too.
