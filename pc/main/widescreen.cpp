@@ -12,6 +12,7 @@ namespace {
 // Render-list entries queued with an anchor other than the centre, by their tag's address, for this frame.
 std::unordered_map<const void*, s32> g_tags;
 s32 g_sent = PC_WIDE_CENTER;  // the anchor Aurora was last sent
+bool g_hudEdges = true;
 
 void send(s32 anchor) {
   const s32 aurora = anchor == PC_WIDE_PILLAR ? PC_WIDE_CENTER : anchor;
@@ -30,6 +31,7 @@ void setAspect(bool fill) {
   AuroraSetWidescreen(fill);
 }
 
+void setHudEdges(bool edges) { g_hudEdges = edges; }
 
 }  // namespace pc
 
@@ -47,6 +49,7 @@ s32 pcWideQueueAnchor(s32 anchor) {
   return before;
 }
 
+s32 pcWideHud(s32 edge) { return g_hudEdges ? edge : PC_WIDE_CENTER; }
 
 void pcWideNoteTagImpl(const void* tag) { g_tags[tag] = pcWideQueued; }
 

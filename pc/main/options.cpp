@@ -44,6 +44,9 @@ first run (README: Controls).
                      the same height, or more above and below on narrower screens, and menus, movies and
                      the HUD keep the game's shape). Only the picture changes, never the game. Also set
                      by aspect = A in settings.ini
+  --hud H            with --aspect fill, where the HUD goes on a wider screen: edges (the compass at the
+                     left edge, the ammo at the right; the default) or center (where they are in the
+                     game's shape). Also set by hud = H in settings.ini
   --backend B        the graphics API: d3d12, vulkan, or auto (the default: D3D12, else Vulkan). If it
                      can't start, the game tries the others. Also set by backend = B in settings.ini
   --msaa N           anti-aliasing: 1 (off, as the GameCube draws; the default) or 4 samples a pixel. Also
@@ -194,6 +197,16 @@ int parseAspect(const std::string& text) {
   return -1;
 }
 
+int parseHud(const std::string& text) {
+  if (text == "center" || text == "centre") {
+    return 0;
+  }
+  if (text == "edges") {
+    return 1;
+  }
+  return -1;
+}
+
 int parseBackend(const std::string& text) {
   if (text == "auto") {
     return 0;
@@ -283,6 +296,11 @@ Options parseOptions(int argc, char** argv) {
       o.aspect = parseAspect(value());
       if (o.aspect < 0) {
         fail("--aspect: not original or fill: %s", argv[i]);
+      }
+    } else if (arg == "--hud") {
+      o.hud = parseHud(value());
+      if (o.hud < 0) {
+        fail("--hud: not edges or center: %s", argv[i]);
       }
     } else if (arg == "--window-size") {
       const std::string size = value();  // NOLINT

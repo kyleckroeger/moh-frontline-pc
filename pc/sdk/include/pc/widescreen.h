@@ -34,6 +34,10 @@ void pcWideAnchor(s32 anchor);
  * bin draws them (pcWideTagAnchor). Returns the anchor before, to put back. */
 s32 pcWideQueueAnchor(s32 anchor);
 
+/* The HUD's place on a wider screen: `edge` (PC_WIDE_LEFT or PC_WIDE_RIGHT)
+ * with hud = edges, the default, else PC_WIDE_CENTER as on the GameCube. */
+s32 pcWideHud(s32 edge);
+
 /* The render list notes each entry it keeps (CRenderList::Render). */
 extern s32 pcWideQueued;
 void pcWideNoteTagImpl(const void* tag);

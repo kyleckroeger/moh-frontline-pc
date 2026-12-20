@@ -26,6 +26,7 @@ struct Options {
   bool fullscreen = false;
   int renderHeight = -1;  // the 3D picture's height in pixels; 0: the window's; -1: settings.ini, else 0
   int aspect = -1;        // the picture's shape: 0 original, 1 fill; -1: settings.ini, else original
+  int hud = -1;           // with aspect fill, the HUD: 0 centred, 1 at the edges; -1: settings.ini, else edges
   int windowWidth = 0;    // the window's size (or with --headless the picture's); 0: the default
   int windowHeight = 0;
   bool vsync = true;
@@ -83,6 +84,9 @@ int parseResolution(const std::string& text);
 
 // --aspect's and settings.ini's aspect: 0 original, 1 fill, or -1 if it's neither.
 int parseAspect(const std::string& text);
+
+// --hud's and settings.ini's hud: 0 center, 1 edges, or -1 if it's neither.
+int parseHud(const std::string& text);
 
 // --backend's and settings.ini's backend: 0 auto, 1 d3d12, 2 vulkan, or -1 if it's none of them.
 int parseBackend(const std::string& text);

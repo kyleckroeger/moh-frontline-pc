@@ -459,6 +459,10 @@ int main(int argc, char** argv) {
   }
   pc::setAspect(g_options.aspect == 1);
   setResolution(g_options.renderHeight);
+  if (g_options.hud < 0) {
+    g_options.hud = settingsChoice("hud", pc::parseHud, 1);
+  }
+  pc::setHudEdges(g_options.hud == 1);
   if (!g_options.headless) {
     pc::initWindow(info.window);
     pc::setCrashWindow(SDL_GetPointerProperty(SDL_GetWindowProperties(info.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER,

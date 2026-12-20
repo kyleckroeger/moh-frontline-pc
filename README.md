@@ -277,6 +277,7 @@ The game draws a 640x448 picture. The port draws it sharper, by default as high 
 - Aurora widens every projection on its way to the GPU; the game's camera, view and culling stay the GameCube's.
 - The game culls for its own narrower view, so objects beside it can appear a moment late at the side edges.
 - Menus, movies, briefings and the loading picture keep their shape in the middle, with black beside them. Fades, the cinematic letterbox, the pop-up bands, the pause screen's dimming and the sniper scope's black fill the whole screen.
+- The HUD goes to the screen's edges: the compass and health at the left, the ammo and the weapon's name at the right. `--hud center` (`hud = center`) keeps it where it is in the game's shape.
 
 ### Sound
 

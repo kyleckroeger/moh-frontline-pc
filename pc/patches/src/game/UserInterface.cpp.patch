@@ -39,7 +39,26 @@
  extern CScene g_scene;
  extern CScreenFieldMode g_screen;
  extern CViewport g_viewport;
-@@ -330,8 +316,10 @@
+@@ -316,12 +302,18 @@
+                         }
+                     }
+                 } else {
++                    // PC: on a wider screen the ammo and the weapon's name go to its right edge, the compass and
++                    // the hits around it to its left (pc/widescreen.h).
++                    const s32 pcAnchor = pcWideQueueAnchor(pcWideHud(PC_WIDE_RIGHT));
+                     DrawBulletStats();
++                    pcWideQueueAnchor(pcWideHud(PC_WIDE_LEFT));
+                     DrawCompass();
+                     DrawHitStatus();
++                    pcWideQueueAnchor(pcWideHud(PC_WIDE_RIGHT));
+                     CPlayerWeaponObject* weapon = player->GetCurrentPlayerWeapon();
+                     if (weapon)
+                         DrawWeaponName(weapon->m_weaponName);
++                    pcWideQueueAnchor(pcAnchor);
+                 }
+             }
+         } else {
+@@ -330,8 +322,10 @@
                  TempVerts[i].x *= g_screen.m_widthScale;
                  TempVerts[i].y *= g_screen.m_heightScale;
              }
@@ -50,7 +69,7 @@
          }
      }
      firstframe = false;
-@@ -622,7 +610,7 @@
+@@ -622,7 +616,7 @@
  void UserInterface::DrawWeaponName(const char* name) {
      if (*name) {
          CPlayerObject* player = g_scene.GetPlayer(m_player);
@@ -59,7 +78,7 @@
          CColor saved;
          saved = font->GetColor();
          unsigned char alpha = 96.0f * m_nameFade * m_alpha;
-@@ -836,9 +824,9 @@
+@@ -836,9 +830,9 @@
          circleSprite->DrawPoly(TempVerts, 24, (CSprite::EPolyPrimType)3);
      }
      unsigned int health = 0;
@@ -71,7 +90,7 @@
          if (item)
              health = *item;
          if (m_health != health) {
-@@ -987,10 +975,10 @@
+@@ -987,10 +981,10 @@
          m_healthTime = 1.0f;
          m_ammoTime = 1.0f;
      }

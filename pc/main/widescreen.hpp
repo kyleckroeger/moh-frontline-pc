@@ -9,4 +9,7 @@ namespace pc {
 // windows); else the game's shape with black bars.
 void setAspect(bool fill);
 
+// With aspect = fill: the HUD at the screen's edges (the default), or where it was in the game's shape.
+void setHudEdges(bool edges);
+
 }  // namespace pc
