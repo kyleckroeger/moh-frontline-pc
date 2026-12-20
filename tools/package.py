@@ -35,7 +35,7 @@ LEFT_OUT = ("moh_frontline.debug",)
 
 # DLLs that come with every Windows 10 and 11 (lower case). api-ms-win-* and ext-ms-win-* are Windows' API sets.
 WINDOWS_DLLS = {
-    "advapi32.dll", "bcrypt.dll", "bcryptprimitives.dll", "cfgmgr32.dll", "comdlg32.dll", "d3d11.dll", "d3d12.dll",
+    "advapi32.dll", "avrt.dll", "bcrypt.dll", "bcryptprimitives.dll", "cfgmgr32.dll", "comdlg32.dll", "d3d11.dll", "d3d12.dll",
     "d3dcompiler_47.dll", "dbghelp.dll", "dwmapi.dll", "dxgi.dll", "gdi32.dll", "hid.dll", "imm32.dll",
     "kernel32.dll", "mfplat.dll", "mmdevapi.dll", "msvcrt.dll", "ntdll.dll", "ole32.dll", "oleaut32.dll",
     "psapi.dll", "setupapi.dll", "shcore.dll", "shell32.dll", "shlwapi.dll", "ucrtbase.dll", "user32.dll",
