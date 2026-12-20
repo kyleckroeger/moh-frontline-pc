@@ -149,8 +149,10 @@ def segment_hashes(lines):
 
 
 def dvd_schedule(lines):
-    """The B, D and SLIP lines, as text: the port's --dvd-schedule ends disc reads and holds frames by them."""
-    return "\n".join(l for l in lines if l.split()[2:3] in (["D"], ["B"]) or l.startswith("SLIP ")) + "\n"
+    """The B, D, X, K and SLIP lines, as text: the port's --dvd-schedule ends disc reads and holds frames by them (and
+    with the decomp's PT_TIMING, by the X and K lines, reads the pad and calls the sound system when it did there, and
+    keeps AX's frames where they were)."""
+    return "\n".join(l for l in lines if l.split()[2:3] in (["D"], ["B"], ["X"], ["K"]) or l.startswith("SLIP ")) + "\n"
 
 
 def write_digest(path, route, lines, end):

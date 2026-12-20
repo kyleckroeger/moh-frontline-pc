@@ -48,9 +48,12 @@ bool hurryAllowed = true;
 std::atomic<PCVIFrameHook> frameHook;
 std::once_flag clockStarted;
 
+OSTime retraceAt;  // when the last retrace's handler ran, for pcVIRetraceStamp
+
 void retraceHandler(void*) {
   retracePending = false;
   ++retraceCount;
+  retraceAt = OSGetTime();
   if (preCB != nullptr) {
     preCB(retraceCount);
   }
@@ -175,5 +178,10 @@ void VISetBlack(BOOL value) {
 u32 VIGetNextField(void) { return 1; }
 
 PCVIFrameHook pcVISetFrameHook(PCVIFrameHook hook) { return frameHook.exchange(hook); }
+
+void pcVIRetraceStamp(u32* count, s64* at) {
+  *count = retraceCount;
+  *at = retraceAt;
+}
 
 }  // extern "C"

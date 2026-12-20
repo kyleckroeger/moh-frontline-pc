@@ -1,0 +1,17 @@
+--- a/src/ea/sstrstat.c
++++ b/src/ea/sstrstat.c
+@@ -1,5 +1,6 @@
+ // SNDSTRM_requeststatus: a queued request's state (0 idle, 1 queued, 2 playing, 3 unknown) and its
+ // positions in milliseconds.
++#include <pc/parity.h>
+ #include "game/SNDStream.h"
+ 
+ SINT64 iSNDmulu64(unsigned int, unsigned int);
+@@ -35,6 +36,7 @@
+             status->m_remaining = iSNDdivu64(iSNDmulu64(entry->total - entry->done, 1000), rate);
+             status->m_buffered = entry->left * 1000 / rate;
+         }
++        pcParityStreamStatus(entry->done, entry->total, entry->left);  // PC: for the parity trace (Q lines)
+     } else {
+         status->m_state = 3;
+     }

@@ -61,7 +61,7 @@ if (PC_BUILD_TESTS)
     script_ptr.round_trips stable_addr.game_globals_count_from_their_sections
     lockstep.retraces_come_at_exact_game_times_and_fast lockstep.time_stands_still_while_game_code_runs
     lockstep.a_loop_that_never_waits_still_sees_time_move
-    lockstep.alarms_and_retraces_interleave_by_game_time lockstep.sound_frames_every_5_ms_of_game_time
+    lockstep.alarms_and_retraces_interleave_by_game_time lockstep.sound_frames_every_160_ai_samples_of_game_time
     lockstep.uneven_host_work_changes_nothing dvd.lockstep_read_is_done_on_return
     gfx.mesh_list_sizes_come_from_its_indices gfx.mesh_list_with_8_bit_indices gfx.objects_stay_where_they_are
     blend.decompose_gives_back_translation_rotation_and_scale blend.decompose_takes_a_mirror_on_the_first_axis

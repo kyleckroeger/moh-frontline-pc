@@ -1,14 +1,15 @@
 --- a/src/ea/snddrv.c
 +++ b/src/ea/snddrv.c
-@@ -12,6 +12,7 @@
+@@ -12,6 +12,8 @@
  #include <dolphin/ar.h>
  #include <dolphin/dsp.h>
  #include <dolphin/ai.h>
 +#include <pc/ax.h>
++#include <pc/parity.h>
  
  struct CHANPUB;
  struct SNDFILTERDEF;
-@@ -23,7 +24,7 @@
+@@ -23,7 +25,7 @@
  void SNDDRV_callbackdropvoice(void* data);
  int SNDDRV_allocateaxvoice(int voice);
  void SNDDRV_freeaxvoice(int channel, int mode);
@@ -17,7 +18,7 @@
  void SNDDRV_audiocallback(void* buffers, void* context);
  void SNDDRV_initmixer();
  void SNDDRV_fillbufwithpackets(int handle, SNDDRVPKTCHAN* chan, CHANPUB* pub);
-@@ -194,7 +195,7 @@
+@@ -194,7 +196,7 @@
          drv->idle = 1;
  }
  
@@ -26,7 +27,18 @@
      int i;
  
      snddrv.lastdma = (int)((ARQRequest*)request)->owner;
-@@ -251,7 +252,7 @@
+@@ -208,6 +210,10 @@
+ 
+ static int everyother;
+ 
++// PC: the parity trace's timing reads the frame count; parity runs put the 100 Hz server on Dolphin's frames.
++extern "C" int pcSNDFrames(void) { return everyother; }
++extern "C" void pcSNDSetFrames(int frames) { everyother = frames; }
++
+ void SNDDRV_audiocallback(void* buffers, void* context) {
+     int enabled = OSEnableInterrupts();
+ 
+@@ -251,7 +257,7 @@
      for (i = 0; i < params.outputs; i++) {
          SNDSYS_entercritical();
          snddrv.mixalloc[i] = SNDMEMI_allocz(672);
@@ -35,7 +47,7 @@
          SNDSYS_leavecritical();
      }
      snddrv.mixerinited = 1;
-@@ -349,12 +350,13 @@
+@@ -349,12 +355,13 @@
                  src[i] = (char*)snddrv.silencebuffer;
          }
          for (i = 0; i < pub->channels; i++)
@@ -51,7 +63,7 @@
      }
  }
  
-@@ -372,7 +374,12 @@
+@@ -372,7 +379,12 @@
          if (sndgs.postmix)
              sndgs.postmix();
          SNDI_mutexunlock();
@@ -65,7 +77,7 @@
      }
  }
  
-@@ -499,13 +506,13 @@
+@@ -499,13 +511,13 @@
          SNDARAM_init(sndgs.opts.bankCount + 32);
          SNDARAM_setpool(sndgs.opts.aramBase, sndgs.opts.aramSize);
      }
@@ -83,7 +95,7 @@
      AIInit(0);
      AXInit();
      if (sndgs.opts.speakers == 3)
-@@ -675,12 +682,12 @@
+@@ -675,12 +687,12 @@
  int SNDPLATFORM_asyncresolvetimbre(SNDIPATCHHEADER* header, char* buffer, int* offset) {
      if (*offset == 0)
          *offset = header->offsets[0];
@@ -98,7 +110,7 @@
  void MIX_play(int);
  }
  
-@@ -727,14 +734,14 @@
+@@ -727,14 +739,14 @@
              adpcm.yn1 = 0;
              adpcm.yn2 = 0;
              step = ((header->length + 13) / 14 * 14 << 3) / 7;
@@ -115,7 +127,7 @@
          }
          drv->start = offset;
          if (!SNDDRV_allocateaxvoice(index))
-@@ -745,7 +752,9 @@
+@@ -745,7 +757,9 @@
          SNDPLATFORM_setfxlevel(voice->channels[0], 0);
          for (i = 0; i < header->channels; i++) {
              if (voice->type == 18) {
@@ -126,7 +138,7 @@
                  adpcm.pred_scale = header->coefs[i][32];
                  if (header->loopEnd > 0) {
                      loop.loop_pred_scale = *(unsigned char*)&header->loopContext[i][2];
-@@ -849,15 +858,15 @@
+@@ -849,15 +863,15 @@
      SNDDRVPKTCHAN* packet = (SNDDRVPKTCHAN*)memory;
  
      memset(packet, 0, sizeof(SNDDRVPKTCHAN));
@@ -147,7 +159,7 @@
      packet->voice = -1;
      snddrv.packets[index] = packet;
      return 0;
-@@ -869,7 +878,7 @@
+@@ -869,7 +883,7 @@
  // for each channel clear the staging area, flush it and queue its DMA to the channel's ARAM buffer
  // (through a free DMA request slot), then set the AX sample-rate converter. The DMA helpers are
  // inferred.
@@ -156,7 +168,7 @@
  extern void (*MIXplayfn)(int);
  
  extern "C" {
-@@ -910,7 +919,7 @@
+@@ -910,7 +924,7 @@
      voice->channelCount = format->channels;
      if (voice->rendermode & 4) {
          for (i = 0; i < voice->channelCount; i++)
@@ -165,7 +177,7 @@
                            voice->channelCount, 0, -1, -1, 0, 0, i);
          SNDPLATFORM_setpitch(voice->channels[0]);
          SNDPLATFORM_set3dpos(voice->channels[0]);
-@@ -1184,11 +1193,11 @@
+@@ -1184,11 +1198,11 @@
  // holds it any more) and re-posts every slot of a request that has been pending for more than 200
  // ticks. The slot, posting and re-posting inline helpers are inferred. A slot's id is volatile: the
  // DMA callback frees the slot.
@@ -179,7 +191,7 @@
      int level = OSDisableInterrupts();
      int id;
      int index;
-@@ -1218,7 +1227,7 @@
+@@ -1218,7 +1232,7 @@
      size = (size + 31) & ~31;
      if (sndgs.hooks.memalloc)
          return sndgs.hooks.memalloc(size);
@@ -188,7 +200,7 @@
  }
  
  int SNDPLATFORM_memfree(int, unsigned int memory) {
-@@ -1232,7 +1241,7 @@
+@@ -1232,7 +1246,7 @@
  
  int SNDPLATFORM_download(int, void* source, void* dest, int length) {
      DCFlushRange(source, length);
@@ -197,3 +209,11 @@
  }
  static inline void repostdma(int id) {
      int j;
+@@ -1287,6 +1301,7 @@
+ }
+ 
+ void SNDI_mutexlock() {
++    pcParitySoundLock();  // PC: parity runs time the game's sound calls as in Dolphin (pc/parity.h)
+     OSLockMutex(&snddrv.mutex);
+ }
+ 

@@ -17,7 +17,7 @@
 // and its interrupt is already waiting, so it runs at the next safe point: the
 // same moment in game code every run. A parity run can hold it longer instead
 // (pcDVDSetParityHooks): until the game has made as many updates as it had in
-// Dolphin when the read ended there.
+// Dolphin when the read ended there, and the game time it ended at there.
 
 #include <dolphin/dvd.h>
 #include <dolphin/os.h>
@@ -63,17 +63,18 @@ struct Delivery {
 };
 
 // Parity runs (pcDVDSetParityHooks).
-BOOL (*g_parityReady)(u32 read) = nullptr;
+OSTime (*g_parityDue)(u32 read) = nullptr;
 void (*g_parityEnded)(void) = nullptr;
-std::deque<Delivery*> g_held;  // finished reads whose interrupt waits for g_parityReady; under g_lock
+void (*g_issued)(u32 offset, u32 length) = nullptr;
+std::deque<Delivery*> g_held;  // finished reads whose interrupt waits for g_parityDue; under g_lock
 u32 g_released = 0;            // reads whose interrupt has been posted
 
 void deliver(void* arg);
 
-// A lockstep clock that is due at once while the oldest held read may end.
+// A lockstep clock, due when the oldest held read may end.
 OSTime heldDue() {
   std::lock_guard lk{g_lock};
-  return !g_held.empty() && g_parityReady(g_released) ? 0 : -1;
+  return !g_held.empty() ? g_parityDue(g_released) : -1;
 }
 
 void releaseHeld() {
@@ -130,12 +131,12 @@ void completed(s32 result, DVDFileInfo* fileInfo) {
     it->second.completed = true;
     it->second.result = result;
     serial = it->second.serial;
-    if (g_parityReady != nullptr && pcOSIsLockstep()) {
+    if (g_parityDue != nullptr && pcOSIsLockstep()) {
       g_held.push_back(new Delivery{fileInfo, serial});
       g_lastPosted = serial;
     }
   }
-  if (g_parityReady != nullptr && pcOSIsLockstep()) {
+  if (g_parityDue != nullptr && pcOSIsLockstep()) {
     g_posted.notify_all();
     return;
   }
@@ -164,21 +165,30 @@ bool tracked(const DVDCommandBlock* block) {
 extern "C" {
 
 void pcDVDReleaseHeld(void) {
-  while (heldDue() == 0) {
+  for (;;) {
+    const OSTime due = heldDue();
+    if (due < 0 || due > OSGetTime()) {
+      return;
+    }
     releaseHeld();
   }
 }
 
-void pcDVDSetParityHooks(BOOL (*ready)(u32 read), void (*ended)(void)) {
-  g_parityReady = ready;
+void pcDVDSetIssueHook(void (*issued)(u32 offset, u32 length)) { g_issued = issued; }
+
+void pcDVDSetParityHooks(OSTime (*due)(u32 read), void (*ended)(void)) {
+  g_parityDue = due;
   g_parityEnded = ended;
-  if (ready != nullptr) {
+  if (due != nullptr) {
     pcOSAddLockstepClock(heldDue, releaseHeld);
   }
 }
 
 BOOL pcDVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset, DVDCallback callback, s32 prio) {
   pcOSSandboxViolation("DVDReadAsyncPrio");
+  if (g_issued != nullptr) {
+    g_issued(fileInfo->startAddr + static_cast<u32>(offset), static_cast<u32>(length));
+  }
   u64 serial;
   {
     std::lock_guard lk{g_lock};

@@ -1,19 +1,34 @@
 --- a/src/ea/systask.cpp
 +++ b/src/ea/systask.cpp
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  // Synchronous system tasks: a table of 16 callbacks that SYNCTASK_run calls
  // once their tick deadline has passed. The entry layout is inferred from the
  // offsets; its type and member names are not original.
 +#include <pc/os.h>
++#include <pc/parity.h>
  typedef int (*SyncTaskFunc)(int, int);
  
  struct SyncTaskEntry {
-@@ -66,6 +67,8 @@
+@@ -66,15 +68,22 @@
      int i;
      int result = 0;
  
 +    pcOSSafePoint();  // PC: loops that wait for the file thread or the timer call this and nothing else
++    const unsigned int entry = pcParitySyncTask();  // PC: for the parity trace (Y lines)
++    unsigned int ran = 0;                            // PC
 +
      lastsystemtask = libticks;
      for (i = 0; i < 16; i++) {
          SyncTaskFunc func = systemtasksubs[i].func;
+         if (func && libticks >= systemtasksubs[i].next && !systemtasksubs[i].running) {
++            ran |= 1u << i;  // PC
+             systemtasksubs[i].running = 1;
+             result |= func(arg, libticks - systemtasksubs[i].next);
+             systemtasksubs[i].next = libticks + systemtasksubs[i].interval;
+             systemtasksubs[i].running = 0;
+         }
+     }
++    if (ran)
++        pcParitySyncTaskRan(entry, ran);  // PC
+     return result;
+ }

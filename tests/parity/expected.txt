@@ -6,9 +6,11 @@
 # A route with no "first" line matches the original's trace to its end. The check fails on any
 # shift not listed before the first difference, and on a first difference sooner than listed.
 #
-# Segment 3 (the title menu) starts 5 updates later on every route: the boot movies' decode loop
+# Segment 3 (the title menu) starts 3 updates later on every route: the boot movies' decode loop
 # reads the pad as fast as the CPU runs it (ReadInput, then idle) rather than once a frame, so it
-# counts more pad reads on the port. The routes wait for input at absolute updates, so the menus
+# counts more pad reads on the port. (It was 5 while AX's frames were 5 ms; the GameCube's are
+# 160 samples of 54 MHz / 1686, a little shorter, so the movies' sound, which times their frames,
+# ends sooner.) The routes wait for input at absolute updates, so the menus
 # line up again and every level starts at the same update as in Dolphin.
 #
 # Every route matches the original's trace to its end. Floats are compared exactly: MWCC 1.3.2
@@ -19,32 +21,32 @@
 # held before, and the port reproduces them (the PC hazards list of the decomp): shared animation
 # transition records that it swaps once per pointer, the stale stack word GetWayPointInfo's info 4
 # returns, and the explosion's hit block that its copy reuses.
-m1_opening shift 3 +5
-route_1_2 shift 3 +5
-route_1_4 shift 3 +5
-route_2_1 shift 3 +5
-route_2_2 shift 3 +5
-route_2_3 shift 3 +5
-route_3_1 shift 3 +5
-route_3_2 shift 3 +5
-route_3_3 shift 3 +5
-route_4_1 shift 3 +5
-route_4_2 shift 3 +5
-route_4_3 shift 3 +5
-route_5_1 shift 3 +5
-route_5_2 shift 3 +5
-route_5_3 shift 3 +5
-route_5_4 shift 3 +5
-route_6_1 shift 3 +5
-route_6_2 shift 3 +5
-route_carry_1_3 shift 3 +5
-route_7_1 shift 3 +5
-route_7_2 shift 3 +5
-route_7_3 shift 3 +5
-route_7_4 shift 3 +5
-route_7_5 shift 3 +5
-route_7_6 shift 3 +5
-route_7_7 shift 3 +5
-route_7_8 shift 3 +5
-route_menu shift 3 +5
-route_quit_1_2 shift 3 +5
+m1_opening shift 3 +3
+route_1_2 shift 3 +3
+route_1_4 shift 3 +3
+route_2_1 shift 3 +3
+route_2_2 shift 3 +3
+route_2_3 shift 3 +3
+route_3_1 shift 3 +3
+route_3_2 shift 3 +3
+route_3_3 shift 3 +3
+route_4_1 shift 3 +3
+route_4_2 shift 3 +3
+route_4_3 shift 3 +3
+route_5_1 shift 3 +3
+route_5_2 shift 3 +3
+route_5_3 shift 3 +3
+route_5_4 shift 3 +3
+route_6_1 shift 3 +3
+route_6_2 shift 3 +3
+route_carry_1_3 shift 3 +3
+route_7_1 shift 3 +3
+route_7_2 shift 3 +3
+route_7_3 shift 3 +3
+route_7_4 shift 3 +3
+route_7_5 shift 3 +3
+route_7_6 shift 3 +3
+route_7_7 shift 3 +3
+route_7_8 shift 3 +3
+route_menu shift 3 +3
+route_quit_1_2 shift 3 +3

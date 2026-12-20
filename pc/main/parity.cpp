@@ -5,14 +5,19 @@
 #include <pc/dvd.h>
 #include <pc/os.h>
 #include <pc/parity.h>
+#include <pc/ax.h>
+#include <pc/vi.h>
 
+#include <dolphin/os.h>
 #include <dolphin/pad.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -53,11 +58,41 @@ unsigned g_boot = 0;  // the program's starts before this one (the trace's B lin
 
 // --dvd-schedule: when each disc read ended in the reference, as the update and the
 // retraces since that update's pad read (the trace's D lines), for this start of the program.
+// With the reference's timing (the decomp's PT_TIMING), also the ticks of game time since that
+// pad read (-1 without).
 struct DvdEnd {
   unsigned update;
   unsigned vi;
+  long long ticks;
 };
 std::vector<DvdEnd> g_dvdEnds;
+// And with that timing, for each update, how long after the last retrace the game read the pad
+// there, how long before that AX's last frame and the REAL timer's last tick came, and their counts
+// (the X lines): the port reads the pad as late and keeps AX's frames and the timer's ticks where
+// they were (pcParityBeforePad).
+struct PadTiming {
+  unsigned retraces;  // since the boot's first pad read
+  OSTime afterRetrace;
+  OSTime sinceFrame;  // -1: no frame since the last X line (AX not started)
+  OSTime sinceTick;   // the REAL timer's last tick; -1: none since the last X line
+  int soundFrames;    // the sound driver's frame count (everyother); -1: not given
+  int timerTicks;     // the REAL timer's tick count (libticks); -1: not given
+};
+std::map<unsigned, PadTiming> g_padTimings;
+// And when the main thread entered the sound system (the K lines): per update, the ticks after the pad read before.
+std::map<unsigned, std::vector<OSTime>> g_soundCalls;
+OSThread* g_mainThread = nullptr;  // the thread that reads the pad
+size_t g_soundCallsMade = 0;       // since the last pad read
+std::map<unsigned, OSTime> g_padTimes;  // this run's: the game time of each pad read
+bool g_axAligned = false;
+// How far AX's last frame may be from where it was there before it is put back (the X lines' times are the CPU's,
+// a little after the frame's interrupt).
+constexpr OSTime kAxSlack = 2000;
+bool g_timerAligned = false;
+bool g_timerTicked = false;  // since the boot
+s64 g_timerTickAt = 0;
+bool g_viCounted = false;
+u32 g_viBase = 0;  // the retrace count at the boot's first pad read
 bool g_dvdScheduled = false;
 // And the frames that took longer than the fixed length there (the SLIP lines): frame -> retraces.
 // The port holds them as long, so that game time, and with it the sound system's 100 Hz tick and
@@ -223,6 +258,10 @@ bool parseDvdSchedule(const std::string& path, unsigned boot) {
   // The D lines of a start come before its B line (they are printed first in update 0).
   std::vector<std::vector<DvdEnd>> boots(1);
   std::vector<std::map<unsigned, unsigned>> slips;
+  std::vector<std::map<unsigned, PadTiming>> timings;
+  std::vector<std::map<unsigned, std::vector<OSTime>>> calls;
+  unsigned lastAx = 0;
+  unsigned lastTm = 0;
   unsigned bootsSeen = 0;
   bool sawB = false;
   std::string line;
@@ -248,8 +287,43 @@ bool parseDvdSchedule(const std::string& path, unsigned boot) {
     if (std::sscanf(line.c_str() + at, "PT %u %c", &update, &kind) != 2) {
       continue;
     }
+    unsigned xvi = 0;
+    unsigned vt = 0;
+    unsigned ax = 0;
+    unsigned axAgo = 0;
+    unsigned tm = 0;
+    unsigned tt = 0;
+    unsigned eo = 0;
+    int fields = 0;
+    if (kind == 'X' && bootsSeen > 0 &&
+        (fields = std::sscanf(line.c_str() + at, "PT %u X vi=%u vt=%u ax=%u at=%u hz=%*u tm=%u tt=%u eo=%u", &update,
+                              &xvi, &vt, &ax, &axAgo, &tm, &tt, &eo)) >= 5) {
+      timings.resize(bootsSeen);
+      const bool ticked = tm != lastTm && std::strstr(line.c_str() + at, " tt=") != nullptr;
+      timings[bootsSeen - 1][update] = {xvi, vt, ax != lastAx ? static_cast<OSTime>(axAgo) : -1,
+                                        ticked ? static_cast<OSTime>(tt) : -1, fields >= 8 ? static_cast<int>(eo) : -1,
+                                        fields >= 7 ? static_cast<int>(tm) : -1};
+      lastAx = ax;
+      lastTm = tm;
+      continue;
+    }
+    unsigned first = 0;
+    char list[1024];
+    if (kind == 'K' && bootsSeen > 0 && std::sscanf(line.c_str() + at, "PT %u K i=%u t=%1023s", &update, &first, list) == 3) {
+      calls.resize(bootsSeen);
+      std::vector<OSTime>& times = calls[bootsSeen - 1][update];
+      times.resize(first);
+      for (const char* p = list; *p != 0;) {
+        char* end = nullptr;
+        times.push_back(static_cast<OSTime>(std::strtoull(p, &end, 10)));
+        p = *end == ',' ? end + 1 : end;
+      }
+      continue;
+    }
     if (kind == 'B') {
       ++bootsSeen;
+      lastAx = 0;
+      lastTm = 0;
       if (sawB) {
         boots.emplace_back();
       }
@@ -259,7 +333,9 @@ bool parseDvdSchedule(const std::string& path, unsigned boot) {
         boots.emplace_back();  // the next start's reads, before its B line
         sawB = false;
       }
-      boots.back().push_back({update, vi});
+      unsigned ticks = 0;
+      const bool timed = std::sscanf(line.c_str() + at, "PT %*u D n=%*u vi=%*u t=%u", &ticks) == 1;
+      boots.back().push_back({update, vi, timed && update > 0 ? static_cast<long long>(ticks) : -1});
     }
   }
   if (boot >= boots.size()) {
@@ -269,6 +345,10 @@ bool parseDvdSchedule(const std::string& path, unsigned boot) {
   g_dvdEnds = boots[boot];
   slips.resize(bootsSeen);
   g_frameHolds = boot < slips.size() ? slips[boot] : std::map<unsigned, unsigned>();
+  timings.resize(bootsSeen);
+  g_padTimings = boot < timings.size() ? timings[boot] : std::map<unsigned, PadTiming>();
+  calls.resize(bootsSeen);
+  g_soundCalls = boot < calls.size() ? calls[boot] : std::map<unsigned, std::vector<OSTime>>();
   return true;
 }
 
@@ -277,17 +357,66 @@ bool parseDvdSchedule(const std::string& path, unsigned boot) {
 // stopped reading the pad for 10 s (it never does in the reference), end at once.
 bool g_atPad = false;  // in pcParityBeforePad: every read that ended before this pad read may end
 
-BOOL dvdReady(u32 read) {
+constexpr OSTime kRetraceTicks = static_cast<OSTime>(OS_TIMER_CLOCK) * 1001 / 60000;  // vi.cpp's NTSC field
+
+// A lockstep clock for pcParityWaitUntil: due at the time the game thread waits for.
+std::atomic<OSTime> g_waitUntil{-1};
+
+OSTime waitDue() { return g_waitUntil.load(); }
+
+void waitOver(void*) {}
+
+void waitFire() {
+  g_waitUntil = -1;
+  pcOSPostInterrupt(waitOver, nullptr);
+}
+
+// Lockstep: the game thread keeps the CPU until game time reaches `target`, taking interrupts meanwhile, as a
+// GameCube thread running code that long would.
+void pcParityWaitUntil(OSTime target) {
+  static bool added = false;
+  if (!added) {
+    pcOSAddLockstepClock(waitDue, waitFire);
+    added = true;
+  }
+  const BOOL enabled = OSDisableInterrupts();
+  OSRestoreInterrupts(enabled);
+  if (!enabled) {
+    return;  // nothing could come meanwhile
+  }
+  while (OSGetTime() < target) {
+    g_waitUntil = target;
+    pcOSWaitForInterrupt();
+  }
+  g_waitUntil = -1;
+}
+
+// With the reference's timing, at the game time it ended there after the pad read before it.
+OSTime dvdDue(u32 read) {
   if (read >= g_dvdEnds.size()) {
-    return TRUE;
+    return 0;
   }
   const DvdEnd& end = g_dvdEnds[read];
   if (g_update > end.update || (g_atPad && g_update == end.update)) {
-    return TRUE;
+    return 0;
   }
   const unsigned vi = ParityTraceVsyncsSincePad();
-  return (g_update == end.update && vi >= end.vi) || vi > 600 ? TRUE : FALSE;
+  if (vi > 600) {
+    return 0;
+  }
+  if (g_update < end.update) {
+    return -1;
+  }
+  if (end.ticks >= 0) {
+    const auto pad = g_padTimes.find(end.update - 1);
+    if (pad != g_padTimes.end()) {
+      return pad->second + end.ticks;
+    }
+  }
+  return vi >= end.vi ? 0 : -1;
 }
+
+void dvdIssued(u32 offset, u32 length) { ParityTraceRead(g_update, offset, length); }
 
 void dvdEnded() {
   if (g_trace != nullptr) {
@@ -381,7 +510,7 @@ bool initParity(const Options& options, bool restarted) {
     }
     g_dvdScheduled = true;
   }
-  pcDVDSetParityHooks(g_dvdScheduled ? dvdReady : nullptr, options.trace.empty() ? nullptr : dvdEnded);
+  pcDVDSetParityHooks(g_dvdScheduled ? dvdDue : nullptr, options.trace.empty() ? nullptr : dvdEnded);
   if (!options.trace.empty()) {
     // A level's end starts the process again, as the GameCube loads the program again: the trace goes on.
     g_trace = std::fopen(options.trace.c_str(), restarted ? "ab" : "wb");
@@ -391,6 +520,8 @@ bool initParity(const Options& options, bool restarted) {
     }
     ParityTraceSetEvery(static_cast<unsigned>(traceEvery));
     ParityTraceSetSound(options.traceSound ? 1 : 0);
+    ParityTraceSetTiming(options.traceTiming ? 1 : 0);
+    pcDVDSetIssueHook(options.traceTiming ? dvdIssued : nullptr);
   }
   return true;
 }
@@ -442,8 +573,70 @@ BOOL pcParityPad(PADStatus* status) {
 
 void pcParityBeforePad(void) {
   pc::picturePadRead(g_boot, g_update);
+  g_mainThread = OSGetCurrentThread();
+  g_soundCallsMade = 0;
   if (!g_dvdScheduled || !pcOSIsLockstep()) {
     return;
+  }
+  // With the reference's timing: the game reads the pad as long after the retrace as it did there, its CPU having
+  // run the game's code meanwhile, which takes no game time here. Disc reads that ended and AX frames that came
+  // meanwhile there do here. And once AX has started, its frames come where they came there.
+  u32 retraces = 0;
+  s64 retraceAt = 0;
+  pcVIRetraceStamp(&retraces, &retraceAt);
+  if (!g_viCounted) {
+    g_viCounted = true;
+    g_viBase = retraces;
+  }
+  const auto timing = g_padTimings.find(g_update);
+  if (timing != g_padTimings.end()) {
+    // As many retraces after the first pad read as there (a movie's frame can take more than one before its pad
+    // read), and as long after the last of them.
+    const u32 here = retraces - g_viBase;
+    const u32 more = timing->second.retraces > here ? timing->second.retraces - here : 0;
+    const OSTime target = retraceAt + static_cast<OSTime>(more) * kRetraceTicks + timing->second.afterRetrace;
+    if (!g_axAligned && timing->second.sinceFrame >= 0) {
+      u32 frames = 0;
+      s64 frameAt = 0;
+      pcAXFrameStamp(&frames, &frameAt);
+      if (frames > 0) {
+        pcAXLockstepAlign(target - timing->second.sinceFrame);
+        g_axAligned = true;
+      }
+    }
+    if (!g_timerAligned && g_timerTicked && timing->second.sinceTick >= 0) {
+      pcTimerAlign(target - timing->second.sinceTick);
+      g_timerAligned = true;
+    }
+    pcParityWaitUntil(target);
+    // AX's frames stay where they came there. Not only set once: there a frame can come late or not at all when
+    // the game keeps interrupts off for longer than a frame (loading a level), and here it can't.
+    if (g_axAligned && timing->second.sinceFrame >= 0) {
+      u32 frames = 0;
+      s64 frameAt = 0;
+      pcAXFrameStamp(&frames, &frameAt);
+      const OSTime now = OSGetTime();
+      if (std::llabs((now - frameAt) - timing->second.sinceFrame) > kAxSlack) {
+        pcAXLockstepAlign(now - timing->second.sinceFrame);
+      }
+    }
+    // The REAL timer likewise: its ticks where they came there, and as many (its first ticks came at boot, which
+    // the schedule doesn't time).
+    if (g_timerAligned && timing->second.sinceTick >= 0) {
+      const OSTime now = OSGetTime();
+      if (std::llabs((now - g_timerTickAt) - timing->second.sinceTick) > kAxSlack) {
+        pcTimerAlign(now - timing->second.sinceTick);
+      }
+    }
+    if (g_timerAligned && timing->second.timerTicks > 0 && pcTimerTicks() != timing->second.timerTicks) {
+      pcTimerSetTicks(timing->second.timerTicks);
+    }
+    // And the sound driver counts its frames as there, so its 100 Hz server runs on the same ones (everyother's
+    // phase comes from when the driver started, at boot).
+    if (g_axAligned && timing->second.soundFrames > 0 && pcSNDFrames() > 0 &&
+        pcSNDFrames() != timing->second.soundFrames) {
+      pcSNDSetFrames(timing->second.soundFrames);
+    }
   }
   // The game spent no time here that Dolphin spent: the reads that ended meanwhile there end now,
   // and their interrupts run before the pad is read.
@@ -454,11 +647,93 @@ void pcParityBeforePad(void) {
 }
 
 void pcParityUpdate(void) {
+  if (g_dvdScheduled) {
+    g_padTimes[g_update] = OSGetTime();
+    if (g_padTimes.size() > 64) {
+      g_padTimes.erase(g_padTimes.begin());
+    }
+  }
   if (g_trace != nullptr) {
     ParityTraceUpdate(g_update);
     std::fflush(g_trace);
   }
   ++g_update;
+}
+
+void pcParityTimerTick(void) {
+  g_timerTicked = true;
+  g_timerTickAt = OSGetTime();
+  if (g_trace != nullptr) {
+    ParityTraceTimerTick();
+  }
+}
+
+// The parity trace's timing (X lines): counted from the first call, as the decomp's PT_TIMING does.
+void ParityTimingNow(unsigned int* vi, unsigned int* viAgo, unsigned int* ax, unsigned int* axAgo,
+                     unsigned int* timerAgo, unsigned int* soundFrames) {
+  static bool started = false;
+  static u32 viBase = 0;
+  static u32 axBase = 0;
+  u32 retraces = 0;
+  u32 frames = 0;
+  s64 retraceAt = 0;
+  s64 frameAt = 0;
+  pcVIRetraceStamp(&retraces, &retraceAt);
+  pcAXFrameStamp(&frames, &frameAt);
+  const s64 now = OSGetTime();
+  if (!started) {
+    started = true;
+    viBase = retraces;
+    axBase = frames;
+  }
+  *vi = retraces - viBase;
+  *viAgo = static_cast<unsigned>(now - retraceAt);
+  *ax = frames - axBase;
+  *axAgo = static_cast<unsigned>(now - frameAt);
+  *timerAgo = static_cast<unsigned>(now - g_timerTickAt);
+  *soundFrames = static_cast<unsigned>(pcSNDFrames());
+}
+
+// With the reference's K lines: the main thread's k-th sound call since the pad read waits for the game time of the
+// same call there, the game's code having taken that long there.
+static void soundCallWait(size_t k) {
+  if (g_dvdScheduled && pcOSIsLockstep() && g_update > 0) {
+    const auto calls = g_soundCalls.find(g_update);
+    const auto pad = g_padTimes.find(g_update - 1);
+    if (calls != g_soundCalls.end() && k < calls->second.size() && pad != g_padTimes.end()) {
+      pcParityWaitUntil(pad->second + calls->second[k]);
+    }
+  }
+}
+
+unsigned int pcParitySyncTask(void) { return g_trace != nullptr ? ParityTraceTicksSincePad() : 0; }
+
+void pcParitySyncTaskRan(unsigned int entry, unsigned int tasks) {
+  if (g_trace != nullptr && g_mainThread != nullptr && OSGetCurrentThread() == g_mainThread) {
+    ParityTraceSyncTasks(entry, tasks);
+  }
+}
+
+void pcParityStreamStatus(unsigned int done, unsigned int total, unsigned int left) {
+  if (g_trace != nullptr && g_mainThread != nullptr && OSGetCurrentThread() == g_mainThread) {
+    ParityTraceStream(done, total, left);
+  }
+}
+
+void pcParitySoundLockNext(void) {
+  if (g_mainThread != nullptr && OSGetCurrentThread() == g_mainThread) {
+    soundCallWait(g_soundCallsMade);
+  }
+}
+
+void pcParitySoundLock(void) {
+  if (g_mainThread == nullptr || OSGetCurrentThread() != g_mainThread) {
+    return;
+  }
+  soundCallWait(g_soundCallsMade++);
+  if (g_trace != nullptr) {
+    ParityTraceSoundCall();
+  }
 }
 
 u32 pcParityFrameVsyncs(void) { return g_frameVsyncs; }

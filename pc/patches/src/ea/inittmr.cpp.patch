@@ -1,6 +1,22 @@
 --- a/src/ea/inittmr.cpp
 +++ b/src/ea/inittmr.cpp
-@@ -37,7 +37,7 @@
+@@ -1,6 +1,7 @@
+ // REAL timer set-up: a periodic OS alarm posts a message to the timer thread,
+ // which runs the registered timer handlers.
+ #include "game/REALThread.h"
++#include <pc/parity.h>
+ 
+ extern "C" {
+ void REAL_addexit(void (*)(void));
+@@ -16,6 +17,7 @@
+ void ttMsg(TIMERMSG);
+ 
+ static OSAlarm Alarm;
++PC_HOST_STATIC int pcTimerPeriod;  // PC: for pcTimerAlign
+ static char bIsAlarmInited;
+ static char bIsTimerInited;
+ 
+@@ -37,9 +39,10 @@
      TIMERhz = hz;
  
      OSTime now = OSGetTime();
@@ -8,4 +24,29 @@
 +    int period = (float)(pcBusClock() / 4) * (1.0f / hz);
      ttInit();
      OSSetPeriodicAlarm(&Alarm, now, period, AlarmHandler);
++    pcTimerPeriod = period;
      bIsTimerInited = 1;
+     REAL_addexit(TIMER_restore);
+     return TIMERhz;
+@@ -53,7 +56,21 @@
+     }
+ }
+ 
++// PC: parity runs (pc/parity.h) put the timer's ticks where they came in Dolphin.
++extern "C" void pcTimerAlign(long long lastTick) {
++    if (bIsTimerInited)
++        OSSetPeriodicAlarm(&Alarm, lastTick, pcTimerPeriod, AlarmHandler);
++}
++
++extern "C" int pcTimerTicks(void) { return libticks; }
++
++extern "C" void pcTimerSetTicks(int count) {
++    ticks += count - libticks;
++    libticks = count;
++}
++
+ void ttDoTimerMsg() {
++    pcParityTimerTick();  // PC: for the parity trace's timing
+     ticks++;
+     libticks++;
+     for (int i = 0; i < 8; i++) {

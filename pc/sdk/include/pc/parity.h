@@ -67,6 +67,32 @@ BOOL pcParityRandState(u32* next, u32* draws);
  * level), 2 (1_3 with 1_2's results carried over) or 3 (a two-player match). */
 int pcParityRouteLevel(int* mission, int* stage);
 
+/* The game is about to enter the sound system (SNDI_mutexlock). On the main thread, in a parity run whose
+ * --dvd-schedule has the reference's timing, it waits for the game time of the same call there (K lines); with
+ * --trace-timing it logs the call. */
+void pcParitySoundLock(void);
+/* The game reads the time and then enters the sound system: as pcParitySoundLock, but waits for the next call's time
+ * without counting a call (avplayer.cpp's IsTimeForDecode, whose time decides a movie's frames). */
+void pcParitySoundLockNext(void);
+/* systask.cpp, for the trace's Y lines (--trace-timing): SYNCTASK_run starts (the game time since the pad read), and
+ * it ran these tasks (a bit per slot of its table) on the thread that reads the pad. */
+unsigned int pcParitySyncTask(void);
+void pcParitySyncTaskRan(unsigned int entry, unsigned int tasks);
+/* sstrstat.c: the game read a stream request's state (Q lines, with --trace-timing). */
+void pcParityStreamStatus(unsigned int done, unsigned int total, unsigned int left);
+
+/* The REAL timer's 100 Hz tick (inittmr.cpp's ttDoTimerMsg) is running, for the trace's timing (X and T lines). */
+void pcParityTimerTick(void);
+/* inittmr.cpp: the timer's next tick comes a period after lastTick (game time), and the ticks after it a period
+ * apart, as in Dolphin. */
+void pcTimerAlign(long long lastTick);
+/* inittmr.cpp: the timer's tick count (libticks), read and set (ticks moves with it). */
+int pcTimerTicks(void);
+void pcTimerSetTicks(int count);
+/* snddrv.c: the sound driver's frame count (everyother; the 100 Hz server runs on odd ones), read and set. */
+int pcSNDFrames(void);
+void pcSNDSetFrames(int frames);
+
 /* A line of the trace (printf format), for the trace source's PC output. */
 void pcParityTrace(const char* format, ...);
 
@@ -74,10 +100,24 @@ void pcParityTrace(const char* format, ...);
  * game's state every `every` updates, and events as they happen. */
 void ParityTraceSetEvery(unsigned int every);
 void ParityTraceSetSound(int on);  // the trace prints the sound system's voices (N lines)
+void ParityTraceSetTiming(int on);  // and the retraces' and AX frames' timing (X lines)
+/* For the X lines (pc/main): the retraces and AX frames since the first call, and the game time since the last of each. */
+void ParityTimingNow(unsigned int* vi, unsigned int* viAgo, unsigned int* ax, unsigned int* axAgo,
+                     unsigned int* timerAgo, unsigned int* soundFrames);
 void ParityTraceUpdate(unsigned int update);
 /* A disc read has ended (its callback is about to run), and the retraces since the
  * last pad read, for --dvd-schedule. */
 void ParityTraceDvd(unsigned int update);
+/* A disc read is issued (R lines, with --trace-timing): where on the disc, and its length. */
+void ParityTraceRead(unsigned int update, unsigned int offset, unsigned int length);
+/* The main thread enters the sound system (K lines, with --trace-timing). */
+void ParityTraceSoundCall(void);
+void ParityTraceStream(unsigned int done, unsigned int total, unsigned int left);
+/* The main thread's SYNCTASK_run ran tasks (Y lines, with --trace-timing): when (since the pad read), and which (a bit
+ * per slot), and the game time since the pad read. */
+void ParityTraceSyncTasks(unsigned int ticks, unsigned int tasks);
+void ParityTraceTimerTick(void);
+unsigned int ParityTraceTicksSincePad(void);
 unsigned int ParityTraceVsyncsSincePad(void);
 
 #ifdef __cplusplus

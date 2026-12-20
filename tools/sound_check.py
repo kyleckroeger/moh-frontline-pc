@@ -14,6 +14,12 @@ mix=L,R,S,AL,AR,AS ve=VOLUME" (research/probes/parity_trace.cpp).
       Plays each route on the port (headless, lockstep, the Dolphin run's disc reads and slow frames as its
       schedule) with --trace-sound: RUNS/ROUTE/trace.txt.
 
+  With --timing (dolphin and port, and --prefix to keep those logs apart, e.g. tim_) the Dolphin run also has the
+  decomp's PT_TIMING lines: when, in the CPU's time, the pad was read after the retrace, AX's last frame and the
+  REAL timer's last tick came and the sound driver's frame count (X), each disc read was issued (R) and ended
+  (D ... t=), and the game's main thread entered the sound system (K). The port, given them as its schedule,
+  waits for those times, the time the original's code took on the GameCube's CPU, which lockstep counts as none.
+
   tools/sound_check.py compare --runs RUNS --work WORK [--routes ...] [--show N]
       Per route: the sound lines both have, the same update and the same text, and those that differ: a field
       that differs (by field), a line only one side has at that update, and how many of those the other side
@@ -111,13 +117,14 @@ def cmd_dolphin(args):
             probes.append("research/probes/levels/level_%s.cpp" % level)
         probes.append("research/probes/parity_trace.cpp")
         subprocess.run([sys.executable, "research/tools/add_probes.py"] + probes
-                       + ["--define", "PT_SOUND", "--include", "include/dolsdk2001", "--output", elf],
+                       + ["--define", "PT_SOUND"] + (["--define", "PT_TIMING"] if args.timing else [])
+                       + ["--include", "include/dolsdk2001", "--output", elf],
                        cwd=args.decomp, check=True, stdout=subprocess.DEVNULL)
         start = time.monotonic()
         subprocess.run([sys.executable, "research/tools/dolphin_boot.py", "run", "--work", args.work, elf,
-                        "--secs", str(args.secs), "--until", str(args.until), "--tag", "snd_" + route],
+                        "--secs", str(args.secs), "--until", str(args.until), "--tag", args.prefix + route],
                        cwd=args.decomp, capture_output=True, text=True)
-        n = len(sound_lines(os.path.join(args.work, "snd_%s.log" % route), args.until))
+        n = len(sound_lines(os.path.join(args.work, "%s%s.log" % (args.prefix, route)), args.until))
         print("%-16s %d sound lines, %.0f s" % (route, n, time.monotonic() - start), flush=True)
 
 
@@ -131,13 +138,13 @@ def run_port(args, route):
         os.makedirs(os.path.join(run, "user"))
     script, level = parity_check.ROUTES[route]
     shutil.copy(os.path.join(parity_check.DECOMP, script), os.path.join(run, "route.txt"))
-    lines = parity_check.pt_lines(os.path.join(args.work, "snd_%s.log" % route))
+    lines = parity_check.pt_lines(os.path.join(args.work, "%s%s.log" % (args.prefix, route)))
     with open(os.path.join(run, "schedule.txt"), "w", newline="\n") as f:
         f.write(parity_check.dvd_schedule(lines))
     w = windows_path(run)
     cmd = [args.exe, "--headless", "--lockstep", "--user", w + "\\user", "--exit-after", str(args.until + 2500),
            "--input-script", w + "\\route.txt", "--trace", w + "\\trace.txt", "--trace-sound",
-           "--dvd-schedule", w + "\\schedule.txt"]
+           "--dvd-schedule", w + "\\schedule.txt"] + (["--trace-timing"] if args.timing else []) + args.extra.split()
     if level:
         cmd += ["--route-level", level]
     cmd.append(args.disc)
@@ -164,7 +171,7 @@ def cmd_port(args):
 def cmd_compare(args):
     total = collections.Counter()
     for route in args.routes:
-        log = os.path.join(args.work, "snd_%s.log" % route)
+        log = os.path.join(args.work, "%s%s.log" % (args.prefix, route))
         trace = os.path.join(args.runs, route, "trace.txt")
         if not os.path.exists(log) or not os.path.exists(trace):
             print("%s: no run" % route)
@@ -200,6 +207,12 @@ def main():
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--timeout", type=float, default=900)
     ap.add_argument("--show", type=int, default=12)
+    ap.add_argument("--prefix", default="snd_", help="the Dolphin logs' names: WORK/PREFIXROUTE.log")
+    ap.add_argument("--timing", action="store_true",
+                    help="dolphin, port: the decomp's PT_TIMING (the port: --trace-timing): when the pad was read, "
+                         "AX's frames and the timer's ticks came, disc reads were issued and the game called the "
+                         "sound system, in the CPU's time (X, R, K lines), and the port waits for those times")
+    ap.add_argument("--extra", default="", help="port: more options for the port (e.g. --trace-timing)")
     args = ap.parse_args()
     args.routes = [r for r in args.routes.split(",") if r]
     {"dolphin": cmd_dolphin, "port": cmd_port, "compare": cmd_compare}[args.action](args)

@@ -170,6 +170,9 @@ first run (README: Controls).
                      generators, level events) to FILE (tools/trace_compare.py compares two)
   --trace-sound      the trace also gets, every update, each sound voice that changed: what it plays, its
                      pitch, volume and pan, and its AX voice (the decomp's PT_SOUND)
+  --trace-timing     the trace also gets, every update, when things came in game time: the retraces, AX
+                     frames, the 100 Hz timer, disc reads issued, the game's sound calls (the decomp's
+                     PT_TIMING). With a --dvd-schedule that has them, the game waits for those times
   --trace-every N    a state record every N updates (default: the script's trace N, or 30)
   --frame-vsyncs N   for parity tests: every game frame lasts exactly N retraces and the game is told N
   --seed S           seed the game's rand with S instead of the clock at boot (decimal or 0x hex). rand
@@ -539,6 +542,8 @@ Options parseOptions(int argc, char** argv) {
       o.seed = n;
     } else if (arg == "--dvd-schedule") {
       o.dvdSchedule = value();
+    } else if (arg == "--trace-timing") {
+      o.traceTiming = true;
     } else if (arg == "--trace-sound") {
       o.traceSound = true;
     } else if (arg == "--picture-updates") {

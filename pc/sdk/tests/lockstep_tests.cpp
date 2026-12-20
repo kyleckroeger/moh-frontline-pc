@@ -18,7 +18,8 @@ using test::note;
 namespace {
 
 constexpr OSTime kRetrace = static_cast<OSTime>(OS_TIMER_CLOCK) * 1001 / 60000;
-constexpr OSTime kSoundFrame = static_cast<OSTime>(OS_TIMER_CLOCK) / 200;
+// 160 samples of the AI's 32 kHz, which is 54 MHz / 1686 (32028 Hz): a little under 5 ms.
+constexpr OSTime kSoundFrame = 202320;
 
 std::chrono::steady_clock::time_point wallNow() { return std::chrono::steady_clock::now(); }
 
@@ -102,7 +103,7 @@ TEST(lockstep, alarms_and_retraces_interleave_by_game_time) {
   CHECK(bTime == base + 2 * kRetrace + kRetrace / 2);
 }
 
-TEST(lockstep, sound_frames_every_5_ms_of_game_time) {
+TEST(lockstep, sound_frames_every_160_ai_samples_of_game_time) {
   pcOSSetLockstep();
   OSInitThreadQueue(&g_queue);
   AIInit(nullptr);

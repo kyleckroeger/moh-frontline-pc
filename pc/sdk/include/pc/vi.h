@@ -27,6 +27,9 @@ void pcVIAllowHurry(BOOL allow);
 /* Whether the last frame handed to VI was one of those (for presenting). */
 BOOL pcVIFrameHurried(void);
 
+/* For the parity trace's timing (--trace-timing): the retraces so far and the game time of the last. */
+void pcVIRetraceStamp(u32* count, s64* at);
+
 #ifdef __cplusplus
 }
 #endif

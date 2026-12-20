@@ -44,6 +44,13 @@ typedef struct pcAXStats {
 } pcAXStats;
 void pcAXTakeStats(pcAXStats* stats);
 
+/* Lockstep, for parity runs: AX's next frame comes a frame after lastFrame (game time), as it did in Dolphin, and
+ * the frames after it a frame apart. */
+void pcAXLockstepAlign(s64 lastFrame);
+
+/* For the parity trace's timing (--trace-timing): the frames mixed so far and the game time of the last. */
+void pcAXFrameStamp(u32* count, s64* at);
+
 #ifdef __cplusplus
 }
 #endif

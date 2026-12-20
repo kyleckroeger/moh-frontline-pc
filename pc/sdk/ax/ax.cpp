@@ -78,6 +78,8 @@ const pcAXOutput* output;
 using Clock = std::chrono::steady_clock;
 std::array<Clock::time_point, AX_MAX_VOICES> startedAt;
 pcAXStats stats;
+u32 framesMixed;  // for pcAXFrameStamp
+OSTime frameAt;
 std::atomic<Clock::rep> postedAt;  // the frame clock's thread sets it
 
 // One frame is under way at a time. The driver's thread mixes after each one, and
@@ -90,7 +92,12 @@ Frame frame;
 bool driverReports;
 Clock::time_point due;
 OSTime lockstepDue;  // lockstep (pc/os.h): when the next frame is due, in game time
-constexpr OSTime kFrameTicks = static_cast<OSTime>(OS_TIMER_CLOCK) / 200;  // 5 ms
+// A frame in lockstep: 160 samples at the AI's rate. Its "32 kHz" is 54 MHz / 1686, 32028.5 Hz, so a frame is
+// 4.9956 ms, 202320 ticks of OSGetTime: that is how far apart AX's frames came in the original in Dolphin (the
+// parity trace's X lines). With 5 ms the port's frames fell 3825 ticks a game update behind Dolphin's, and a
+// stream, which plays by them, asked for its next disc read later.
+constexpr OSTime kFrameTicks = 160 * 1686 * (static_cast<OSTime>(OS_TIMER_CLOCK) / 1000) / 54000;
+static_assert(kFrameTicks == 202320);
 
 std::once_flag clockStarted;
 
@@ -319,6 +326,8 @@ void frameHandler(void*) {
       }
     }
     ++stats.frames;
+    ++framesMixed;
+    frameAt = OSGetTime();
     // Without a callback the SDK drops both effect sends; this SDK tests the aux
     // A callback for aux B too. Aux B, which has no callback, comes back as sent.
     const bool effects = auxCallback != nullptr;
@@ -428,6 +437,27 @@ extern "C" {
 void pcAXSetOutput(const pcAXOutput* newOutput) { output = newOutput; }
 
 void pcAXSetQueueTarget(int samples) { queuedSamples = std::max(samples, static_cast<int>(kFrameSamples)); }
+
+void pcAXLockstepAlign(s64 lastFrame) {
+  if (!pcOSIsLockstep()) {
+    return;
+  }
+  const std::lock_guard lock(clockLock);
+  if (lockstepDue == 0) {
+    return;  // AX hasn't started
+  }
+  const OSTime now = OSGetTime();
+  OSTime next = lastFrame + kFrameTicks;
+  if (next <= now) {
+    next += (now - next) / kFrameTicks * kFrameTicks + kFrameTicks;
+  }
+  lockstepDue = next;
+}
+
+void pcAXFrameStamp(u32* count, s64* at) {
+  *count = framesMixed;
+  *at = frameAt;
+}
 
 void pcAXTakeStats(pcAXStats* out) {
   *out = stats;
