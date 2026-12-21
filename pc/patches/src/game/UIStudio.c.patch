@@ -84,7 +84,7 @@
                  for (unsigned int k = 0; k < sub->eventCount; k++) {
                      UISEventRefView* event = &sub->events[k];
                      if (event->id == 0xffff)
-@@ -285,6 +289,43 @@
+@@ -285,6 +289,72 @@
      }
  }
  
@@ -125,10 +125,39 @@
 +    return info->currentScreen;
 +}
 +
++// PC: where a control that isn't drawn would draw its polygons (the plug-in at 0), for the mouse: the desk menus
++// draw only the object in use. On a copy of the matrix (IStudioFuncs.cpp); nothing in game memory changes.
++extern "C" void pcUISMatrixCurrent(void*);
++extern "C" void pcUISMatrixApply(void*, UISTransform_t*);
++extern "C" const char* pcTibPolyMeasure(void*, const void*, float*);
++
++static void PCMeasure(UISInfo_t* info, UISScreen_t* screen, unsigned int item, unsigned int index,
++                      const unsigned char* parent, int depth) {
++    if (depth > 8 || index >= screen->data->controlCount)
++        return;
++    UISControl_t* control = &((UISControl_t*)screen->data->entries)[index];
++    alignas(16) unsigned char matrix[128];
++    memmove(matrix, parent, sizeof(matrix));
++    pcUISMatrixApply(matrix, &control->control->transform);
++    for (unsigned int j = 0; j < control->count; j++) {
++        UISSubControlView* sub = control->subs[j];
++        for (unsigned int k = 0; k < sub->eventCount; k++) {
++            UISEventRefView* event = &sub->events[k];
++            if (event->id == 0xffff) {
++                PCMeasure(info, screen, item, event->pc, matrix, depth + 1);
++            } else if (event->id == 0 && info->pluginCount > 0) {
++                float bounds[4];
++                const char* name = pcTibPolyMeasure(GAME_FROM_ADDR32(void, event->pc), matrix, bounds);
++                pcMenuMeasured(bounds[0], bounds[1], bounds[2], bounds[3], item, name);
++            }
++        }
++    }
++}
++
  static void _ParseObjects(UISInfo_t* info, UISScreen_t* screen, unsigned int index, unsigned int value) {
      UISControlInfo_t* color;
      UISControl_t* control;
-@@ -300,7 +341,7 @@
+@@ -300,7 +370,7 @@
              if (object->plugin < info->pluginCount) {
                  UISPluginFnc_t fnc = info->plugins[object->plugin];
                  if (fnc)
@@ -137,7 +166,7 @@
              }
          }
          if (control->control->active) {
-@@ -320,9 +361,40 @@
+@@ -320,9 +390,57 @@
                                   multiply[2] * color->multiply[2], multiply[3] * color->multiply[3]);
              UISSetColorAdditive(add[0] + color->add[0], add[1] + color->add[1], add[2] + color->add[2], add[3] + color->add[3]);
              info->transform((UISTransformAction)1, &control->control->transform);
@@ -171,6 +200,23 @@
 +                        flags |= PC_MENU_ANIMATED;
 +                }
 +                pcMenuControlBegin(info, screenIndex, index, flags);
++                // The controls below it that take A, drawn or not (their pictures may be hidden): where they would
++                // draw.
++                if ((flags & PC_MENU_CURRENT) && pcMenuMeasureWanted()) {
++                    alignas(16) unsigned char matrix[128];
++                    pcUISMatrixCurrent(matrix);
++                    for (j = 0; j < control->count; j++) {
++                        UISSubControlView* sub = control->subs[j];
++                        for (k = 0; k < sub->eventCount; k++) {
++                            UISEventRefView* event = &sub->events[k];
++                            if (event->id != 0xffff || event->pc >= screen->data->controlCount)
++                                continue;
++                            UISControl_t* child = &((UISControl_t*)screen->data->entries)[event->pc];
++                            if (UISFindEventPC(child, 7))
++                                PCMeasure(info, screen, event->pc, event->pc, matrix, 0);
++                        }
++                    }
++                }
 +            }
              for (j = 0; j < control->count; j++) {
                  sub = control->subs[j];
@@ -179,7 +225,7 @@
                      for (k = 0; k < sub->eventCount; k++) {
                          UISEventRefView* event = &sub->events[k];
                          if (event->id == 0xffff) {
-@@ -330,11 +402,18 @@
+@@ -330,11 +448,18 @@
                          } else if (event->state && event->id < info->pluginCount) {
                              UISPluginFnc_t fnc = info->plugins[event->id];
                              if (fnc)
@@ -199,7 +245,7 @@
              UISSetColorMultipler(multiply[0], multiply[1], multiply[2], multiply[3]);
              UISSetColorAdditive(add[0], add[1], add[2], add[3]);
              info->transform((UISTransformAction)2, &control->control->transform);
-@@ -374,7 +453,7 @@
+@@ -374,7 +499,7 @@
      {
          void* pc = UISFindEventPC(control, event);
          if (event == (unsigned int)-6 || event == (unsigned int)-7) {
@@ -208,7 +254,7 @@
                  pc = 0;
          }
          if (pc)
-@@ -393,7 +472,7 @@
+@@ -393,7 +518,7 @@
      UISStackInfo_t* stack;
      int remaining;
      UISParam_t params[3];
@@ -217,7 +263,7 @@
      UISRemoveUnNessaryRateFncs(info);
      stack = &info->rateStack;
      info->flags |= 4;
-@@ -412,7 +491,7 @@
+@@ -412,7 +537,7 @@
                      if (rate->pc) {
                          if (rate->state != 2)
                              break;
@@ -226,7 +272,7 @@
                          unsigned int n;
                          params[0].value = rate->id;
                          params[1].value = rate->last;
-@@ -423,13 +502,13 @@
+@@ -423,13 +548,13 @@
                              n = 2;
                          }
                          UISExecuteFnc(info, screen, rate->control, stack, rate->pc, n, params,
@@ -243,7 +289,7 @@
                          float step = rate->rate;
                          if (value < 0.0f)
                              value = 1.0f;
-@@ -460,7 +539,7 @@
+@@ -460,7 +585,7 @@
          for (unsigned int i = 0; i < data->controlCount; i++) {
              UISControlEntryView* entry = &data->controls[i];
              entry->control = (unsigned int)GAME_ADDR32(data) + entry->control;
@@ -252,7 +298,7 @@
              unsigned int n = entry->subCount;
              while (n-- != 0) {
                  entry->subs[n] = GAME_FROM_ADDR32(UISSubControlView, (unsigned int)GAME_ADDR32(data) + (unsigned int)GAME_ADDR32(entry->subs[n]));
-@@ -488,10 +567,10 @@
+@@ -488,10 +613,10 @@
          unsigned int n = data->mapCount;
          while (n-- != 0)
              data->maps[n].data = (unsigned int)GAME_ADDR32(data) + data->maps[n].data;
@@ -265,7 +311,7 @@
              if (*field < data->mapCount)
                  *field = (unsigned int)GAME_ADDR32(&data->maps[*field]);
              else
-@@ -510,7 +589,9 @@
+@@ -510,7 +635,9 @@
  
  extern "C" unsigned int UISGetMemSize(unsigned int screens, unsigned int count34, unsigned int count40,
                                        unsigned int count4c, unsigned int stack1, unsigned int stack2) {
@@ -276,7 +322,7 @@
  }
  
  extern "C" void UISInit(UISInfo_t* info, unsigned int screens, unsigned int count34, unsigned int count40,
-@@ -522,19 +603,19 @@
+@@ -522,19 +649,19 @@
      info->screenCapacity = screens;
      info->screenCount = 0;
      info->screens = (UISScreen_t*)((char*)info + offset);
@@ -300,7 +346,7 @@
      info->stack.start = info->stack.base = info->stack.sp = (UISParam_t*)((char*)info + offset);
      offset += stack1 * 4;
      info->stack.end = info->stack.base + stack1;
-@@ -952,6 +1033,7 @@
+@@ -952,6 +1079,7 @@
      UISSetColorMultipler(1.0f, 1.0f, 1.0f, 1.0f);
      UISSetColorAdditive(0.0f, 0.0f, 0.0f, 0.0f);
      _ParseRateFncs(info, ticks);

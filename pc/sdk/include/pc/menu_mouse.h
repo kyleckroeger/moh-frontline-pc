@@ -37,6 +37,14 @@ void pcMenuControlEnd(void);
 #define PC_MENU_POLY 1u
 void pcMenuDrawn(u32 kind, f32 x0, f32 y0, f32 x1, f32 y1, const f32 color[4], const char* text);
 
+/* _ParseObjects, after pcMenuControlBegin: the controls below the one just
+ * begun that take A are measured, drawn or not (the main menu's desk draws
+ * only the object in use), if pcMenuMeasureWanted: each polygon they would
+ * draw, its bounds and texture name, and `control`, the index of the control
+ * below the begun one that it belongs to. */
+BOOL pcMenuMeasureWanted(void);
+void pcMenuMeasured(f32 x0, f32 y0, f32 x1, f32 y1, u32 control, const char* name);
+
 #ifdef __cplusplus
 }
 #endif

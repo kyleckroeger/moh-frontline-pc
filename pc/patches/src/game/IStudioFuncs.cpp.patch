@@ -13,7 +13,53 @@
          v.Set(-transform->pivot[0], -transform->pivot[1], -transform->pivot[2]);
          g_matStack->PreTranslate(v);
          break;
-@@ -104,8 +104,25 @@
+@@ -94,6 +94,45 @@
+     }
+ }
+ 
++// PC: the mouse in menus (pc/menu_mouse.h) measures where a control that isn't drawn would be (the main menu's
++// desk shows one object at a time). The transform above is built on a copy of the current matrix instead of the
++// stack, so nothing in game memory or the scale globals changes.
++#include "game/CScreen.h"
++extern CScreenFieldMode g_screen;
++static_assert(sizeof(CMatrix) <= 128, "pcUISMatrix buffers");
++
++extern "C" void pcUISMatrixCurrent(void* out) { *(CMatrix*)out = g_matStack->Current(); }
++
++extern "C" void pcUISMatrixApply(void* matrix, UISTransform_t* transform) {
++    CMatrix& m = *(CMatrix*)matrix;
++    CVector3 v;
++    v.Set(transform->position[0], transform->position[1], transform->position[2]);
++    m.PreTranslate(v);
++    v.Set(transform->pivot[0], transform->pivot[1], transform->pivot[2]);
++    m.PreTranslate(v);
++    m.RotateX(DegreesToRadians(transform->rotation[0]));
++    m.RotateY(DegreesToRadians(transform->rotation[1]));
++    m.RotateZ(DegreesToRadians(transform->rotation[2]));
++    const float scale[3] = {transform->scale[0], transform->scale[1], transform->scale[2]};
++    for (int i = 0; i < 3; i++) {  // CMatrixStack::ScaleRow
++        m.right.d.v[i] *= scale[0];
++        m.front.d.v[i] *= scale[1];
++        m.up.d.v[i] *= scale[2];
++    }
++    v.Set(-transform->pivot[0], -transform->pivot[1], -transform->pivot[2]);
++    m.PreTranslate(v);
++}
++
++extern "C" void pcUISMatrixPoint(const void* matrix, float x, float y, float z, float* sx, float* sy) {
++    CVector3 screen;
++    screen.Zero();
++    CVector3 point;
++    point.Set(x, y, z);
++    ((const CMatrix*)matrix)->TransformPoint(screen, point);
++    *sx = screen.d.v[0] * g_screen.m_widthScale;
++    *sy = screen.d.v[1] * g_screen.m_heightScale;
++}
++
+ void* TLT_LoadFileFromShellBigFile(const char*, int*);
+ void TLT_CloseFile(void*);
+ 
+@@ -104,8 +143,25 @@
          TLT_CloseFile(data);
  }
  

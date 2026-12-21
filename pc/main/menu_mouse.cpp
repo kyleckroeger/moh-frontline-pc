@@ -85,9 +85,18 @@ struct Draw {
   int node;  // the innermost control drawing it, or -1
 };
 
+// A polygon of a control that takes A but isn't drawn, where it would be (pcMenuMeasured).
+struct Measured {
+  int parent;  // the drawn control it is below
+  u32 control;
+  float x0, y0, x1, y1;
+  std::string name;
+};
+
 struct Frame {
   std::vector<Node> nodes;
   std::vector<Draw> draws;
+  std::vector<Measured> measured;
 };
 
 struct Item {
@@ -99,6 +108,7 @@ struct Item {
   std::string text;
   bool animated = false;  // controls between it and its list's common control
   bool picture = false;   // a picture, not a text
+  int order = -1;         // on a desk: its control's index, the order the desk turns in
   int enabled = -1;       // the depth of the deepest enabled control above it, -1 for none (the screen's own excluded)
   float cx() const { return 0.5f * (x0 + x1); }
   float cy() const { return 0.5f * (y0 + y1); }
@@ -109,6 +119,7 @@ struct List {
   bool row = false;  // laid out in a row: left and right move in it
   bool pictures = false;  // of pictures: the control pad moves the way the legend lights it
   bool separate = false;  // drawn by more than one control (not one control's lines)
+  bool ring = false;      // a desk: right (or down) turns to the next control, and the last to the first
   int focus = -1;    // the highlighted item, or -1 if that can't be told
   float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
 };
@@ -358,6 +369,111 @@ void addPictureList(const Frame& frame, Screen& screen) {
   screen.lists.push_back(std::move(list));
 }
 
+// Desks (the main menu, the Options screen): of the controls below one control that take A, only the one in use is
+// drawn, with its highlight picture (*_HL) over its object. The others' highlight pictures, measured where they would
+// be drawn, make a list with it, in the order the desk turns.
+void addDeskList(const Frame& frame, Screen& screen) {
+  const auto& nodes = frame.nodes;
+  for (size_t p = 0; p < nodes.size(); ++p) {
+    if (!(nodes[p].flags & PC_MENU_CURRENT)) {
+      continue;
+    }
+    bool measured = false;
+    for (const Measured& m : frame.measured) {
+      measured |= m.parent == static_cast<int>(p) && isHighlight(m.name);
+    }
+    if (!measured) {
+      continue;
+    }
+    // The one in use: a control right below, taking A, drawing its highlight picture (visible, or, while it blinks,
+    // the enabled one's).
+    int shownNode = -1;
+    Item shown;
+    for (int pass = 0; pass < 2 && shownNode < 0; ++pass) {
+      for (const Draw& d : frame.draws) {
+        if (d.kind != PC_MENU_POLY || d.node < 0 || !isHighlight(d.text)) {
+          continue;
+        }
+        int n = d.node;
+        while (n >= 0 && nodes[n].parent != static_cast<int>(p)) {
+          n = nodes[n].parent;
+        }
+        if (n < 0 || !(nodes[n].flags & PC_MENU_ACCEPTS) ||
+            (pass == 0 ? d.color[3] < 8.0f : !(nodes[n].flags & PC_MENU_ENABLED))) {
+          continue;
+        }
+        if (shownNode < 0) {
+          shownNode = n;
+          shown.x0 = d.x0;
+          shown.y0 = d.y0;
+          shown.x1 = d.x1;
+          shown.y1 = d.y1;
+          shown.text = d.text;
+        } else if (n == shownNode) {
+          shown.x0 = std::min(shown.x0, d.x0);
+          shown.y0 = std::min(shown.y0, d.y0);
+          shown.x1 = std::max(shown.x1, d.x1);
+          shown.y1 = std::max(shown.y1, d.y1);
+        }
+      }
+    }
+    if (shownNode < 0) {
+      continue;
+    }
+    shown.node = shownNode;
+    shown.order = static_cast<int>(nodes[shownNode].control);
+    std::vector<Item> desk{shown};
+    // The others, where they would be.
+    for (const Measured& m : frame.measured) {
+      if (m.parent != static_cast<int>(p) || m.control == nodes[shownNode].control || !isHighlight(m.name) ||
+          m.x1 - m.x0 < 8.0f || m.y1 - m.y0 < 8.0f) {
+        continue;
+      }
+      const int key = -2 - static_cast<int>(m.control);  // not drawn
+      auto other = std::find_if(desk.begin(), desk.end(), [&](const Item& item) { return item.node == key; });
+      if (other != desk.end()) {
+        other->x0 = std::min(other->x0, m.x0);
+        other->y0 = std::min(other->y0, m.y0);
+        other->x1 = std::max(other->x1, m.x1);
+        other->y1 = std::max(other->y1, m.y1);
+        continue;
+      }
+      Item item;
+      item.x0 = m.x0;
+      item.y0 = m.y0;
+      item.x1 = m.x1;
+      item.y1 = m.y1;
+      item.node = key;
+      item.order = static_cast<int>(m.control);
+      item.text = m.name;
+      desk.push_back(std::move(item));
+    }
+    if (desk.size() < 2) {
+      continue;
+    }
+    List list;
+    list.pictures = true;
+    list.separate = true;
+    list.ring = true;
+    const int index = static_cast<int>(screen.lists.size());
+    for (Item& item : desk) {
+      item.rgb[0] = item.rgb[1] = item.rgb[2] = 255.0f;
+      item.top = static_cast<int>(p);
+      item.picture = true;
+      item.list = index;
+      item.enabled = 99;  // the desk is what the control pad turns
+      list.items.push_back(static_cast<int>(screen.items.size()));
+      list.x0 = std::min(list.x0, item.x0);
+      list.y0 = std::min(list.y0, item.y0);
+      list.x1 = std::max(list.x1, item.x1);
+      list.y1 = std::max(list.y1, item.y1);
+      screen.items.push_back(std::move(item));
+    }
+    list.focus = list.items[0];
+    screen.lists.push_back(std::move(list));
+  }
+}
+
 Screen analyse(const Frame& frame) {
   Screen screen;
   const auto& nodes = frame.nodes;
@@ -599,6 +715,7 @@ Screen analyse(const Frame& frame) {
     }
   }
   addPictureList(frame, screen);
+  addDeskList(frame, screen);
   // The list the control pad moves in.
   int best = -1;
   for (size_t l = 0; l < screen.lists.size(); ++l) {
@@ -624,6 +741,10 @@ Screen analyse(const Frame& frame) {
 }
 
 // The item at a point, or -1; the hit area takes in half the gap to the item above and below.
+// Desk objects the highlight went round without reaching (the main menu's desk has a control it never turns to):
+// not pointable until the screen has no desk.
+std::vector<std::string> g_unreachable;
+
 int itemAt(const Screen& screen, float x, float y) {
   int found = -1;
   float nearest = 1e9f;
@@ -636,9 +757,14 @@ int itemAt(const Screen& screen, float x, float y) {
     if (list.focus < 0 && !list.separate) {
       continue;  // lines of one control (a description), no highlight: not a menu
     }
+    if (list.ring && std::find(g_unreachable.begin(), g_unreachable.end(), item.text) != g_unreachable.end()) {
+      continue;
+    }
     const float pad = 0.25f * (item.y1 - item.y0) + 2.0f;
     if (x >= item.x0 - 6.0f && x <= item.x1 + 6.0f && y >= item.y0 - pad && y <= item.y1 + pad) {
-      const float d = std::fabs(y - item.cy());
+      // Rows: the nearest; pictures (overlapping on a desk): the smallest.
+      const float d = item.picture ? 1000.0f + (item.x1 - item.x0) * (item.y1 - item.y0) * 1e-3f
+                                   : std::fabs(y - item.cy());
       if (d < nearest) {
         nearest = d;
         found = static_cast<int>(i);
@@ -718,6 +844,20 @@ int stepToward(const Screen& screen, int target, bool otherWay) {
   }
   const Item& f = screen.items[from];
   const Item& t = screen.items[target];
+  if (f.list == t.list && screen.lists[f.list].ring) {
+    // The shorter way round, in the controls' order.
+    const List& list = screen.lists[f.list];
+    int from = 0, to = 0;
+    for (int i : list.items) {
+      from += screen.items[i].order < f.order;
+      to += screen.items[i].order < t.order;
+    }
+    const int n = static_cast<int>(list.items.size());
+    const int forward = ((to - from) % n + n) % n;
+    const bool next = forward <= n - forward;
+    const bool vertical = g_padUpDown > 0 && g_padLeftRight == 0;  // (down on the main desk opens the object)
+    return vertical ? (next ? kKeyDown : kKeyUp) : (next ? kKeyRight : kKeyLeft);
+  }
   if (f.list == t.list && screen.lists[f.list].pictures) {
     const float dx = t.cx() - f.cx(), dy = t.cy() - f.cy();
     const bool sideways = (g_padLeftRight > 0 && (g_padUpDown == 0 || std::fabs(dx) > std::fabs(dy))) != otherWay;
@@ -779,10 +919,24 @@ void logScreen(const Frame& frame, const Screen& screen) {
                   static_cast<int>(l) == screen.active ? " active" : "");
     text += line;
     for (int i : list.items) {
-      std::snprintf(line, sizeof line, " %s\"%.24s\"", i == list.focus ? "*" : "", screen.items[i].text.c_str());
+      const Item& it = screen.items[i];
+      const size_t slash = it.text.find_last_of("\\/");
+      std::snprintf(line, sizeof line, " %s\"%.24s\"", i == list.focus ? "*" : "",
+                    it.text.c_str() + (slash == std::string::npos ? 0 : slash + 1));
+      text += line;
+      if (it.picture) {
+        std::snprintf(line, sizeof line, "@%.0f,%.0f-%.0f,%.0f", it.x0, it.y0, it.x1, it.y1);
+      } else {
+        line[0] = 0;
+      }
       text += line;
     }
     text += "\n";
+  }
+  for (const Measured& m : frame.measured) {
+    std::snprintf(line, sizeof line, "measured %d:%u %.0f,%.0f-%.0f,%.0f %s\n", m.parent, m.control, m.x0, m.y0, m.x1,
+                  m.y1, m.name.c_str());
+    text += line;
   }
   for (const Button& b : screen.buttons) {
     std::snprintf(line, sizeof line, "button %d at %.0f,%.0f-%.0f,%.0f\n", b.key, b.x0, b.y0, b.x1, b.y1);
@@ -847,7 +1001,11 @@ void seekStep(const Screen& screen) {
     const std::string& here = screen.items[focus].text;
     if (std::find(g_seek.visited.begin(), g_seek.visited.end(), here) != g_seek.visited.end()) {
       // Round in a circle: for pictures, try the other axis once.
-      if (g_seek.otherWay || !screen.lists[screen.items[focus].list].pictures) {
+      if (g_seek.otherWay || !screen.lists[screen.items[focus].list].pictures ||
+          screen.lists[screen.items[focus].list].ring) {
+        if (screen.lists[screen.items[focus].list].ring) {
+          g_unreachable.push_back(g_seek.text);
+        }
         stopSeek("the highlight goes round without getting there");
         return;
       }
@@ -938,6 +1096,9 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
   const Screen screen = analyse(g_frame);
   if (g_log) {
     logScreen(g_frame, screen);
+  }
+  if (std::none_of(screen.lists.begin(), screen.lists.end(), [](const List& list) { return list.ring; })) {
+    g_unreachable.clear();
   }
   if (g_scripted && !g_scriptPoints) {
     return -1;  // older scripts press Mouse1 and the wheel for the player: they stay as they were
@@ -1033,6 +1194,12 @@ void pcMenuControlEnd(void) {
   if (!g_open.empty()) {
     g_open.pop_back();
   }
+}
+
+BOOL pcMenuMeasureWanted(void) { return g_scripted && !g_scriptPoints ? FALSE : TRUE; }
+
+void pcMenuMeasured(f32 x0, f32 y0, f32 x1, f32 y1, u32 control, const char* name) {
+  g_building.measured.push_back({g_open.empty() ? -1 : g_open.back(), control, x0, y0, x1, y1, name ? name : ""});
 }
 
 void pcMenuDrawn(u32 kind, f32 x0, f32 y0, f32 x1, f32 y1, const f32 color[4], const char* text) {
