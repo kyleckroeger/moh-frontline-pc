@@ -21,6 +21,7 @@ import package  # noqa: E402
 import parity_check  # noqa: E402
 import pipeline_seed  # noqa: E402
 import proto_check  # noqa: E402
+import route_bot  # noqa: E402
 import sdk_surface  # noqa: E402
 import trace_compare  # noqa: E402
 
@@ -583,6 +584,28 @@ class ParityCheck(unittest.TestCase):
         # The port holds those frames as long (--dvd-schedule), so game time matches after a load.
         lines = ["PT 0 B", "SLIP 2 207", "PT 1 D n=0 vi=4", "PT 1 S pad=0x0000", "SLIP 65 16"]
         self.assertEqual(parity_check.dvd_schedule(lines), "PT 0 B\nSLIP 2 207\nPT 1 D n=0 vi=4\nSLIP 65 16\n")
+
+
+class RouteBot(unittest.TestCase):
+    def test_a_schedule_from_another_route_is_refused(self):
+        # A bot run loads on a Dolphin log's disc reads only while that log's route has the same pad (6_2_carry: a
+        # pause the reference route hadn't moved its streams' reads).
+        decomp = ROOT / "extern/decomp"
+        if not (decomp / "research/tools/input_script.py").exists():
+            self.skipTest("no decomp")
+        with tempfile.TemporaryDirectory() as tmp:
+            route = Path(tmp) / "route.txt"
+            route.write_text("at 40\nhold A 10\n")
+            same = Path(tmp) / "same.log"
+            same.write_text("x PT 0 S pad=0x0000 stick=0,0 cstick=0,0 trig=0,0\n"
+                            "x PT 45 S pad=0x0100 stick=0,0 cstick=0,0 trig=0,0\n"
+                            "x PT 60 S pad=0x0000 stick=0,0 cstick=0,0 trig=0,0\n")
+            other = Path(tmp) / "other.log"
+            other.write_text("PT 0 S pad=0x0000 stick=0,0 cstick=0,0 trig=0,0\n"
+                             "PT 45 S pad=0x1000 stick=0,0 cstick=0,0 trig=0,0\n")
+            self.assertIsNone(route_bot.schedule_parts(str(decomp), str(route), str(same), 100))
+            self.assertEqual(route_bot.schedule_parts(str(decomp), str(route), str(other), 100), 45)
+            self.assertIsNone(route_bot.schedule_parts(str(decomp), str(route), str(other), 45))
 
 
 class ParityTraceCopy(unittest.TestCase):

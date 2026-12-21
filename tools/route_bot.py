@@ -17,9 +17,14 @@
         levels; a route made before the cut existed: a large number, no cut).
         Plans used for the parity set are in tests/parity/full/plans.
 
-    python3 tools/route_bot.py replay --level 2_1 --exe ... --disc ... --runs ... [--name NAME]
+    python3 tools/route_bot.py replay --level 2_1 --exe ... --disc ... --runs ... [--name NAME] [--dolphin LOG]
         Plays RUNS/NAME/route.txt without the bot and compares the trace with the bot's run: the route must
         replay exactly, or the bot changed game state while it read it.
+        --dolphin: the route's own Dolphin log (from `dolphin`): the replay loads on that log's schedule and its
+        trace is compared with that log (disc reads left out, as parity_check.py does). This is the comparison
+        with the original: the bot's run loads on its --schedule, the log of the route it started from, whose
+        disc reads end at that route's times once the two part (make refuses a schedule whose pad differs before
+        --from), and at once after it.
 
     python3 tools/route_bot.py dolphin --level 2_1 --runs ... --decomp DECOMP --work WORK --tag TAG [--name NAME]
         Builds the original with the route (the decomp's input_script.py and add_probes.py, as for the parity
@@ -33,6 +38,7 @@ A route is the decomp's input script format: the menus as the level's parity rou
 change of the pad (input_script.py), so it plays the same in the port (--input-script) and in Dolphin.
 """
 import argparse
+import bisect
 import os
 import shutil
 import subprocess
@@ -122,6 +128,35 @@ def truncate_schedule(source, dest, until):
             out.write(line)
 
 
+def schedule_parts(decomp, route, schedule, until):
+    """The first update before UNTIL at which SCHEDULE (a Dolphin trace) shows another pad than ROUTE sets, or None.
+
+    A schedule is only right for the route it was recorded with: once the inputs part, its disc reads end at that
+    route's times (a pause that one route has and the other hasn't moves every stream read after it), and the
+    port waits for them there, up to 10 s for a read the game blocks on."""
+    sys.path.insert(0, os.path.join(decomp, "research", "tools"))
+    import input_script
+    try:
+        steps, _ = input_script.parse(open(route).read())
+    except SystemExit:
+        return None  # an older input_script.py, without `pad` lines: not checked
+    starts = [st[0] for st in steps]
+    with open(schedule, errors="replace") as f:
+        for line in f:
+            at = line.find("PT ")
+            words = line[at:].split() if at >= 0 else []
+            if len(words) < 7 or words[2] != "S":
+                continue
+            update = int(words[1])
+            if update >= until:
+                break
+            st = steps[max(0, bisect.bisect_right(starts, update) - 1)]
+            want = ["pad=0x%04x" % st[1], "stick=%d,%d" % (st[2], st[3]), "cstick=%d,%d" % (st[4], st[5])]
+            if words[3:6] != want:
+                return update
+    return None
+
+
 def cmd_make(args):
     run = os.path.join(args.runs, args.name)
     shutil.rmtree(run, ignore_errors=True)
@@ -147,6 +182,14 @@ def cmd_make(args):
         # in the replay too, which reads this copy.
         until = args.schedule_until if args.schedule_until is not None else args.go_from if args.go_on else \
             script_end(os.path.join(run, "prefix.txt"))
+        parts = schedule_parts(args.decomp, os.path.join(run, script), args.schedule, until)
+        if parts is not None:
+            # A 6_2_carry route was made on route_6_2's reference, which parts from it at 2940: the bot's pause
+            # for the cheat moved the streams' reads 116 updates there, the port waited 10 s for a read at 5378,
+            # and the run left Dolphin's (3 rand draws fewer by 5400).
+            sys.exit("%s: --schedule %s is another route's from update %d (its pad differs), before --from %d: give "
+                     "the Dolphin log of the route played until then (route_bot.py dolphin)" % (
+                         args.name, args.schedule, parts, until))
         truncate_schedule(args.schedule, os.path.join(run, "schedule.txt"), until)
         cmd += ["--dvd-schedule", w + "\\schedule.txt"]
     if args.plan:
@@ -183,7 +226,11 @@ def cmd_replay(args):
     w = windows_path(run)
     cmd = [args.exe, "--headless", "--lockstep", "--user", w + "\\user", "--input-script", w + "\\route.txt",
            "--trace", w + "\\trace.txt", "--exit-after", str(end + 2500)]
-    if os.path.exists(os.path.join(made, "schedule.txt")):
+    if args.dolphin:
+        # The route's own run in Dolphin: its disc reads end, and its frames last, as they did there.
+        shutil.copy(args.dolphin, os.path.join(run, "schedule.txt"))
+        cmd += ["--dvd-schedule", w + "\\schedule.txt"]
+    elif os.path.exists(os.path.join(made, "schedule.txt")):
         # Loaded as long as the bot's run was.
         shutil.copy(os.path.join(made, "schedule.txt"), os.path.join(run, "schedule.txt"))
         cmd += ["--dvd-schedule", w + "\\schedule.txt"]
@@ -192,14 +239,15 @@ def cmd_replay(args):
         cmd += ["--route-level", level]
     cmd.append(args.disc)
     code, secs = run_game(cmd, run, (end + 2500) / 20.0)
-    a = pt_lines(os.path.join(made, "trace.txt"))
+    a = pt_lines(args.dolphin if args.dolphin else os.path.join(made, "trace.txt"))
     b = pt_lines(os.path.join(run, "trace.txt"))
     last = min(last_update(a), last_update(b), end) - 1
     a = [l for l in a if l.startswith("SLIP") or int(l.split()[1]) <= last]
     b = [l for l in b if l.startswith("SLIP") or int(l.split()[1]) <= last]
     ra, sa = parse_lines(a)
     rb, sb = parse_lines(b)
-    report, lines = trace_compare.compare_records(ra, rb, sa, sb, {}, 0.0, 3, "bot", "replay")
+    report, lines = trace_compare.compare_records(ra, rb, sa, sb, {}, 0.0, 3, "dolphin" if args.dolphin else "bot",
+                                                  "replay")
     with open(os.path.join(run, "compare.txt"), "w") as f:
         f.write("\n".join(lines) + "\n")
     first = report["first_divergence"]
@@ -282,6 +330,7 @@ def main():
     ap.add_argument("--work", help="dolphin: dolphin_boot.py's work folder (Windows drive, WSL path)")
     ap.add_argument("--tag", help="dolphin: the log's name")
     ap.add_argument("--route", help="dolphin: a route file instead of the run's")
+    ap.add_argument("--dolphin", help="replay: the route's Dolphin log, as the schedule and to compare with")
     ap.add_argument("--after", type=int, default=300, help="dolphin: updates to run past the route's end")
     args = ap.parse_args()
     args.name = args.name or "bot_" + args.level
