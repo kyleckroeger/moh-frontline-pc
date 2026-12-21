@@ -10,7 +10,9 @@ namespace pc {
 
 // Before aurora_initialize: the window as settings.ini left it, on a monitor that is still there.
 // fullscreen: --fullscreen, which starts in full screen whatever settings.ini says.
-void loadWindowSettings(AuroraConfig& config, bool fullscreen);
+// Full screen with --fullscreen or as settings.ini says; without either, fullscreenByDefault (a player's run, not a
+// test's, which shouldn't take over the screen).
+void loadWindowSettings(AuroraConfig& config, bool fullscreen, bool fullscreenByDefault);
 
 // After it: Alt+Enter, and keeping track of the window.
 void initWindow(SDL_Window* window);

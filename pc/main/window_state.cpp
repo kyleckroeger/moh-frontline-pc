@@ -163,7 +163,7 @@ void describe(const char* what, bool console) {
 
 }  // namespace
 
-void loadWindowSettings(AuroraConfig& config, bool fullscreen) {
+void loadWindowSettings(AuroraConfig& config, bool fullscreen, bool fullscreenByDefault) {
   Settings& s = settings();
   Place place;
   int width = 0;
@@ -174,7 +174,8 @@ void loadWindowSettings(AuroraConfig& config, bool fullscreen) {
   }
   place.known = parseInt(s.get("window_x"), &place.x) && parseInt(s.get("window_y"), &place.y);
   const std::string full = s.get("fullscreen");
-  place.fullscreen = fullscreen || full == "on" || full == "1" || full == "true" || full == "yes";
+  place.fullscreen = fullscreen || full == "on" || full == "1" || full == "true" || full == "yes" ||
+                    (full.empty() && fullscreenByDefault);
 
   // Displays are known once SDL's video starts (Aurora starts it again, which only counts up).
   SDL_Rect usable = primaryUsable();

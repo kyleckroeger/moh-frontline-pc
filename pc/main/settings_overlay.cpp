@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_scancode.h>
+#include <aurora/gfx.h>  // aurora_get_fps
 #include <imgui.h>
 #include <imgui_internal.h>  // ImGui::ClearActiveID
 #include <imgui_internal.h>
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -673,6 +675,36 @@ void drawHints(float scale) {
   }
 }
 
+std::atomic_bool g_fpsCounter = false;
+
+// The frame rate, small in the top right corner, where the game draws nothing. Aurora counts the frames presented in
+// the last second (redrawn ones too); the number changes twice a second, so it can be read.
+void drawFpsCounter(float scale) {
+  if (!g_fpsCounter.load(std::memory_order_relaxed)) {
+    return;
+  }
+  static auto last = std::chrono::steady_clock::time_point{};
+  static int shown = 0;
+  const auto now = std::chrono::steady_clock::now();
+  if (now - last >= std::chrono::milliseconds(500)) {
+    shown = static_cast<int>(std::lround(aurora_get_fps()));
+    last = now;
+  }
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
+                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_AlwaysAutoResize;
+  ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x - 10 * scale, 8 * scale}, ImGuiCond_Always, {1.0f, 0.0f});
+  ImGui::SetNextWindowBgAlpha(0.45f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * scale, 3 * scale});
+  if (ImGui::Begin("##fps", nullptr, flags)) {
+    ImGui::TextColored(kBrassBright, "%d", shown);
+    ImGui::SameLine();
+    ImGui::TextColored(kTextDim, "FPS");
+  }
+  ImGui::End();
+  ImGui::PopStyleVar();
+}
+
 void buildUi() {
   const float scale = uiScale();
   static float lastScale = 0;
@@ -696,6 +728,7 @@ void buildUi() {
   } else {
     drawHints(scale);
   }
+  drawFpsCounter(scale);
   ImGui::PopFont();
   if (g_swallowMouse && !ImGui::IsAnyMouseDown()) {
     g_swallowMouse = false;
@@ -1004,6 +1037,8 @@ void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, un
 }
 
 bool overlayOpen() { return g_open; }
+
+void setFpsCounter(bool on) { g_fpsCounter.store(on, std::memory_order_relaxed); }
 
 bool addOverlayScript(int frame, const std::string& action) {
   static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "set:", "rebind:", "hear:", "clear:",

@@ -365,6 +365,8 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setWidePass(pc::resolveWidePass(pc::parseWidePass(value)));
   } else if (key == "pause_on_focus_loss") {
     pc::setFocusPause(on);
+  } else if (key == "fps_counter") {
+    pc::setFpsCounter(on);
   } else {
     return false;
   }
@@ -477,10 +479,10 @@ int main(int argc, char** argv) {
     }
   }
   if (g_options.msaa < 0) {
-    g_options.msaa = settingsChoice("msaa", pc::parseMsaa, 1);
+    g_options.msaa = settingsChoice("msaa", pc::parseMsaa, 4);
   }
   if (g_options.aniso < 0) {
-    g_options.aniso = settingsChoice("aniso", pc::parseAniso, 1);
+    g_options.aniso = settingsChoice("aniso", pc::parseAniso, 16);
   }
   constexpr AuroraBackend kBackends[] = {BACKEND_AUTO, BACKEND_D3D12, BACKEND_VULKAN};
   config.desiredBackend = kBackends[pc::parseBackend(g_options.backend)];
@@ -500,7 +502,7 @@ int main(int argc, char** argv) {
   config.windowWidth = 1280;
   config.windowHeight = 960;
   if (!g_options.headless) {
-    pc::loadWindowSettings(config, g_options.fullscreen);  // where it was last time
+    pc::loadWindowSettings(config, g_options.fullscreen, interactive);  // where it was last time
   }
   if (g_options.windowWidth > 0) {
     config.windowWidth = g_options.windowWidth;
@@ -538,7 +540,7 @@ int main(int argc, char** argv) {
     g_options.renderHeight = std::max(0, settingsResolution());
   }
   if (g_options.aspect < 0) {
-    g_options.aspect = settingsChoice("aspect", pc::parseAspect, 0);
+    g_options.aspect = settingsChoice("aspect", pc::parseAspect, 1);
   }
   pc::setAspect(g_options.aspect == 1);
   setResolution(g_options.renderHeight);
@@ -658,6 +660,7 @@ int main(int argc, char** argv) {
   model.setRunning("aniso", std::to_string(g_options.aniso));
   model.setRunning("backend", g_options.backend);
   model.setApplier(applySetting);
+  pc::setFpsCounter(model.on("fps_counter"));
   g_window = g_options.headless ? nullptr : info.window;
   pc::OverlayOptions overlay;
   overlay.dumpDir = g_options.uiDump;

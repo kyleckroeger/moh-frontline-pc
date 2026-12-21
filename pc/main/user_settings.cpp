@@ -37,7 +37,7 @@ std::vector<SettingInfo> makeInfos() {
        .fallback = "window", .valid = validHeight});
   add({.key = "fullscreen", .section = "Video", .label = "Full screen",
        .help = "Borderless, on the monitor the window is on. Alt+Enter switches too.", .type = SettingType::Toggle,
-       .choices = kOnOff, .fallback = "off"});
+       .choices = kOnOff, .fallback = "on"});
   add({.key = "vsync", .section = "Video", .label = "VSync",
        .help = "Wait for the display, so the picture never tears. Off shows frames as soon as they're drawn.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on"});
@@ -51,14 +51,17 @@ std::vector<SettingInfo> makeInfos() {
   add({.key = "smooth_motion", .section = "Video", .label = "Smooth motion",
        .help = "Above 60 frames a second, draw soldiers, vehicles and props moving smoothly between the game's "
                "updates (up to 16.7 ms late). Off: they move 60 times a second.",
-       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off", .restart = true});
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on", .restart = true});
+  add({.key = "fps_counter", .section = "Video", .label = "Show frame rate",
+       .help = "Frames a second, in the top right corner.", .type = SettingType::Toggle, .choices = kOnOff,
+       .fallback = "off"});
   add({.key = "msaa", .section = "Video", .label = "Anti-aliasing (MSAA)",
        .help = "Smooths jagged edges. Off draws as the GameCube did.", .type = SettingType::Choice,
-       .choices = {{"1", "Off"}, {"4", "4x"}}, .fallback = "1", .restart = true});
+       .choices = {{"1", "Off"}, {"4", "4x"}}, .fallback = "4", .restart = true});
   add({.key = "aniso", .section = "Video", .label = "Anisotropic filtering",
        .help = "Keeps textures seen at a slant (floors, roads) sharp. Off filters as the game asks.",
        .type = SettingType::Choice, .choices = {{"1", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}},
-       .fallback = "1", .restart = true});
+       .fallback = "16", .restart = true});
   add({.key = "backend", .section = "Video", .label = "Graphics API",
        .help = "Automatic takes Direct3D 12 and falls back to Vulkan. Change it if one misbehaves on your PC.",
        .type = SettingType::Choice,
@@ -69,7 +72,7 @@ std::vector<SettingInfo> makeInfos() {
                "more at the sides (or above and below on a narrower screen); menus and movies keep their shape. "
                "Never stretched.",
        .type = SettingType::Choice, .choices = {{"original", "Original (4:3)"}, {"fill", "Fill the screen"}},
-       .fallback = "original"});
+       .fallback = "fill"});
   add({.key = "hud", .section = "Video", .label = "HUD placement",
        .help = "With Fill on a wider screen: the compass at the left edge and the ammo at the right, or where they "
                "are in the game's 4:3 shape.",

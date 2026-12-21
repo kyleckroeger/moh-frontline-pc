@@ -123,20 +123,20 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   std::string why;
   CHECK(model.set("mouse_sensitivity", "3.75", &why));
   CHECK(model.set("master_volume", "40"));
-  CHECK(model.set("msaa", "4"));
+  CHECK(model.set("msaa", "1"));  // not the default, 4
   CHECK(model.set("fps", "144"));
   CHECK(!model.set("fps", "5", &why));
   CHECK(!why.empty());
-  CHECK(model.set("aspect", "fill"));
+  CHECK(model.set("aspect", "original"));  // not the default, fill
   CHECK(!model.set("hud", "middle"));
   CHECK(!model.set("nonsense", "1"));
-  CHECK_EQ(applied, std::string("mouse_sensitivity=3.75;master_volume=40;fps=144;aspect=fill;"));  // msaa: at the next start
+  CHECK_EQ(applied, std::string("mouse_sensitivity=3.75;master_volume=40;fps=144;aspect=original;"));  // msaa: at the next start
   CHECK(model.restartNeeded("msaa"));
   CHECK(model.restartNeeded("fps"));
   CHECK(!model.restartNeeded("mouse_sensitivity"));
-  CHECK(model.set("msaa", "1"));  // back to what runs
+  CHECK(model.set("msaa", "4"));  // back to what runs
   CHECK(!model.restartNeeded("msaa"));
-  CHECK(model.set("msaa", "4"));
+  CHECK(model.set("msaa", "1"));
 
   // As at the next start.
   pc::Settings again;
@@ -145,9 +145,9 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   next.load(&again);
   CHECK_EQ(next.get("mouse_sensitivity"), std::string("3.75"));
   CHECK_EQ(next.get("master_volume"), std::string("40"));
-  CHECK_EQ(next.get("msaa"), std::string("4"));
+  CHECK_EQ(next.get("msaa"), std::string("1"));
   CHECK_EQ(next.get("fps"), std::string("144"));
-  CHECK_EQ(next.get("aspect"), std::string("fill"));
+  CHECK_EQ(next.get("aspect"), std::string("original"));
   CHECK_EQ(next.get("hud"), std::string("edges"));
   CHECK_EQ(next.get("wide_pass"), std::string("auto"));  // on with 6 or more cores, off with fewer
   CHECK(!next.anyRestartNeeded());

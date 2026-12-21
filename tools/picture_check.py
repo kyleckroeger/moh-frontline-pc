@@ -258,6 +258,8 @@ def run_port(args, route):
     boots = max(1, sum(1 for l in lines if l.split()[2:3] == ["B"]))  # a quit or a level end starts it again
     w = windows_path(run)
     cmd = [args.exe, "--headless", "--lockstep", "--resolution", "original", "--prompts", "gamecube",
+           # the original's look, not the player's defaults: compared with Dolphin's pictures
+           "--msaa", "1", "--aniso", "1", "--aspect", "original", "--no-smooth-motion",
            "--user", w + "\\user",
            "--exit-after", str(boots * (max(points) + 2500)), "--input-script", w + "\\route.txt", "--trace", w + "\\trace.txt",
            "--dvd-schedule", w + "\\schedule.txt", "--dump-frames", w + "\\pics",

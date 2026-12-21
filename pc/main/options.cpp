@@ -37,7 +37,8 @@ first run (README: Controls).
 
   --version          print the version and the commit it was built from, and exit
   --user DIR         keep saves, settings and bindings.ini in DIR
-  --fullscreen       start in full screen (Alt+Enter switches; the game remembers the choice)
+  --fullscreen       start in full screen (the default for a player's run, not a test's; Alt+Enter
+                     switches and the game remembers the choice)
   --verify-disc      check the disc image's game files against a good dump's, say what's wrong if
                      anything, and exit
   --resolution R     how sharp the picture is drawn: original (the game's 640x448), 720, 1080, 1440, 2160
@@ -45,7 +46,7 @@ first run (README: Controls).
                      The picture keeps the game's shape, with black bars on wider screens. Also set by
                      resolution = R in settings.ini in the user folder
   --aspect A         the picture's shape: original (the game's, with black bars on wider or narrower
-                     screens; the default) or fill (the window's: the 3D view sees more to the sides at
+                     screens) or fill (the window's, the default: the 3D view sees more to the sides at
                      the same height, or more above and below on narrower screens, and menus, movies and
                      the HUD keep the game's shape). Only the picture changes, never the game. Also set
                      by aspect = A in settings.ini
@@ -58,10 +59,10 @@ first run (README: Controls).
                      game's shape). Also set by hud = H in settings.ini
   --backend B        the graphics API: d3d12, vulkan, or auto (the default: D3D12, else Vulkan). If it
                      can't start, the game tries the others. Also set by backend = B in settings.ini
-  --msaa N           anti-aliasing: 1 (off, as the GameCube draws; the default) or 4 samples a pixel. Also
-                     set by msaa = N in settings.ini
-  --aniso N          anisotropic filtering, sharper textures at a slant: 1 (as the game asks; the
-                     default), 2, 4, 8 or 16. Also set by aniso = N in settings.ini
+  --msaa N           anti-aliasing: 1 (off, as the GameCube draws) or 4 samples a pixel (the default).
+                     Also set by msaa = N in settings.ini
+  --aniso N          anisotropic filtering, sharper textures at a slant: 1 (as the game asks), 2, 4, 8 or
+                     16 (the default). Also set by aniso = N in settings.ini
   --warp             for tests: draw with WARP, Windows' software renderer, instead of the graphics card
   --skip-uncompiled-draws  for tests: leave out a draw until its pipeline has compiled, rather than
                      wait for it (objects can be missing for a few frames the first time they're drawn)
@@ -74,7 +75,7 @@ first run (README: Controls).
                      refresh rate, whatever settings.ini says
   --latency          print how old the turning input is when frames are presented, and how far game frames
                      turn from the frame shown before them, every 5 seconds
-  --smooth-motion    in frames between game updates, show soldiers, vehicles and props moving smoothly from
+  --smooth-motion    (the default) in frames between game updates, show soldiers, vehicles and props moving smoothly from
                      where the update before the last put them to where the last one did: they show up to
                      one update (16.7 ms) late. The game itself isn't blended, and turning stays immediate.
                      On foot the camera moves evenly towards where the next update will put it (known

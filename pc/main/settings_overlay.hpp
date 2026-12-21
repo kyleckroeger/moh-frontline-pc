@@ -34,6 +34,9 @@ void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, un
 
 bool overlayOpen();
 
+// The frame rate in the top right corner (Video, Show frame rate): the frames presented in the last second.
+void setFpsCounter(bool on);
+
 // A --press item FRAME:ui=ACTION, for tests: open, close, tab:NAME, click:X/Y (pixels in the --ui-dump picture;
 // rclick:X/Y with the right button; the press is heard as a key would be while rebinding),
 // set:KEY=VALUE (as the overlay would), rebind:SET.ACTION:SLOT (start listening for slot SLOT of play.reload, say),
