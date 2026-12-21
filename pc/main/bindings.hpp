@@ -40,6 +40,9 @@ constexpr int kNoInput = -1;
 constexpr int kInputMouse1 = 512;  // SDL_SCANCODE_COUNT
 constexpr int kInputWheelUp = kInputMouse1 + 5;
 constexpr int kInputWheelDown = kInputWheelUp + 1;
+// The most inputs an action has. Left and right Ctrl, Shift and Alt, and Enter and the keypad's Enter, are one input
+// each (the left key's, and Enter's): either physical key holds it.
+constexpr int kBindingSlots = 2;
 // The key that opens the settings overlay: never bound to a game action.
 constexpr int kOverlayKey = 58;  // SDL_SCANCODE_F1
 
@@ -56,8 +59,8 @@ BindingAction bindingAction(int action);
 int findBinding(const char* name, bool play);
 std::vector<int> boundInputs(int action);
 std::vector<int> defaultInputs(int action);
-// Changes an action's inputs and writes bindings.ini. Inputs that aren't keys, the overlay's key and repeats are
-// left out.
+// Changes an action's inputs and writes bindings.ini. Inputs that aren't keys, the overlay's key, repeats and any
+// past kBindingSlots are left out.
 void setBoundInputs(int action, const std::vector<int>& inputs);
 // Every action back to its default, and bindings.ini written.
 void resetBindings();
@@ -66,7 +69,8 @@ bool saveBindings();
 // Changes whenever a binding does.
 unsigned bindingsVersion();
 
-// bindings.ini's name for an input ("Left Ctrl", "Mouse1", "Wheel Up"), and back (kNoInput if none).
+// bindings.ini's name for an input ("Ctrl", "Enter", "Mouse1", "Wheel Up"), and back (kNoInput if none; "Left Ctrl",
+// "Right Ctrl" and "Ctrl" are all Ctrl, "Return", "Keypad Enter" and "Enter" all Enter).
 std::string inputName(int input);
 int inputFromName(const std::string& name);
 // The input for SDL's mouse button (SDL_BUTTON_LEFT...), or kNoInput.

@@ -76,7 +76,7 @@ constexpr Action kActions[] = {
     {true, "fire", "Fire", Kind::Key, 14, 0, "Mouse1", "fire, or throw a grenade in hand (FIRE)"},
     {true, "aim", "Aim / scope", Kind::Key, 16, 0, "Mouse2", "aim or look through the scope, while held (AIM)"},
     {true, "jump", "Jump", Kind::Key, 11, 0, "Space", "jump (JUMP)"},
-    {true, "crouch", "Crouch", Kind::Key, 12, 0, "Left Ctrl, Right Ctrl, C", "crouch, or stand up again (CROUCH)"},
+    {true, "crouch", "Crouch", Kind::Key, 12, 0, "Ctrl, C", "crouch, or stand up again (CROUCH)"},
     {true, "use", "Use", Kind::Key, 13, 0, "E", "open, pick up, use (ACTION)"},
     {true, "reload", "Reload", Kind::Key, 15, 0, "R", "reload (RELOAD)"},
     {true, "melee", "Melee", Kind::Key, 21, 0, "Q", "hit with the weapon (MELEE)"},
@@ -102,7 +102,7 @@ constexpr Action kActions[] = {
     {false, "down", "Down", Kind::Key, 124, 0, "Down, S", "down"},
     {false, "left", "Left", Kind::Key, 125, 0, "Left, A", "left"},
     {false, "right", "Right", Kind::Key, 126, 0, "Right, D", "right"},
-    {false, "accept", "Accept (A)", Kind::Key, 128, 0, "Return, Keypad Enter, Space", "accept (A)"},
+    {false, "accept", "Accept (A)", Kind::Key, 128, 0, "Enter, Space", "accept (A)"},
     {false, "back", "Back (B)", Kind::Key, 127, 0, "Escape, Backspace", "go back (B)"},
     {false, "start", "Start", Kind::Key, 121, 0, "P", "START, as the screens name it"},
     {false, "x", "X", Kind::Key, 130, 0, "X", "X, as the screens name it"},
@@ -164,6 +164,22 @@ std::string lower(std::string text) {
   return text;
 }
 
+// Left and right Ctrl, Shift and Alt are one key each, as are Enter and the keypad's Enter: the left one (Enter)
+// stands for both, in bindings and in what is heard, and either physical key holds it.
+constexpr int kKeyPairs[][2] = {{SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL},
+                                {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT},
+                                {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT},
+                                {SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER}};
+
+int oneKey(int input) {
+  for (const auto& pair : kKeyPairs) {
+    if (input == pair[1]) {
+      return pair[0];
+    }
+  }
+  return input;
+}
+
 std::string trim(const std::string& text) {
   const size_t begin = text.find_first_not_of(" \t\r\n");
   if (begin == std::string::npos) {
@@ -172,7 +188,7 @@ std::string trim(const std::string& text) {
   return text.substr(begin, text.find_last_not_of(" \t\r\n") - begin + 1);
 }
 
-// "A, Left Ctrl": the inputs, or false at a name that is none.
+// "A, Ctrl": the inputs, or false at a name that is none. Repeats ("Left Ctrl, Right Ctrl": both Ctrl) count once.
 bool parseInputs(const std::string& list, std::vector<int>* inputs, std::string* bad) {
   inputs->clear();
   std::stringstream stream{list};
@@ -187,7 +203,9 @@ bool parseInputs(const std::string& list, std::vector<int>* inputs, std::string*
       *bad = input == kOverlayKey ? name + " (it opens the settings)" : name;
       return false;
     }
-    inputs->push_back(input);
+    if (std::find(inputs->begin(), inputs->end(), input) == inputs->end()) {
+      inputs->push_back(input);
+    }
   }
   return true;
 }
@@ -214,9 +232,10 @@ bool writeFile(const std::filesystem::path& path) {
             "#\n"
             "#   action = key, key, ...\n"
             "#\n"
-            "# Keys are named as SDL names them: A, 1, Space, Left Ctrl, Left Shift, Return, Escape, Tab, Up, F2,\n"
-            "# Keypad 1 (https://wiki.libsdl.org/SDL3/SDL_Scancode). Mouse buttons: Mouse1 (left), Mouse2 (right),\n"
-            "# Mouse3 (middle), Mouse4, Mouse5, Wheel Up, Wheel Down. Leave the right side empty for no key. An\n"
+            "# Keys are named as SDL names them: A, 1, Space, Escape, Tab, Up, F2, Keypad 1\n"
+            "# (https://wiki.libsdl.org/SDL3/SDL_Scancode). Ctrl, Shift and Alt are either one of the pair, and\n"
+            "# Enter is either Enter key. Mouse buttons: Mouse1 (left), Mouse2 (right), Mouse3 (middle), Mouse4,\n"
+            "# Mouse5, Wheel Up, Wheel Down. Up to two keys an action. Leave the right side empty for no key. An\n"
             "# action left out keeps its default. Delete this file to get the defaults back. F1 opens the\n"
             "# settings, where the keys can be changed too; it can't be bound.\n"
             "#\n"
@@ -271,7 +290,7 @@ bool heard(int input) {
   if (!g_listening.load()) {
     return false;
   }
-  g_heard = input == SDL_SCANCODE_ESCAPE ? kCancelled : input;
+  g_heard = input == SDL_SCANCODE_ESCAPE ? kCancelled : oneKey(input);
   return true;
 }
 
@@ -380,6 +399,10 @@ void sample(bool now[kInputs], bool take) {
   }
   for (int i = 0; i < kInputs; ++i) {
     now[i] = g_down[i] || g_latched[i];
+  }
+  for (const auto& pair : kKeyPairs) {  // either key of a pair holds the one bindings name
+    now[pair[0]] = now[pair[0]] || now[pair[1]];
+    now[pair[1]] = false;
   }
   for (int direction = 0; direction < 2; ++direction) {
     int phase = g_wheelPhase[direction];
@@ -494,6 +517,13 @@ void loadBindings(const std::string& userDir) {
       report("no key named " + bad);
       continue;
     }
+    if (static_cast<int>(inputs.size()) > kBindingSlots) {
+      // An older file could hold three: the first two are kept.
+      std::vector<int> dropped(inputs.begin() + kBindingSlots, inputs.end());
+      inputs.resize(kBindingSlots);
+      report("more than " + std::to_string(kBindingSlots) + " keys; kept " + joinInputs(inputs) + ", left out " +
+             joinInputs(dropped));
+    }
     g_bound[found] = inputs;
   }
 }
@@ -511,8 +541,20 @@ int inputFromName(const std::string& name) {
   if (text == "wheel down" || text == "wheeldown") {
     return kWheelDown;
   }
+  if (text == "ctrl" || text == "control") {
+    return SDL_SCANCODE_LCTRL;
+  }
+  if (text == "shift") {
+    return SDL_SCANCODE_LSHIFT;
+  }
+  if (text == "alt") {
+    return SDL_SCANCODE_LALT;
+  }
+  if (text == "enter") {
+    return SDL_SCANCODE_RETURN;
+  }
   const SDL_Scancode code = SDL_GetScancodeFromName(name.c_str());
-  return code == SDL_SCANCODE_UNKNOWN ? -1 : static_cast<int>(code);
+  return code == SDL_SCANCODE_UNKNOWN ? -1 : oneKey(static_cast<int>(code));
 }
 
 std::string inputName(int input) {
@@ -525,7 +567,18 @@ std::string inputName(int input) {
   if (input == kWheelDown) {
     return "Wheel Down";
   }
-  return SDL_GetScancodeName(static_cast<SDL_Scancode>(input));
+  switch (oneKey(input)) {
+  case SDL_SCANCODE_LCTRL:
+    return "Ctrl";
+  case SDL_SCANCODE_LSHIFT:
+    return "Shift";
+  case SDL_SCANCODE_LALT:
+    return "Alt";
+  case SDL_SCANCODE_RETURN:
+    return "Enter";
+  default:
+    return SDL_GetScancodeName(static_cast<SDL_Scancode>(input));
+  }
 }
 
 std::string inputLabel(int input) {
@@ -542,9 +595,8 @@ std::string inputLabel(int input) {
   }
   switch (input) {
   case SDL_SCANCODE_RETURN:
-    return "Enter";
   case SDL_SCANCODE_KP_ENTER:
-    return "Keypad Enter";
+    return "Enter";
   case SDL_SCANCODE_ESCAPE:
     return "Esc";
   case SDL_SCANCODE_LCTRL:
@@ -600,8 +652,9 @@ std::vector<int> defaultInputs(int action) {
 void setBoundInputs(int action, const std::vector<int>& inputs) {
   std::vector<int> kept;
   for (int input : inputs) {
+    input = oneKey(input);
     if (input >= 0 && input < kInputs && input != kOverlayKey &&
-        std::find(kept.begin(), kept.end(), input) == kept.end()) {
+        std::find(kept.begin(), kept.end(), input) == kept.end() && static_cast<int>(kept.size()) < kBindingSlots) {
       kept.push_back(input);
     }
   }
@@ -661,7 +714,7 @@ int takeHeardInput() {
 
 void hearInput(int input) {
   if (g_listening) {
-    g_heard = input == SDL_SCANCODE_ESCAPE ? kCancelled : input;
+    g_heard = input == SDL_SCANCODE_ESCAPE ? kCancelled : oneKey(input);
   }
 }
 

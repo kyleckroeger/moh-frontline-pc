@@ -32,11 +32,12 @@ add_library(moh_game OBJECT ${DECOMP_SOURCES})
 # outside the game's sections (PC_NOT_GAME_STATE): adding to it never moves the game's globals or constants, so the
 # golden fingerprints stay valid.
 # The save format's conversion (pc/save) is built the same way: it needs the game's layout and is not game state.
+# So is the settings overlay's way to the game's own options (pc/game/game_options.cpp).
 add_library(moh_parity OBJECT "${PC_PARITY_TRACE}" "${PROJECT_SOURCE_DIR}/pc/save/save_format.cpp"
-  "${PROJECT_SOURCE_DIR}/pc/parity/bot.cpp")
+  "${PROJECT_SOURCE_DIR}/pc/parity/bot.cpp" "${PROJECT_SOURCE_DIR}/pc/game/game_options.cpp")
 target_compile_definitions(moh_parity PRIVATE PC_NOT_GAME_STATE)
 set_source_files_properties(${DECOMP_SOURCES} "${PC_PARITY_TRACE}" "${PROJECT_SOURCE_DIR}/pc/save/save_format.cpp"
-  "${PROJECT_SOURCE_DIR}/pc/parity/bot.cpp"
+  "${PROJECT_SOURCE_DIR}/pc/parity/bot.cpp" "${PROJECT_SOURCE_DIR}/pc/game/game_options.cpp"
   PROPERTIES LANGUAGE CXX)
 foreach (lib moh_game moh_parity)
   # -ftrivial-auto-var-init=zero: local variables the game leaves unset start as zero. On the GameCube they held
@@ -156,7 +157,8 @@ if (PC_BUILD_TESTS)
   set_target_properties(pc_main_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/pc_main_tests")
   aurora_copy_runtime_dlls(pc_main_tests)
   foreach (name IN ITEMS settings.values_are_checked settings.round_trip_through_settings_ini
-      bindings.rebinding_round_trips_through_bindings_ini bindings.mouse_buttons_as_named prompts.text_names_the_bound_keys
+      bindings.rebinding_round_trips_through_bindings_ini bindings.mouse_buttons_as_named bindings.two_keys_and_one_ctrl
+      prompts.text_names_the_bound_keys
       keycaps.draw_and_encode
       settings.read_any_encoding_and_never_overwrite_unreadable bindings.read_any_encoding_and_never_overwrite_unreadable)
     add_test(NAME ${name} COMMAND pc_main_tests ${name})

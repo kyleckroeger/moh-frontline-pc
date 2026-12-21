@@ -29,11 +29,13 @@ std::vector<SettingInfo> makeInfos() {
   std::vector<SettingInfo> list;
   const auto add = [&](SettingInfo info) { list.push_back(std::move(info)); };
   // Video
+  // The labels here are for a 16:9 screen; the overlay names each with the picture's own shape (resolutionLabel).
   add({.key = "resolution", .section = "Video", .label = "Resolution",
-       .help = "How sharp the 3D picture is drawn. As high as the window is sharpest.",
+       .help = "How sharp the 3D picture is drawn, then scaled to the window. Native draws at the window's or "
+               "screen's own resolution, the sharpest. 640x448 is the GameCube's own picture.",
        .type = SettingType::Choice,
-       .choices = {{"window", "As high as the window"}, {"original", "Original (448 lines)"}, {"720", "720 lines"},
-                   {"1080", "1080 lines"}, {"1440", "1440 lines"}, {"2160", "2160 lines"}},
+       .choices = {{"window", "Native (recommended)"}, {"original", "640x448 (original)"}, {"720", "1280x720"},
+                   {"1080", "1920x1080"}, {"1440", "2560x1440"}, {"2160", "3840x2160"}},
        .fallback = "window", .valid = validHeight});
   add({.key = "fullscreen", .section = "Video", .label = "Full screen",
        .help = "Borderless, on the monitor the window is on. Alt+Enter switches too.", .type = SettingType::Toggle,
@@ -68,33 +70,29 @@ std::vector<SettingInfo> makeInfos() {
        .choices = {{"auto", "Automatic"}, {"d3d12", "Direct3D 12"}, {"vulkan", "Vulkan"}}, .fallback = "auto",
        .restart = true});
   add({.key = "aspect", .section = "Video", .label = "Picture shape",
-       .help = "Original keeps the game's 4:3 shape with black bars. Fill uses the whole screen: the 3D view sees "
-               "more at the sides (or above and below on a narrower screen); menus and movies keep their shape. "
-               "Never stretched.",
-       .type = SettingType::Choice, .choices = {{"original", "Original (4:3)"}, {"fill", "Fill the screen"}},
+       .help = "Widescreen uses the whole screen: the 3D view sees more at the sides, everything there drawn in "
+               "full (or more above and below on a narrower screen); menus and movies keep their shape. Original "
+               "keeps the game's 4:3 shape with black bars. Never stretched.",
+       .type = SettingType::Choice, .choices = {{"fill", "Widescreen"}, {"original", "Original (4:3)"}},
        .fallback = "fill"});
   add({.key = "hud", .section = "Video", .label = "HUD placement",
-       .help = "With Fill on a wider screen: the compass at the left edge and the ammo at the right, or where they "
-               "are in the game's 4:3 shape.",
+       .help = "With Widescreen on a wider screen: the compass at the left edge and the ammo at the right, or where "
+               "they are in the game's 4:3 shape.",
        .type = SettingType::Choice, .choices = {{"edges", "At the screen's edges"}, {"center", "As in 4:3"}},
        .fallback = "edges"});
-  add({.key = "wide_pass", .section = "Video", .label = "Complete sides",
-       .help = "With Fill: draw everything at the sides of a wider screen. Off saves about 3 ms of CPU a game "
-               "update, but objects beside the 4:3 view can appear late at the edges. Automatic: on with 6 or "
-               "more processor threads, off with fewer.",
-       .type = SettingType::Choice, .choices = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}},
-       .fallback = "auto"});
   // Sound
   add({.key = "master_volume", .section = "Sound", .label = "Master volume",
-       .help = "All of the sound, after the game's mix. The game's own Options screen sets the effects and music "
-               "levels.",
+       .help = "All of the sound, after the game's mix: the effects and music volumes above are the game's own, "
+               "and this turns the result down. The PC's own setting; the game's menus don't have it.",
        .type = SettingType::Number, .min = 0, .max = 100, .step = 1, .fallback = "100"});
   // Controls
   add({.key = "mouse_sensitivity", .section = "Controls", .label = "Mouse sensitivity",
        .help = "0.022 degrees a count for each unit, as in Quake and Source games, so the same number turns the same.",
        .type = SettingType::Number, .min = 0.1, .max = 20, .step = 0.05, .fallback = "2.5"});
   add({.key = "invert_mouse", .section = "Controls", .label = "Invert mouse",
-       .help = "Moving the mouse forward looks down. The game's own inverted look setting flips it too.",
+       .help = "Moving the mouse forward looks down. The PC's own setting, for the mouse alone. The game's own "
+               "Invert look (its Options, controller settings) turns the controller's look and the mouse over "
+               "too, from the next level it loads: with both on, they cancel out and the mouse looks as normal.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
   add({.key = "button_prompts", .section = "Controls", .label = "Button prompts",
        .help = "What the menus and hints show for buttons. Automatic follows what you use: keys while you use the "
@@ -314,6 +312,22 @@ bool SettingsModel::anyRestartNeeded() const {
 SettingsModel& userSettings() {
   static SettingsModel model;
   return model;
+}
+
+std::string resolutionLabel(const std::string& value, double displayAspect, bool fill) {
+  if (value == "window") {
+    return "Native (recommended)";
+  }
+  const bool original = value == "original";
+  const long height = original ? 448 : std::strtol(value.c_str(), nullptr, 10);
+  const double aspect = fill && displayAspect > 0.0 && std::isfinite(displayAspect) ? displayAspect : 4.0 / 3.0;
+  if (height <= 0) {
+    return value;
+  }
+  // The GameCube draws 640x448 and shows it as 4:3: in that shape the original is named by its own width.
+  const bool fourByThree = std::fabs(aspect - 4.0 / 3.0) < 0.005;
+  const long width = original && fourByThree ? 640 : std::lround(static_cast<double>(height) * aspect);
+  return std::to_string(width) + "x" + std::to_string(height) + (original ? " (original)" : "");
 }
 
 }  // namespace pc

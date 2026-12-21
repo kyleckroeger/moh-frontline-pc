@@ -101,6 +101,18 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("msaa", "8"), std::string());
   CHECK_EQ(norm("backend", "metal"), std::string());
   CHECK_EQ(norm("button_prompts", "keyboard"), std::string("keyboard"));
+  CHECK(SettingsModel::info("wide_pass") == nullptr);  // the sides are always drawn in full: no setting
+
+  // Resolutions are named with the picture's shape: the window's with Widescreen, else 4:3.
+  const double wide = 16.0 / 9.0;
+  CHECK_EQ(pc::resolutionLabel("window", wide, true), std::string("Native (recommended)"));
+  CHECK_EQ(pc::resolutionLabel("original", wide, false), std::string("640x448 (original)"));
+  CHECK_EQ(pc::resolutionLabel("original", wide, true), std::string("796x448 (original)"));
+  CHECK_EQ(pc::resolutionLabel("1080", wide, true), std::string("1920x1080"));
+  CHECK_EQ(pc::resolutionLabel("720", wide, false), std::string("960x720"));
+  CHECK_EQ(pc::resolutionLabel("1440", 21.0 / 9.0, true), std::string("3360x1440"));
+  CHECK_EQ(pc::resolutionLabel("900", 16.0 / 10.0, true), std::string("1440x900"));  // a height settings.ini may hold
+  CHECK_EQ(pc::resolutionLabel("original", 4.0 / 3.0, true), std::string("640x448 (original)"));
 }
 
 TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
@@ -149,7 +161,6 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   CHECK_EQ(next.get("fps"), std::string("144"));
   CHECK_EQ(next.get("aspect"), std::string("original"));
   CHECK_EQ(next.get("hud"), std::string("edges"));
-  CHECK_EQ(next.get("wide_pass"), std::string("auto"));  // on with 6 or more cores, off with fewer
   CHECK(!next.anyRestartNeeded());
   CHECK(readFile(dir / "settings.ini").rfind("# kept\n", 0) == 0);  // comments stay
 
@@ -282,6 +293,44 @@ TEST_NAMED(bindings_round_trip, "bindings.rebinding_round_trips_through_bindings
   CHECK(pc::boundInputs(reload) == pc::defaultInputs(reload));
   CHECK_EQ(pc::inputLabel(pc::inputFromName("Return")), std::string("Enter"));
   CHECK_EQ(pc::inputLabel(pc::inputFromName("Mouse1")), std::string("Left Mouse Button"));
+}
+
+// Two keys an action; left and right Ctrl (Shift, Alt) are one key, as are Enter and the keypad's Enter.
+TEST_NAMED(bindings_two_keys, "bindings.two_keys_and_one_ctrl") {
+  const std::filesystem::path dir = freshDir("bindings_two_keys");
+  const int crouch = pc::findBinding("crouch", true);
+  const int accept = pc::findBinding("accept", false);
+  const int ctrl = pc::inputFromName("Ctrl");
+  const int enter = pc::inputFromName("Enter");
+  CHECK(ctrl >= 0 && enter >= 0);
+  CHECK_EQ(pc::inputFromName("Left Ctrl"), ctrl);
+  CHECK_EQ(pc::inputFromName("Right Ctrl"), ctrl);
+  CHECK_EQ(pc::inputFromName("Right Shift"), pc::inputFromName("Shift"));
+  CHECK_EQ(pc::inputFromName("Right Alt"), pc::inputFromName("Alt"));
+  CHECK_EQ(pc::inputFromName("Return"), enter);
+  CHECK_EQ(pc::inputFromName("Keypad Enter"), enter);
+  CHECK_EQ(pc::inputName(ctrl), std::string("Ctrl"));
+  CHECK_EQ(pc::inputName(enter), std::string("Enter"));
+  CHECK_EQ(pc::inputLabel(ctrl), std::string("Ctrl"));
+  CHECK(pc::defaultInputs(crouch) == (std::vector<int>{ctrl, pc::inputFromName("C")}));
+  CHECK(pc::defaultInputs(accept) == (std::vector<int>{enter, pc::inputFromName("Space")}));
+  for (int action = 0; action < pc::bindingCount(); ++action) {
+    CHECK(static_cast<int>(pc::defaultInputs(action).size()) <= pc::kBindingSlots);
+  }
+  // An older file: three keys, left and right Ctrl apart.
+  {
+    std::ofstream file{dir / "bindings.ini", std::ios::binary};
+    file << "[play]\ncrouch = Left Ctrl, Right Ctrl, C\nreload = R, T, Y\n[menu]\naccept = Return, Keypad Enter, Space\n";
+  }
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundInputs(crouch) == (std::vector<int>{ctrl, pc::inputFromName("C")}));
+  CHECK(pc::boundInputs(accept) == (std::vector<int>{enter, pc::inputFromName("Space")}));
+  const int reload = pc::findBinding("reload", true);
+  CHECK(pc::boundInputs(reload) == (std::vector<int>{pc::inputFromName("R"), pc::inputFromName("T")}));
+  pc::setBoundInputs(reload, {pc::inputFromName("A"), pc::inputFromName("B"), pc::inputFromName("C")});
+  CHECK_EQ(pc::boundInputs(reload).size(), size_t{2});
+  CHECK(readFile(dir / "bindings.ini").find("crouch = Ctrl, C\n") != std::string::npos);
+  pc::resetBindings();
 }
 
 // SDL numbers the mouse buttons left, middle, right; bindings.ini, the labels and games left, right, middle. The right
