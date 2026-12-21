@@ -40,6 +40,7 @@ What is known not to work yet, or hasn't been tried. The port is in early develo
 ## Starting the game
 
 - The Visual C++ runtime prompt has been tested up to running Microsoft's installer, but not yet on a PC that lacks the runtime.
+- Starting a level or a match from the menus freezes the picture for about a second and a half while the menu music fades out. The original does the same: it waits for the fade before leaving the menus.
 - From a terminal, the prompt comes back before the game's output, since the game is a Windows program; in PowerShell add `| Out-Host` to wait for it.
 
 ## Performance
@@ -50,4 +51,6 @@ What is known not to work yet, or hasn't been tried. The port is in early develo
 
 - Faint lines through the movies.
 - A console window opening with the game.
+- The right mouse button acting as the middle one, and the middle as the right (aim was on the middle button).
+- Binding a mouse button by clicking it in Settings, Controls: the left button started listening again, and the right button removed the key at once.
 - A magenta wedge past the sky's edge with Picture shape: Fill on very wide or tall windows.
