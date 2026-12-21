@@ -19,7 +19,7 @@
      unsigned char r;
      unsigned char b;
      unsigned char g;
-@@ -72,13 +73,14 @@
+@@ -72,13 +73,16 @@
  };
  
  struct TibPolyData_t {
@@ -35,10 +35,34 @@
  };
  
 +#include <pc/widescreen.h>  // PC
++#include <pc/menu_mouse.h>  // PC
++extern "C" void pcUISSettledColor(const float*, float*);  // PC
  #include "game/TibLibraryObject.h"
  
  #include "game/ScreenExport.h"
-@@ -139,8 +141,14 @@
+@@ -130,6 +134,21 @@
+         out->v = poly->vertices[i].y0;
+         out++;
+     }
++    {  // PC: the mouse in menus (pc/menu_mouse.h): the polygon's bounds and its first vertex's settled colour
++        float x0 = verts[0].x, x1 = verts[0].x, y0 = verts[0].y, y1 = verts[0].y;
++        for (int i = 1; i < 4; i++) {
++            x0 = verts[i].x < x0 ? verts[i].x : x0;
++            x1 = verts[i].x > x1 ? verts[i].x : x1;
++            y0 = verts[i].y < y0 ? verts[i].y : y0;
++            y1 = verts[i].y > y1 ? verts[i].y : y1;
++        }
++        const float color[4] = {(float)poly->vertices[0].r, (float)poly->vertices[0].b, (float)poly->vertices[0].g,
++                                (float)poly->vertices[0].a};
++        float settled[4];
++        pcUISSettledColor(color, settled);
++        const char* name = (poly->flags & 2) && poly->library >= 0 ? LibraryInfo[poly->library].names[poly->id] : "";
++        pcMenuDrawn(PC_MENU_POLY, x0, y0, x1, y1, settled, name ? name : "");
++    }
+     verts[0].u = 0.0f;
+     verts[1].u = 1.0f;
+     verts[2].u = 1.0f;
+@@ -139,8 +158,14 @@
      verts[2].v = 1.0f;
      verts[3].v = 1.0f;
      if (poly->flags & 2) {
@@ -55,7 +79,7 @@
      } else {
          CSprite::DrawPolyNoTex(verts, 4, (CSprite::EPolyPrimType)5);
      }
-@@ -179,7 +187,7 @@
+@@ -179,7 +204,7 @@
                  sprite = SPRITE(2, 12);
          } else
              sprite = SPRITE(2, 12);
@@ -64,7 +88,7 @@
      }
  }
  
-@@ -204,7 +212,7 @@
+@@ -204,7 +229,7 @@
          if (data->library >= 0) {
              int library = LibraryInfo[data->library].objects[data->id];
              if (library) {
@@ -73,7 +97,7 @@
                  LibraryInfo[data->library].objects[data->id] = 0;
              }
          }
-@@ -212,16 +220,16 @@
+@@ -212,16 +237,16 @@
      }
      case 0: {
          int index = params[0].value;
@@ -94,7 +118,7 @@
          poly->vertices[index].x0 = x;
          poly->vertices[index].y0 = y;
          break;
-@@ -263,7 +271,7 @@
+@@ -263,7 +288,7 @@
      case 5:
          if (count == 1) {
              poly->id = params[0].value;

@@ -36,6 +36,7 @@ Space jump, Q melee, F grenade, 1-9 weapons, mouse wheel next or previous weapon
 from HQ, Esc pause.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
+Or the mouse: point at an item, left-click to accept, right-click to go back, the wheel to scroll.
 
 F1 opens the settings in any menu or while playing. Alt+Enter switches between a window and full screen.
 Version 1 is for the keyboard and mouse; controllers aren't supported yet.

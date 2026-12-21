@@ -20,6 +20,7 @@
 #include "focus_pause.hpp"
 #include "bindings.hpp"
 #include "keyboard.hpp"
+#include "menu_mouse.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
 #include "parity.hpp"
@@ -634,6 +635,7 @@ int main(int argc, char** argv) {
   const bool scripted = pc::scriptedInput() || pc::parityInput();
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse == 1,
                 scripted);
+  pc::initMenuMouse(g_options.headless ? nullptr : info.window, scripted);
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
   if (!g_options.headless && !scripted) {
     pc::initBindings();

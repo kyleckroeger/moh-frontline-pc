@@ -1,0 +1,822 @@
+// The mouse in the game's menus (pc/menu_mouse.h).
+//
+// The menus are UI Studio screens whose scripts move a highlight when the control pad is pressed; nothing in the
+// screen data says which item is highlighted or where it is. So the port watches the studio draw: each frame it
+// reports every active control of the screen that gets the control pad and what the control draws (texts and
+// polygons, their bounds in the game's 640x448 and their colour once running colour animations end).
+//
+// Items: the screen's visible texts, in lists. Texts drawn under the same top control, aligned in a column (left
+// edges, centres or right edges), make a list; texts left alone make a row list with others in their row (the pause
+// screen's CONTINUE and QUIT). A legend (a button's picture and the text beside it: "Enter SELECT", "Esc GO BACK")
+// is not an item: a click on it presses that button.
+//
+// The highlighted item of a list: the one whose controls are animated (the highlight's pulse or fade) when the
+// others' aren't; else the one under an enabled control when the others aren't; else the one whose colour differs
+// from all the others'. The list the control pad moves in is the one whose highlighted item lies under the deepest
+// enabled control.
+//
+// Pointing at an item moves the highlight to it with the control pad's presses, one every few updates, checking
+// after each that the highlight moved: up and down in a column, left and right in a row, and between lists the way
+// from one to the other (never sideways within a row, where left and right change values). A left click on an
+// item goes there and presses A; on a screen without a list to point at (a title, a briefing, a results screen) it
+// presses A. The right button and the back button (Mouse4) press B. The wheel presses up and down, or left and
+// right in a row list and on an item with a value beside it.
+//
+// Debug: PC_MENU_MOUSE_LOG=1 prints the current screen's controls, draws, lists and moves.
+
+#include "menu_mouse.hpp"
+
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_video.h>
+#include <pc/input.h>
+#include <pc/menu_mouse.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace pc {
+namespace {
+
+// The game's keys for the control pad and buttons in menus (IStudio.cpp's inputs 121..136).
+constexpr int kKeyStart = 121;
+constexpr int kKeyUp = 123;
+constexpr int kKeyDown = 124;
+constexpr int kKeyLeft = 125;
+constexpr int kKeyRight = 126;
+constexpr int kKeyB = 127;
+constexpr int kKeyA = 128;
+constexpr int kKeyY = 129;
+constexpr int kKeyX = 130;
+constexpr int kKeyL = 133;
+constexpr int kKeyR = 134;
+
+// The game's picture.
+constexpr float kGameWidth = 640.0f;
+constexpr float kGameHeight = 448.0f;
+
+// Input updates from one press to the next while moving the highlight: pressed, released, then the screen drawn
+// with the result.
+constexpr int kStepUpdates = 3;
+// Presses to give up after.
+constexpr int kMaxSteps = 16;
+
+struct Node {
+  const void* studio;
+  u32 screen;
+  u32 control;
+  u32 flags;
+  int parent;  // index in nodes, or -1
+  int depth;
+};
+
+struct Draw {
+  u32 kind;
+  float x0, y0, x1, y1;
+  float color[4];
+  std::string text;
+  int node;  // the innermost control drawing it, or -1
+};
+
+struct Frame {
+  std::vector<Node> nodes;
+  std::vector<Draw> draws;
+};
+
+struct Item {
+  float x0, y0, x1, y1;
+  float rgb[3];
+  int node;
+  int top;  // the node under the screen's first control that it's drawn in (or the first control)
+  int list = -1;
+  std::string text;
+  bool animated = false;  // controls between it and its list's common control
+  int enabled = -1;       // the depth of the deepest enabled control above it, -1 for none (the screen's own excluded)
+  float cx() const { return 0.5f * (x0 + x1); }
+  float cy() const { return 0.5f * (y0 + y1); }
+};
+
+struct List {
+  std::vector<int> items;
+  bool row = false;  // laid out in a row: left and right move in it
+  int focus = -1;    // the highlighted item, or -1 if that can't be told
+  float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+};
+
+// A click target that presses a button: a legend.
+struct Button {
+  float x0, y0, x1, y1;
+  int key;
+};
+
+struct Screen {
+  bool padUpDown = false;     // the legend's control pad shows up or down lit
+  bool padLeftRight = false;  // or left or right
+  std::vector<Item> items;
+  std::vector<List> lists;
+  std::vector<Button> buttons;
+  int active = -1;  // the list the control pad moves in
+  int focus() const { return active >= 0 ? lists[active].focus : -1; }
+};
+
+Frame g_building;
+Frame g_frame;            // the last frame drawn
+int g_frameAge = 0;       // input updates since it was drawn
+std::vector<int> g_open;  // the controls being drawn, innermost last
+const bool g_log = std::getenv("PC_MENU_MOUSE_LOG") != nullptr;
+std::string g_logged;
+
+// The pointer, in the game's 640x448, from the event watch (any thread) or a script.
+std::mutex g_lock;
+float g_x = -1.0f, g_y = -1.0f;
+unsigned g_moves = 0;  // changes with each motion
+bool g_scripted = false;
+std::atomic_bool g_scriptPoints{false};  // a --press script that points (pointer=X/Y): only then do its clicks count
+SDL_Window* g_window = nullptr;
+std::atomic_bool g_captured{false};
+
+// The game thread's state.
+unsigned g_seenMoves = 0;
+bool g_previous[5]{};  // left, right, back, wheel up, wheel down at the last update
+struct Seek {
+  bool on = false;
+  std::string text;  // the target item, by its text and place
+  float cx = 0, cy = 0;
+  bool accept = false;  // press A when there
+  int steps = 0;
+  int wait = 0;          // updates until the next look
+  int stalls = 0;        // presses that moved nothing
+  std::string lastFocus;  // the highlighted item's text before the last press
+  float lastFx = 0, lastFy = 0;
+} g_seek;
+// Input updates the legend's control pad still counts as lit for: up or down, left or right.
+int g_padUpDown = 0;
+int g_padLeftRight = 0;
+int g_pressKey = -1;  // a press to give this update (each lasts one update, so edge keys see it once)
+
+// Window coordinates to the game's: the game's shape is the largest centred rectangle of 640x448's aspect (black
+// bars in the original shape; menus keep it with Fill too).
+void toGame(SDL_Window* window, float wx, float wy, float* gx, float* gy) {
+  int w = 0, h = 0;
+  SDL_GetWindowSize(window, &w, &h);
+  if (w <= 0 || h <= 0) {
+    *gx = *gy = -1.0f;
+    return;
+  }
+  const float aspect = kGameWidth / kGameHeight;
+  float pw = static_cast<float>(w), ph = static_cast<float>(h);
+  if (pw / ph > aspect) {
+    pw = ph * aspect;
+  } else {
+    ph = pw / aspect;
+  }
+  const float left = 0.5f * (static_cast<float>(w) - pw);
+  const float top = 0.5f * (static_cast<float>(h) - ph);
+  *gx = (wx - left) * kGameWidth / pw;
+  *gy = (wy - top) * kGameHeight / ph;
+}
+
+bool SDLCALL watchEvents(void*, SDL_Event* event) {
+  if (event->type == SDL_EVENT_MOUSE_MOTION && event->motion.which != SDL_TOUCH_MOUSEID && g_window != nullptr &&
+      !SDL_GetWindowRelativeMouseMode(g_window)) {
+    float gx, gy;
+    toGame(g_window, event->motion.x, event->motion.y, &gx, &gy);
+    std::lock_guard lock{g_lock};
+    g_x = gx;
+    g_y = gy;
+    ++g_moves;
+  }
+  return true;
+}
+
+// The button a legend's picture stands for (the shell names them after another console's buttons; prompts.cpp).
+int legendKey(const std::string& name) {
+  static const struct {
+    const char* name;
+    int key;
+  } kLegends[] = {{"X_button", kKeyA}, {"Tri_button", kKeyB}, {"Cir_button", kKeyX}, {"Squ_button", kKeyY},
+                  {"L1_button", kKeyL}, {"L2_button", kKeyL}, {"R1_button", kKeyR}, {"R2_button", kKeyR},
+                  {"Start_button", kKeyStart}};
+  const size_t slash = name.find_last_of("\\/");
+  const std::string base = name.substr(slash == std::string::npos ? 0 : slash + 1);
+  for (const auto& legend : kLegends) {
+    if (base.rfind(legend.name, 0) == 0) {
+      return legend.key;
+    }
+  }
+  if (base.rfind("DPad_", 0) == 0) {
+    return 0;  // the control pad's picture: its text says what it does, but there's nothing to press
+  }
+  return -1;
+}
+
+bool blank(const std::string& text) {
+  return std::all_of(text.begin(), text.end(), [](unsigned char c) { return c <= ' '; });
+}
+
+bool overlapsRow(float a0, float a1, float b0, float b1) { return std::min(a1, b1) - std::max(a0, b0) > 0.0f; }
+
+float brightness(const float rgb[3]) { return rgb[0] + rgb[1] + rgb[2]; }
+
+Screen analyse(const Frame& frame) {
+  Screen screen;
+  const auto& nodes = frame.nodes;
+  // Legends: a button's picture and the visible text just right of it on its row. The control pad's picture lights
+  // the directions that do something; the lights blink, so menuMouseUpdate remembers them a while.
+  std::vector<bool> legendText(frame.draws.size(), false);
+  for (const Draw& d : frame.draws) {
+    if (d.kind != PC_MENU_POLY || d.node < 0 || !(nodes[d.node].flags & PC_MENU_CURRENT) || d.color[3] < 8.0f) {
+      continue;
+    }
+    const int key = legendKey(d.text);
+    if (key < 0) {
+      continue;
+    }
+    const auto named = [&](const char* name) { return d.text.find(name) != std::string::npos; };
+    screen.padUpDown |= named("DPad_UpHL") || named("DPad_DownHL");
+    screen.padLeftRight |= named("DPad_LeftHL") || named("DPad_RightHL");
+    Button button{d.x0, d.y0, d.x1, d.y1, key};
+    for (size_t j = 0; j < frame.draws.size(); ++j) {
+      const Draw& t = frame.draws[j];
+      if (t.kind == PC_MENU_TEXT && t.color[3] >= 8.0f && overlapsRow(t.y0, t.y1, d.y0, d.y1) &&
+          t.x0 >= d.x1 - 4.0f && t.x0 <= d.x1 + 24.0f) {
+        legendText[j] = true;
+        button.x1 = std::max(button.x1, t.x1);
+        button.y0 = std::min(button.y0, t.y0);
+        button.y1 = std::max(button.y1, t.y1);
+      }
+    }
+    if (key > 0) {
+      screen.buttons.push_back(button);
+    }
+  }
+  // Items: the visible texts.
+  for (size_t j = 0; j < frame.draws.size(); ++j) {
+    const Draw& d = frame.draws[j];
+    if (d.kind != PC_MENU_TEXT || legendText[j] || d.node < 0 || !(nodes[d.node].flags & PC_MENU_CURRENT) ||
+        d.color[3] < 8.0f || blank(d.text) || d.x1 <= d.x0) {
+      continue;
+    }
+    bool repeat = false;  // drawn twice (a shadow)
+    for (const Item& other : screen.items) {
+      repeat |= other.text == d.text && std::fabs(other.x0 - d.x0) < 4.0f && std::fabs(other.y0 - d.y0) < 4.0f;
+    }
+    if (repeat) {
+      continue;
+    }
+    Item item;
+    item.x0 = d.x0;
+    item.y0 = d.y0;
+    item.x1 = d.x1;
+    item.y1 = d.y1;
+    std::memcpy(item.rgb, d.color, sizeof item.rgb);
+    item.node = d.node;
+    item.text = d.text;
+    int top = d.node;
+    while (nodes[top].parent >= 0 && nodes[nodes[top].parent].parent >= 0) {
+      top = nodes[top].parent;
+    }
+    item.top = top;
+    screen.items.push_back(std::move(item));
+  }
+  auto& items = screen.items;
+  const int count = static_cast<int>(items.size());
+  // Lists: columns first, then rows of what is left alone.
+  std::vector<int> parent(count);
+  for (int i = 0; i < count; ++i) {
+    parent[i] = i;
+  }
+  const auto find = [&](int i) {
+    while (parent[i] != i) {
+      i = parent[i] = parent[parent[i]];
+    }
+    return i;
+  };
+  for (int i = 0; i < count; ++i) {
+    for (int j = i + 1; j < count; ++j) {
+      const Item& a = items[i];
+      const Item& b = items[j];
+      if (a.top != b.top || overlapsRow(a.y0, a.y1, b.y0, b.y1)) {
+        continue;
+      }
+      const float height = std::max(a.y1 - a.y0, b.y1 - b.y0);
+      const float gap = std::max(a.y0, b.y0) - std::min(a.y1, b.y1);
+      if (gap > 3.0f * height) {
+        continue;
+      }
+      if (std::fabs(a.x0 - b.x0) <= 3.0f || std::fabs(a.cx() - b.cx()) <= 3.0f || std::fabs(a.x1 - b.x1) <= 3.0f) {
+        parent[find(i)] = find(j);
+      }
+    }
+  }
+  std::vector<int> size(count, 0);
+  for (int i = 0; i < count; ++i) {
+    ++size[find(i)];
+  }
+  std::vector<bool> inRow(count, false);
+  for (int i = 0; i < count; ++i) {
+    if (size[find(i)] != 1) {
+      continue;
+    }
+    for (int j = i + 1; j < count; ++j) {
+      if (size[find(j)] == 1 && items[i].top == items[j].top &&
+          std::fabs(items[i].cy() - items[j].cy()) <= 0.5f * (items[i].y1 - items[i].y0)) {
+        parent[find(i)] = find(j);
+        inRow[i] = inRow[j] = true;
+      }
+    }
+  }
+  std::vector<int> listOf(count, -1);
+  for (int i = 0; i < count; ++i) {
+    const int root = find(i);
+    if (listOf[root] < 0) {
+      listOf[root] = static_cast<int>(screen.lists.size());
+      screen.lists.emplace_back();
+    }
+    List& list = screen.lists[listOf[root]];
+    list.items.push_back(i);
+    list.row |= inRow[i];
+    items[i].list = listOf[root];
+    list.x0 = std::min(list.x0, items[i].x0);
+    list.y0 = std::min(list.y0, items[i].y0);
+    list.x1 = std::max(list.x1, items[i].x1);
+    list.y1 = std::max(list.y1, items[i].y1);
+  }
+  // Each list's highlighted item.
+  const auto ancestors = [&](int node) {
+    std::vector<int> chain;
+    for (; node >= 0; node = nodes[node].parent) {
+      chain.push_back(node);
+    }
+    return chain;
+  };
+  for (List& list : screen.lists) {
+    // The deepest control common to the list's items.
+    std::vector<int> common = ancestors(items[list.items[0]].node);
+    for (int i : list.items) {
+      const std::vector<int> chain = ancestors(items[i].node);
+      common.erase(std::remove_if(common.begin(), common.end(),
+                                  [&](int n) { return std::find(chain.begin(), chain.end(), n) == chain.end(); }),
+                   common.end());
+    }
+    const int shared = common.empty() ? -1 : common.front();
+    for (int i : list.items) {
+      Item& item = items[i];
+      for (int n = item.node; n >= 0; n = nodes[n].parent) {
+        if (nodes[n].parent >= 0 && (nodes[n].flags & PC_MENU_ENABLED) && item.enabled < nodes[n].depth) {
+          item.enabled = nodes[n].depth;
+        }
+        if (n != shared && list.items.size() > 1 && (nodes[n].flags & PC_MENU_ANIMATED)) {
+          bool below = false;  // between the item and the common control
+          for (int m = item.node; m >= 0 && m != shared; m = nodes[m].parent) {
+            below |= m == n;
+          }
+          item.animated |= below;
+        }
+      }
+    }
+    if (list.items.size() == 1) {
+      list.focus = list.items[0];
+      continue;
+    }
+    const auto unique = [&](auto&& test) {
+      int found = -1;
+      for (int i : list.items) {
+        if (test(items[i])) {
+          if (found >= 0) {
+            return -1;
+          }
+          found = i;
+        }
+      }
+      return found;
+    };
+    list.focus = unique([](const Item& item) { return item.animated; });
+    if (list.focus < 0) {
+      int deepest = -1;
+      for (int i : list.items) {
+        deepest = std::max(deepest, items[i].enabled);
+      }
+      bool differ = false;
+      for (int i : list.items) {
+        differ |= items[i].enabled != deepest;
+      }
+      if (differ) {
+        list.focus = unique([&](const Item& item) { return item.enabled == deepest; });
+      }
+    }
+    if (list.focus < 0) {
+      // A colour all the others share, and one item without it.
+      const auto same = [](const Item& a, const Item& b) {
+        for (int c = 0; c < 3; ++c) {
+          if (std::fabs(a.rgb[c] - b.rgb[c]) > 2.0f) {
+            return false;
+          }
+        }
+        return true;
+      };
+      for (int i : list.items) {
+        int matches = 0;
+        for (int j : list.items) {
+          matches += j != i && same(items[i], items[j]);
+        }
+        if (matches == 0) {
+          bool othersAgree = true;
+          for (int j : list.items) {
+            for (int k : list.items) {
+              othersAgree &= j == i || k == i || same(items[j], items[k]);
+            }
+          }
+          if (othersAgree && list.items.size() > 2) {
+            list.focus = i;
+          } else if (othersAgree && list.items.size() == 2) {
+            // Two can't say which is the odd one: the one without the colour most of the screen's texts have (red
+            // on the paper screens' grey), else the brighter.
+            const int other = list.items[0] == i ? list.items[1] : list.items[0];
+            const auto common = [&](int k) {
+              int n = 0;
+              for (const Item& item : items) {
+                n += same(item, items[k]);
+              }
+              return n;
+            };
+            if (common(other) >= 3 && common(i) == 1) {
+              list.focus = i;
+            } else if (common(i) >= 3 && common(other) == 1) {
+              list.focus = other;
+            } else if (brightness(items[i].rgb) > brightness(items[other].rgb) + 8.0f) {
+              list.focus = i;
+            } else if (brightness(items[other].rgb) > brightness(items[i].rgb) + 8.0f) {
+              list.focus = other;
+            }
+          }
+          break;
+        }
+      }
+    }
+  }
+  // The list the control pad moves in.
+  int best = -1;
+  for (size_t l = 0; l < screen.lists.size(); ++l) {
+    const List& list = screen.lists[l];
+    if (list.focus < 0) {
+      continue;
+    }
+    const Item& focus = items[list.focus];
+    if (best < 0) {
+      best = static_cast<int>(l);
+      continue;
+    }
+    const Item& current = items[screen.lists[best].focus];
+    const auto rank = [](const Item& item, const List& list) {
+      return item.enabled * 4 + (item.animated ? 2 : 0) + (list.items.size() > 1 ? 1 : 0);
+    };
+    if (rank(focus, list) > rank(current, screen.lists[best])) {
+      best = static_cast<int>(l);
+    }
+  }
+  screen.active = best;
+  return screen;
+}
+
+// The item at a point, or -1; the hit area takes in half the gap to the item above and below.
+int itemAt(const Screen& screen, float x, float y) {
+  int found = -1;
+  float nearest = 1e9f;
+  for (size_t i = 0; i < screen.items.size(); ++i) {
+    const Item& item = screen.items[i];
+    if (screen.lists[item.list].items.size() == 1 && item.list != screen.active) {
+      continue;  // a text alone, not the one the control pad moves: a heading or a label
+    }
+    const float pad = 0.25f * (item.y1 - item.y0) + 2.0f;
+    if (x >= item.x0 - 6.0f && x <= item.x1 + 6.0f && y >= item.y0 - pad && y <= item.y1 + pad) {
+      const float d = std::fabs(y - item.cy());
+      if (d < nearest) {
+        nearest = d;
+        found = static_cast<int>(i);
+      }
+    }
+  }
+  return found;
+}
+
+int findItem(const Screen& screen, const std::string& text, float cx, float cy) {
+  for (size_t i = 0; i < screen.items.size(); ++i) {
+    const Item& item = screen.items[i];
+    if (item.text == text && std::fabs(item.cx() - cx) < 8.0f && std::fabs(item.cy() - cy) < 8.0f) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
+
+// Whether any list can be pointed at: one with two or more items and its highlight known.
+bool pointable(const Screen& screen) {
+  for (const List& list : screen.lists) {
+    if (list.items.size() > 1 && list.focus >= 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether an item has a value beside it: another visible text on its row, in another list.
+bool hasValue(const Screen& screen, int item) {
+  const Item& a = screen.items[item];
+  for (const Item& b : screen.items) {
+    if (b.list != a.list && b.top == a.top && b.x0 > a.x1 && overlapsRow(a.y0, a.y1, b.y0, b.y1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The press that moves the highlight from the active list's item toward `target`, or -1 for none.
+int stepToward(const Screen& screen, int target) {
+  const int from = screen.focus();
+  if (from < 0 || from == target) {
+    return -1;
+  }
+  const Item& f = screen.items[from];
+  const Item& t = screen.items[target];
+  if (f.list == t.list) {
+    if (screen.lists[f.list].row) {
+      return t.cx() > f.cx() ? kKeyRight : kKeyLeft;
+    }
+    return t.cy() > f.cy() ? kKeyDown : kKeyUp;
+  }
+  // To another list: never sideways along a row, where left and right change a value.
+  if (overlapsRow(f.y0, f.y1, t.y0, t.y1)) {
+    return -1;
+  }
+  const List& a = screen.lists[f.list];
+  const List& b = screen.lists[t.list];
+  if (!overlapsRow(a.x0, a.x1, b.x0, b.x1)) {  // side by side
+    return b.x0 > a.x1 ? kKeyRight : kKeyLeft;
+  }
+  return t.cy() > f.cy() ? kKeyDown : kKeyUp;
+}
+
+void logScreen(const Frame& frame, const Screen& screen) {
+  std::string text;
+  char line[512];
+  for (size_t i = 0; i < frame.nodes.size(); ++i) {
+    const Node& n = frame.nodes[i];
+    if (!(n.flags & PC_MENU_CURRENT)) {
+      continue;
+    }
+    bool draws = false;
+    for (const Draw& d : frame.draws) {
+      draws |= d.node == static_cast<int>(i) && d.color[3] >= 8.0f;
+    }
+    if (!draws && !(n.flags & (PC_MENU_ENABLED | PC_MENU_ANIMATED))) {
+      continue;
+    }
+    std::snprintf(line, sizeof line, "%*sctl %u.%u%s%s%s\n", n.depth * 2, "", n.screen, n.control,
+                  (n.flags & PC_MENU_ENABLED) ? " enabled" : "", (n.flags & PC_MENU_ACCEPTS) ? " A" : "",
+                  (n.flags & PC_MENU_ANIMATED) ? " animated" : "");
+    text += line;
+    for (const Draw& d : frame.draws) {
+      if (d.node != static_cast<int>(i) || d.color[3] < 8.0f) {
+        continue;
+      }
+      std::snprintf(line, sizeof line, "%*s  %s %.0f,%.0f-%.0f,%.0f rgb %.0f %.0f %.0f \"%.40s\"\n", n.depth * 2, "",
+                    d.kind == PC_MENU_TEXT ? "text" : "poly", d.x0, d.y0, d.x1, d.y1, d.color[0], d.color[1],
+                    d.color[2], d.text.c_str());
+      text += line;
+    }
+  }
+  for (size_t l = 0; l < screen.lists.size(); ++l) {
+    const List& list = screen.lists[l];
+    std::snprintf(line, sizeof line, "list %zu%s%s:", l, list.row ? " row" : "",
+                  static_cast<int>(l) == screen.active ? " active" : "");
+    text += line;
+    for (int i : list.items) {
+      std::snprintf(line, sizeof line, " %s\"%.24s\"", i == list.focus ? "*" : "", screen.items[i].text.c_str());
+      text += line;
+    }
+    text += "\n";
+  }
+  for (const Button& b : screen.buttons) {
+    std::snprintf(line, sizeof line, "button %d at %.0f,%.0f-%.0f,%.0f\n", b.key, b.x0, b.y0, b.x1, b.y1);
+    text += line;
+  }
+  if (text != g_logged) {
+    g_logged = text;
+    std::fprintf(stderr, "menu mouse: screen\n%s", text.c_str());
+  }
+}
+
+void press(int key, const char* why) {
+  g_pressKey = key;
+  if (g_log) {
+    std::fprintf(stderr, "menu mouse: press %d (%s)\n", key, why);
+  }
+}
+
+void startSeek(const Screen& screen, int target, bool accept) {
+  const Item& t = screen.items[target];
+  g_seek = {};
+  g_seek.on = true;
+  g_seek.text = t.text;
+  g_seek.cx = t.cx();
+  g_seek.cy = t.cy();
+  g_seek.accept = accept;
+}
+
+void stopSeek(const char* why) {
+  if (g_seek.on && g_log) {
+    std::fprintf(stderr, "menu mouse: seek \"%s\" ends: %s\n", g_seek.text.c_str(), why);
+  }
+  g_seek = {};
+}
+
+// One look while moving the highlight to the item pointed at.
+void seekStep(const Screen& screen) {
+  if (g_seek.wait > 0) {
+    --g_seek.wait;
+    return;
+  }
+  const int target = findItem(screen, g_seek.text, g_seek.cx, g_seek.cy);
+  if (target < 0) {
+    stopSeek("the item is gone");
+    return;
+  }
+  const int focus = screen.focus();
+  if (focus == target) {
+    if (g_seek.accept) {
+      press(kKeyA, "click");
+    }
+    stopSeek("there");
+    return;
+  }
+  if (focus >= 0 && g_seek.steps > 0) {
+    const Item& f = screen.items[focus];
+    const bool moved = f.text != g_seek.lastFocus || std::fabs(f.cx() - g_seek.lastFx) > 2.0f ||
+                       std::fabs(f.cy() - g_seek.lastFy) > 2.0f;
+    g_seek.stalls = moved ? 0 : g_seek.stalls + 1;
+  }
+  if (g_seek.steps >= kMaxSteps || g_seek.stalls >= 2) {
+    stopSeek("the highlight doesn't get there");
+    return;
+  }
+  const int key = stepToward(screen, target);
+  if (key < 0) {
+    stopSeek("no way there");
+    return;
+  }
+  if (focus >= 0) {
+    g_seek.lastFocus = screen.items[focus].text;
+    g_seek.lastFx = screen.items[focus].cx();
+    g_seek.lastFy = screen.items[focus].cy();
+  }
+  ++g_seek.steps;
+  g_seek.wait = kStepUpdates - 1;
+  press(key, "pointing");
+}
+
+}  // namespace
+
+void initMenuMouse(SDL_Window* window, bool scripted) {
+  g_window = window;
+  g_scripted = scripted;
+  if (window != nullptr && !scripted) {
+    SDL_AddEventWatch(watchEvents, nullptr);
+  }
+}
+
+void useScriptedMenuPointer() { g_scriptPoints = true; }
+
+void setScriptedMenuPointer(float x, float y) {
+  std::lock_guard lock{g_lock};
+  g_x = x;
+  g_y = y;
+  ++g_moves;
+}
+
+void menuMouseFrame() {
+  if (!g_building.nodes.empty()) {
+    g_frame = std::move(g_building);
+    g_frameAge = 0;
+  } else if (++g_frameAge > 2) {
+    g_frame = {};
+  }
+  g_building = {};
+  g_open.clear();
+}
+
+int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
+  g_pressKey = -1;
+  const bool now[5] = {buttons.left, buttons.right, buttons.back, buttons.wheelUp, buttons.wheelDown};
+  bool pressed[5];
+  for (int i = 0; i < 5; ++i) {
+    pressed[i] = now[i] && !g_previous[i];
+    g_previous[i] = now[i];
+  }
+  float x, y;
+  unsigned moves;
+  {
+    std::lock_guard lock{g_lock};
+    x = g_x;
+    y = g_y;
+    moves = g_moves;
+  }
+  const bool moved = moves != g_seenMoves;
+  g_seenMoves = moves;
+  if (g_scripted && !g_scriptPoints) {
+    return -1;  // older scripts press Mouse1 and the wheel for the player: they stay as they were
+  }
+  if (context == PC_INPUT_PLAY || buttons.blocked) {
+    stopSeek(buttons.blocked ? "the settings are open" : "playing");
+    return -1;
+  }
+  const Screen screen = analyse(g_frame);
+  if (g_log) {
+    logScreen(g_frame, screen);
+  }
+  g_padUpDown = screen.padUpDown ? 60 : std::max(g_padUpDown - 1, 0);
+  g_padLeftRight = screen.padLeftRight ? 60 : std::max(g_padLeftRight - 1, 0);
+  const bool inside = x >= 0.0f && y >= 0.0f && x < kGameWidth && y < kGameHeight;
+  if (pressed[1] || pressed[2]) {
+    stopSeek("back");
+    press(kKeyB, "right button");
+    return g_pressKey;
+  }
+  if (pressed[0] && inside) {
+    for (const Button& b : screen.buttons) {
+      if (x >= b.x0 - 2.0f && x <= b.x1 + 2.0f && y >= b.y0 - 2.0f && y <= b.y1 + 2.0f) {
+        stopSeek("legend");
+        press(b.key, "legend");
+        return g_pressKey;
+      }
+    }
+    const int item = itemAt(screen, x, y);
+    if (item >= 0 && (screen.lists[screen.items[item].list].items.size() > 1 || screen.focus() != item) &&
+        screen.focus() >= 0) {
+      startSeek(screen, item, true);
+    } else if (item >= 0 || !pointable(screen)) {
+      stopSeek("click");
+      press(kKeyA, "click");
+      return g_pressKey;
+    }
+  } else if (moved && inside && !g_seek.accept) {
+    const int item = itemAt(screen, x, y);
+    if (item >= 0 && item == screen.focus()) {
+      stopSeek("there");
+    } else if (item >= 0 && screen.focus() >= 0) {
+      if (!g_seek.on || findItem(screen, g_seek.text, g_seek.cx, g_seek.cy) != item) {
+        startSeek(screen, item, false);
+      }
+    }
+  }
+  if (pressed[3] || pressed[4]) {
+    stopSeek("wheel");
+    const int focus = screen.focus();
+    // Left and right in a row, beside a value, and where the legend's control pad shows only those lit (the main
+    // menu's desk, which turns from one object to the next).
+    const bool sideways = focus >= 0 ? screen.lists[screen.active].row || hasValue(screen, focus)
+                                     : g_padLeftRight > 0 && g_padUpDown == 0;
+    press(sideways ? (pressed[3] ? kKeyLeft : kKeyRight) : (pressed[3] ? kKeyUp : kKeyDown), "wheel");
+    return g_pressKey;
+  }
+  if (g_seek.on) {
+    seekStep(screen);
+  }
+  return g_pressKey;
+}
+
+}  // namespace pc
+
+using namespace pc;
+
+extern "C" {
+
+void pcMenuDrawBegin(const void*) { g_open.clear(); }
+
+void pcMenuControlBegin(const void* studio, u32 screen, u32 control, u32 flags) {
+  const int parent = g_open.empty() ? -1 : g_open.back();
+  const int depth = parent < 0 ? 0 : g_building.nodes[parent].depth + 1;
+  g_building.nodes.push_back({studio, screen, control, flags, parent, depth});
+  g_open.push_back(static_cast<int>(g_building.nodes.size()) - 1);
+}
+
+void pcMenuControlEnd(void) {
+  if (!g_open.empty()) {
+    g_open.pop_back();
+  }
+}
+
+void pcMenuDrawn(u32 kind, f32 x0, f32 y0, f32 x1, f32 y1, const f32 color[4], const char* text) {
+  Draw d{kind, x0, y0, x1, y1, {color[0], color[1], color[2], color[3]}, text ? text : "",
+         g_open.empty() ? -1 : g_open.back()};
+  g_building.draws.push_back(std::move(d));
+}
+
+}  // extern "C"
