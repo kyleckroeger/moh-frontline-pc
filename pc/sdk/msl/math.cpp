@@ -645,7 +645,7 @@ double atan2_(double y, double x) {
   ly = lo(y);
   if (((std::uint32_t)ix | ((lx | -lx) >> 31)) > 0x7ff00000u || ((std::uint32_t)iy | ((ly | -ly) >> 31)) > 0x7ff00000u)
     return x + y;
-  if (((std::uint32_t)(hx - 0x3ff00000) | lx) == 0)
+  if ((((std::uint32_t)hx - 0x3ff00000u) | lx) == 0)
     return atan_(y);
   m = ((hy >> 31) & 1) | ((hx >> 30) & 2);
   if ((iy | ly) == 0) {
