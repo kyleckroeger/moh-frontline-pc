@@ -44,6 +44,15 @@
              }
              m_display->CompleteDraw();
              frame = m_player->GetFrame(m_player->m_time);
+@@ -291,7 +292,7 @@
+         elapsed = Ticks() - start;
+         frames++;
+         totalTicks += elapsed;
+-        rate = (int)((float)OS_BUS_CLOCK / (float)elapsed);
++        rate = pcFloatToInt((float)OS_BUS_CLOCK / (float)elapsed);  // PC: inf when no time passed (lockstep), as fctiwz
+         if (minRate > rate)
+             minRate = rate;
+         times.Add((float)elapsed / (0.001f * (float)OS_BUS_CLOCK));
 @@ -355,8 +356,8 @@
      if (CurentOPPlayer->Load(name)) {
          CurentOPPlayer->m_playing = true;
