@@ -47,6 +47,8 @@ Video: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing
 API, picture shape, HUD placement, complete sides. Sound: master volume (the game's own Options screen has the
 effects and music levels). Controls: mouse sensitivity, invert mouse, button prompts and every key. Game: pause
 when the window loses focus. Changes apply at once, except those marked "Restart to apply".
+Cheats: the original's cheats as switches (no codes), Give ammo, Full health and a level select. The cheats
+are off each time the game starts and stay on from one level to the next.
 
 High refresh rates: the game runs 60 updates a second, as on the GameCube, but the port draws as many frames as
 your display shows, turning the view with the newest mouse input, so turning is immediate. Smooth motion (off by

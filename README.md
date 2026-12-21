@@ -57,6 +57,7 @@ F1 opens the settings over the game, in any menu or while playing (a level pause
 - **Sound**: the master volume. The game's own Options screen has the effects and music levels.
 - **Controls**: mouse sensitivity, inverted mouse, button prompts, and every key.
 - **Game**: pausing when the window loses focus.
+- **Cheats**: the original's cheats as switches, with no codes to type (invincible, infinite ammunition, one-hit kills and the rest), **Give ammo** and **Full health** buttons, and a level select that starts any campaign level. The switches are off each time the game starts and stay as set from one level to the next.
 
 ### High refresh rates and smooth motion
 
@@ -183,6 +184,7 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 - **Sound**: the master volume. The game's own Options screen has the effects and music levels.
 - **Controls**: mouse sensitivity, inverted mouse, which button prompts the menus show, and every key: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults.
 - **Game**: pausing when the window loses focus.
+- **Cheats**: switches for the game's own cheat flags (`g_cheats`): invincible, infinite ammunition (in the game's code, though nothing in the original turns it on), sniper zoom on every weapon, slow motion on jump, bullet shield, random objects (at a level's load), bouncy grenades, no muzzle flash, big damage, head shots only, one-hit deaths and invisible soldiers. A switch takes effect at the next game update and is set again after each, so a level's start (which sets the flags from the gallery's secrets) doesn't undo it; turning one off gives the game its own value back. **Give ammo** fills every weapon the player carries (its reserve to the most it holds, and its clip) and **Full health** fills the health bar, in a level. The **level select** starts a campaign level as `--level` does (later stages of a mission with full health and 20 rounds for each weapon): the game starts again, as at a reset, and the game in progress is left. The cheats aren't saved in `settings.ini`: they are off when the game starts, and carried over the restarts at each level's end. With all of them off the game runs exactly as without them.
 
 They are kept in `settings.ini` in the user folder, one `key = value` per line, which can be edited by hand too:
 

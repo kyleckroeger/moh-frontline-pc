@@ -1,5 +1,6 @@
 #include "restart.hpp"
 
+#include "cheats.hpp"
 #include "console.hpp"
 
 #include <pc/os.h>
@@ -24,6 +25,8 @@ bool g_supervise = false;  // a test run: wait for the next process (restart.hpp
 bool g_supervised = false; // this process is one a test run's first process started
 pc::RestartCounters g_counters;
 pc::RestartCounters (*g_countersNow)() = nullptr;
+int g_level = 0;      // the level select's level, for the next process (restartIntoLevel)
+int g_levelRead = 0;  // the one the last process left
 
 // After the block in the state file: what a test run counts across restarts.
 struct Trailer {
@@ -32,8 +35,10 @@ struct Trailer {
   int levelUpdates;
   double logWallMs;
   double logCpuMs;
+  unsigned cheats;  // the cheats on (cheats.hpp)
+  int level;        // the level select's level, or 0
 };
-constexpr char kTrailerMagic[8] = {'P', 'C', 'R', 'S', 'T', 'C', 'N', '2'};
+constexpr char kTrailerMagic[8] = {'P', 'C', 'R', 'S', 'T', 'C', 'N', '3'};
 
 // What a supervised process's exit code says: it ended a level, and the first process starts the next.
 constexpr DWORD kRestartExitCode = 0x52535452;  // "RSTR"
@@ -75,6 +80,8 @@ void loadRestartState(const Options& options) {
     g_counters.levelUpdates = trailer.levelUpdates;
     g_counters.logWallMs = trailer.logWallMs;
     g_counters.logCpuMs = trailer.logCpuMs;
+    pc::restoreCheatFlags(trailer.cheats);
+    g_levelRead = trailer.level;
   }
   std::fclose(f);
   std::error_code ec;
@@ -101,9 +108,16 @@ void setRestartArguments(int argc, char** argv, const char* userPath, bool super
 
 RestartCounters restartCounters() { return g_counters; }
 
+int restartLevel() { return g_levelRead; }
+
 void resetGame() {
   std::memset(g_block, 0, sizeof g_block);
   pcRestartGame();
+}
+
+void restartIntoLevel(int n) {
+  g_level = n;
+  resetGame();
 }
 
 }  // namespace pc
@@ -122,6 +136,8 @@ void pcRestartGame(void) {
     trailer.logWallMs = now.logWallMs;
     trailer.logCpuMs = now.logCpuMs;
   }
+  trailer.cheats = pc::cheatFlags();
+  trailer.level = g_level;
   // In the user folder; if that can't be written (read-only, full), in the temporary folder, so that a level's end
   // never quits the game.
   const auto write = [&](const std::string& path) {

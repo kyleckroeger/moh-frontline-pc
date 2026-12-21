@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 namespace {
 
@@ -29,6 +30,7 @@ int g_killAfter = 0;   // --kill-player
 int g_repeatEvery = 0; // --repeat-every
 int g_updates = 0;
 bool g_started = false;  // --level started this process's level
+std::string g_names[19];  // the game's level names, copied when it has loaded its text (pcStartLevel)
 
 }  // namespace
 
@@ -61,6 +63,11 @@ bool parseLevel(const std::string& text, int* mission, int* stage) {
 
 void initStartLevel(const Options& options) {
   g_updates = restartCounters().levelUpdates;  // a test run counts on across a level's end
+  if (const int n = restartLevel(); n >= 1 && n <= kCampaignLevels) {  // the settings overlay's level select
+    g_mission = kCampaign[n - 1].mission;
+    g_stage = kCampaign[n - 1].stage;
+    return;
+  }
   if (options.level.empty()) {
     return;
   }
@@ -79,11 +86,25 @@ void initStartLevel(const Options& options) {
 
 int levelUpdates() { return g_updates; }
 
+std::string campaignLevelLabel(int n) {
+  if (n < 1 || n > kCampaignLevels) {
+    return {};
+  }
+  const Level& l = kCampaign[n - 1];
+  char text[48];
+  std::snprintf(text, sizeof text, "%2d.  %d_%d   ", n, l.mission, l.stage);
+  return text + g_names[n - 1];
+}
+
 }  // namespace pc
 
 extern "C" {
 
 BOOL pcStartLevel(PCLevelNameFn name, int* mission, int* stage) {
+  for (int i = 0; i < 19; ++i) {
+    const char* text = name(kCampaign[i].mission, kCampaign[i].stage);
+    g_names[i] = text != nullptr ? text : "";
+  }
   if (g_mission == 0) {
     for (int i = 0; i < 19; ++i) {
       const Level& l = kCampaign[i];

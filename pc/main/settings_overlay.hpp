@@ -1,7 +1,8 @@
 // The settings overlay: F1 opens it over the game, with the mouse and keyboard. Video, Sound, Controls (the mouse,
-// button prompts and every key binding, with click-to-rebind) and Game. Each change is checked, applied at once
-// where it can be, and written to settings.ini or bindings.ini at once (user_settings.hpp, bindings.hpp). While it
-// is open, in a level the game's own pause screen opens, and no key or mouse input reaches the game.
+// button prompts and every key binding, with click-to-rebind), Game and Cheats (cheats.hpp). Each change is
+// checked, applied at once where it can be, and written to settings.ini or bindings.ini at once (user_settings.hpp,
+// bindings.hpp). While it is open, in a level the game's own pause screen opens, and no key or mouse input reaches
+// the game.
 //
 // It is drawn with Dear ImGui (bundled with Aurora) in the game's window. For tests without a window (--headless),
 // --ui-dump DIR draws it in software over the dumped frames instead, driven by --press items FRAME:ui=ACTION.

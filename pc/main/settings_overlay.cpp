@@ -1,6 +1,7 @@
 #include "settings_overlay.hpp"
 
 #include "bindings.hpp"
+#include "cheats.hpp"
 #include "focus_pause.hpp"
 #include "keycaps.hpp"
 #include "mouse.hpp"
@@ -44,8 +45,8 @@ constexpr ImVec4 kTextDim = rgba(150, 146, 124);
 constexpr ImVec4 kBorder = rgba(78, 79, 62);
 constexpr ImVec4 kWarn = rgba(214, 160, 82);
 
-const char* const kTabs[] = {"Video", "Sound", "Controls", "Game"};
-constexpr int kTabCount = 4;
+const char* const kTabs[] = {"Video", "Sound", "Controls", "Game", "Cheats"};
+constexpr int kTabCount = 5;
 
 // Font sizes built into the atlas (pixels); the overlay picks the one nearest its scale.
 constexpr float kFontSizes[] = {15, 18, 22, 27, 33, 40, 48};
@@ -614,6 +615,9 @@ void drawWindow(float scale) {
           break;
         case 3:
           settingsSection("Game");
+          break;
+        case 4:
+          drawCheatsPage();  // cheats.cpp
           break;
         }
         ImGui::EndChild();
