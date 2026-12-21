@@ -51,9 +51,8 @@
                  src[i] = (char*)snddrv.silencebuffer;
          }
          for (i = 0; i < pub->channels; i++)
--            SNDI_memcpy((char*)chan->staging[i] + (1536 - remaining), src[i], count);
-+            for (int b = 0; b < count; b += 2)  // PC: decoded samples; ARAM holds them big-endian, like the banks
-+                *(pc::BE<short>*)((char*)chan->staging[i] + (1536 - remaining) + b) = *(short*)(src[i] + b);
++            // PC: the packets are the file's samples, big-endian already, as ARAM holds them: no swap
+             SNDI_memcpy((char*)chan->staging[i] + (1536 - remaining), src[i], count);
          remaining -= count;
      }
      for (i = 0; i < pub->channels; i++) {
