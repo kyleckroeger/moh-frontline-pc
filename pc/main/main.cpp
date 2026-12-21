@@ -185,12 +185,16 @@ void onFrame(void*, BOOL black) {
   // apart are shown, so they never wait for the display.
   static auto lastShown = std::chrono::steady_clock::time_point{};
   const auto now = std::chrono::steady_clock::now();
-  if (pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16)) {
+  const bool skipped = pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16);
+  if (skipped) {
     aurora_skip_present();
   } else {
     lastShown = now;
   }
   aurora_end_frame();
+  if (!skipped) {
+    pc::restartFramePresented(pc::windowNativeHandle());
+  }
   pumpEvents();
   int botCode = 0;
   if (pc::botEnded(&botCode)) {
@@ -568,6 +572,7 @@ int main(int argc, char** argv) {
     return now;
   });
   pc::loadRestartState(g_options);
+  pc::setRestartHandover(g_options.restartHandover);
   g_frames = pc::restartCounters().frames;  // a test run's frames go on across a level's end
   pcOSSetResetHook(pc::resetGame);
   pc::initStartLevel(g_options);

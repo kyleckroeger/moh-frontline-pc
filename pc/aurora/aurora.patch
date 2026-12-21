@@ -2173,7 +2173,7 @@ index ee960cb..3d7c3cb 100644
  bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
  
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..1fabfce 100644
+index c2e51f5..91be74b 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
 @@ -1,5 +1,7 @@
@@ -2184,7 +2184,24 @@ index c2e51f5..1fabfce 100644
  #include "encoding.hpp"
  #include "frame.hpp"
  #include "lru_cache.hpp"
-@@ -970,7 +972,8 @@ void push_draw_command(clear::DrawData data) {
+@@ -680,6 +682,16 @@ void begin_recording(FramePacket& packet, size_t frameSlot) {
+   pass.label = pass_label("EFB");
+   set_efb_targets(pass);
+   pass.colorAttachments[SceneColorAttachmentIndex].clearValue = gx::g_gxState.clearColor;
++  // The EFB's colour carries over from the frame before, as on the GameCube: a display copy that clears it has done
++  // so already (resume_pass_after_copy), and one made with colour updates off (a game that draws a sky over all of
++  // it) leaves it. Cleared here instead, a frame that draws only part of the screen before the sky is drawn again
++  // (a loading message) would show the clear colour, often magenta, where the GameCube shows the picture before.
++  // A new EFB texture starts zeroed: black.
++  for (uint32_t i = 0; i < pass.colorAttachmentCount; ++i) {
++    if (pass.colorAttachments[i].semantic == ColorAttachmentSemantic::SceneColor) {
++      pass.colorAttachments[i].clear = false;
++    }
++  }
+   pass.clearDepthValue = gx::clear_depth_value();
+   g_recorder.currentRenderPass = 0;
+   g_recorder.cachedViewport = gx::map_logical_viewport(gx::g_gxState.logicalViewport);
+@@ -970,7 +982,8 @@ void push_draw_command(clear::DrawData data) {
  
  template <>
  PipelineRef pipeline_ref(const clear::PipelineConfig& config) {
@@ -2194,7 +2211,7 @@ index c2e51f5..1fabfce 100644
  }
  
  static bool push_clear_draw(ClipRect rect, bool clearColor, bool clearAlpha, bool clearDepth,
-@@ -1452,7 +1455,8 @@ void push_draw_command(rmlui::DrawData data) {
+@@ -1452,7 +1465,8 @@ void push_draw_command(rmlui::DrawData data) {
  
  template <>
  PipelineRef pipeline_ref(const gx::PipelineConfig& config) {
@@ -2204,7 +2221,7 @@ index c2e51f5..1fabfce 100644
  }
  
  #ifdef AURORA_ENABLE_RMLUI
-@@ -1500,6 +1504,94 @@ Range push_uniform(const uint8_t* data, size_t length) {
+@@ -1500,6 +1514,94 @@ Range push_uniform(const uint8_t* data, size_t length) {
    return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
  }
  

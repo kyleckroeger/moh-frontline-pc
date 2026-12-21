@@ -269,6 +269,8 @@ void saveWindowSettings() {
   }
 }
 
+void* windowNativeHandle() { return g_window != nullptr ? windowHandle() : nullptr; }
+
 bool windowTestStep(int frame, int start) {
   if (g_window == nullptr || frame < start) {
     return true;
