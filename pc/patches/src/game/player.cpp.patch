@@ -127,18 +127,20 @@
              CPlayerWeaponObject* playerWeapon = GetCurrentPlayerWeapon();
              if (playerWeapon) {
                  float scale = 1.0f;
-@@ -1423,6 +1445,10 @@
+@@ -1423,6 +1445,12 @@
                      scale *= 2.0f;
                  pitchRate *= scale;
                  yawRate *= scale;
 +                pcLook.pitchScale *= scale;
 +                pcLook.yawScale *= scale;
-+                pcLook.mousePitchScale *= scale;
-+                pcLook.mouseYawScale *= scale;
++                // PC: the mouse's own aim and scope sensitivities in place of the game's slow-down (pc/view.h)
++                float pcMouseScale = pcAimMouseScale(m_noShells ? PC_AIM_SCOPE : PC_AIM_SIGHTS, scale);
++                pcLook.mousePitchScale *= pcMouseScale;
++                pcLook.mouseYawScale *= pcMouseScale;
              }
          } else {
              pitchRate = 0.0f;
-@@ -1471,11 +1497,11 @@
+@@ -1471,11 +1499,11 @@
          }
      } else if (m_usingMountedWeapon) {
          if (m_mgIsHier) {
@@ -152,7 +154,7 @@
              view = matrix;
              CVector3 front(view.front);
              float oldAngle = MathFunAtan2F(m_mgDirection.d.v[0], m_mgDirection.d.v[1]);
-@@ -1494,8 +1520,12 @@
+@@ -1494,8 +1522,12 @@
          else
              pitchRate = m_turnScale * ((0.0078125f * turnSpeed) * (invert * (float)g_inputMgr.GetValue(m_controller, 10)));
          yawRate = m_turnScale * ((0.0078125f * turnSpeed) * (float)-g_inputMgr.GetValue(m_controller, 9));
@@ -166,7 +168,7 @@
                  if (m_flag397_02) {
                      BSObjectTriggerEvent(m_script, 23, 0, 0, true);
                      m_flag397_02 = 0;
-@@ -1508,6 +1538,8 @@
+@@ -1508,6 +1540,8 @@
          ShakeCamera(pitchRate, yawRate, dt);
          m_mgYaw = yawRate * dt + m_mgYaw;
          m_mgPitch = pitchRate * dt + m_mgPitch;
@@ -175,7 +177,7 @@
          if (m_mgYawLimit < 3.1415927f) {
              m_mgYaw = m_mgYaw >= m_mgYawLimit ? m_mgYawLimit : m_mgYaw;
              m_mgYaw = m_mgYaw <= -m_mgYawLimit ? -m_mgYawLimit : m_mgYaw;
-@@ -1520,8 +1552,8 @@
+@@ -1520,8 +1554,8 @@
              m_mgYaw += 6.2831855f;
          CMatrix mount;
          if (!m_mgIsHier) {
@@ -186,7 +188,7 @@
              node->m_rotation.GetMatrix(mount);
              mount.RotateZ(-m_mgYaw);
              CMatrix axis(mount);
-@@ -1588,7 +1620,7 @@
+@@ -1588,7 +1622,7 @@
                  } else {
                      m_localVelocity.d.v[0] = 0.09175843f * (0.1f * strafe) + m_localVelocity.d.v[0];
                      m_localVelocity.d.v[1] = 0.09175843f * (0.1f * forward) + m_localVelocity.d.v[1];
@@ -195,7 +197,7 @@
                      if (lengthSq > 0.0084196096f) {
                          float scale = 0.09175843f / std::sqrtf(lengthSq);
                          m_localVelocity.d.v[0] *= scale;
-@@ -1623,6 +1655,14 @@
+@@ -1623,6 +1657,14 @@
                  invert = g_inputMgr.m_inverted ? -1.0f : 1.0f;
              pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 10));
              yawRate = 0.00035156251f * (float)-g_inputMgr.GetValue(m_controller, 9);
@@ -210,7 +212,7 @@
          } else {
              pitchRate = 0.0f;
              yawRate = 0.0f;
-@@ -1690,10 +1730,20 @@
+@@ -1690,10 +1732,20 @@
          if (m_deathTime > 0.0f)
              UpdateDeathSequence(dt);
      }
@@ -231,7 +233,7 @@
          if (m_yaw > (double)6.2831855f)
              m_yaw -= (double)6.2831855f;
          else if (m_yaw < -(double)6.2831855f)
-@@ -1734,7 +1784,14 @@
+@@ -1734,7 +1786,14 @@
          m_recoilPitch -= recoil;
          if (m_recoilPitch < 0.0f)
              m_recoilPitch = 0.0f;
@@ -246,7 +248,7 @@
      UpdateMovePath(dt);
      if (!m_noExplosionPush || m_flag396_01) {
          m_cameraTM.BuildRotX(-m_pitch);
-@@ -1766,7 +1823,7 @@
+@@ -1766,7 +1825,7 @@
          if (!fired && !m_weaponHidden && (m_currentWeapon >= 0 || m_usingMountedWeapon)) {
              if (fire) {
                  if (m_respawnFireDelay <= 0) {
@@ -255,7 +257,7 @@
                      m_fireValue = fire;
                      if (m_usingMountedWeapon && m_mountedWeapon != m_lastWeapon) {
                          static float osc = 0.0f;
-@@ -1795,7 +1852,7 @@
+@@ -1795,7 +1854,7 @@
                      }
                  }
              } else if (!fire && m_fireValue) {
@@ -264,7 +266,7 @@
                  if (m_usingMountedWeapon)
                      m_mountedWeapon->Shoot((EWeaponShootType)1, 0.0f, -1.0f);
                  else
-@@ -1819,7 +1876,7 @@
+@@ -1819,7 +1878,7 @@
              if (g_inputMgr.GetValue(m_controller, 13)) {
                  if (!g_bInMultiplayerMode) {
                      if (m_triggerChecks && m_grenadeHoldTime < 0.0f && m_fireDelay < 0.0f)
@@ -273,7 +275,7 @@
                  } else if (g_Shell.PassPlayersMultiPlayerControllerValue(m_controller) != 2) {
                      BSObjectTriggerEvent(m_script, 18, 0, 0, false);
                  }
-@@ -2405,7 +2462,7 @@
+@@ -2405,7 +2464,7 @@
          m_velocity.d.v[0] = velocity.d.v[0] - bx;
          m_velocity.d.v[1] = velocity.d.v[1] - by;
          m_velocity.d.v[2] = velocity.d.v[2] - bz;
@@ -282,7 +284,7 @@
          changed = true;
          for (it = begin; it != end; ++it) {
              if (it == first)
-@@ -2426,14 +2483,14 @@
+@@ -2426,14 +2485,14 @@
          axis.d.v[0] = n1.d.v[1] * n2.d.v[2] - n1.d.v[2] * n2.d.v[1];
          axis.d.v[1] = n1.d.v[2] * n2.d.v[0] - n1.d.v[0] * n2.d.v[2];
          axis.d.v[2] = n1.d.v[0] * n2.d.v[1] - n1.d.v[1] * n2.d.v[0];
@@ -299,7 +301,7 @@
              changed = true;
          }
      }
-@@ -2845,7 +2902,7 @@
+@@ -2845,7 +2904,7 @@
      }
      if (m_motionShaking) {
          float step = m_motionShakeStrength / m_motionShakeTime;
@@ -308,7 +310,7 @@
          if (speed > 1.0f)
              speed = 1.0f;
          if (speed * m_motionShakeStrength >= m_motionShakeElapsed)
-@@ -2970,6 +3027,7 @@
+@@ -2970,6 +3029,7 @@
  }
  
  void CPlayerObject::SetUsingMountedMachineGun(bool use, CStaticObject* mg) {
@@ -316,7 +318,7 @@
      if (use && !m_usingMountedWeapon && !m_mountingMG) {
          m_weaponNode = mg;
          m_mgIsHier = mg->AsHierObject() != 0;
-@@ -3184,9 +3242,9 @@
+@@ -3184,9 +3244,9 @@
      if (m_currentWeapon >= 0) {
          m_weapons[m_currentWeapon]->m_drawEnabled = false;
          m_weapons[m_currentWeapon]->Shoot((EWeaponShootType)1, 0);
@@ -328,7 +330,7 @@
      }
      m_deathTime = 180.0f;
      m_flag396_01 = false;
-@@ -3400,7 +3458,7 @@
+@@ -3400,7 +3460,7 @@
              m_landTimer = 0;
          }
      }
@@ -337,17 +339,18 @@
      if (m_onPath || speed < 1e-05f) {
          if (m_footstepTimer > 0.0f && (moving || m_climbing)) {
              PlayerSoundEvent event;
-@@ -3547,3 +3605,177 @@
+@@ -3547,3 +3607,230 @@
  bool GelziabarStone::Visit(ISceneNode& node) {
      return true;
  }
 +
 +// PC: the grenade key and the weapon number keys, which the GameCube didn't have, done with the player's own keys
-+// as a player would press them: next and previous weapon (keys 19 and 20) one step at a time until the weapon is
-+// up, then fire (key 14) held until the pin is pulled and released to throw, then back to the weapon before. Each
-+// step waits for the game: switches and throws go through the player's script and its animations. Counted in
-+// player updates, so the same presses do the same every run. Where the player couldn't switch (dead, on a
-+// ladder, on a mounted gun, aiming, the weapon put away) or has no grenade, nothing happens.
++// as a player would press them: next or previous weapon (keys 19 and 20), and the switch the player's script then
++// makes (its PlayerSwitchWeapons) goes straight to the weapon wanted (PCDirectSwitch), with the script's own
++// animations and timing; then for a grenade fire (key 14) held until the pin is pulled and released to throw, then
++// back to the weapon before. Should a switch land elsewhere, the keys press on, a step at a time, until the weapon
++// is up. Counted in player updates, so the same presses do the same every run. Where the player couldn't switch
++// (dead, on a ladder, on a mounted gun, aiming, the weapon put away) or has no grenade, nothing happens.
 +unsigned int PCTakeActions(bool inPlay, unsigned int* held);
 +void PCSetKey(unsigned int key, int value);
 +
@@ -364,6 +367,8 @@
 +    int pressedFrom;  // the weapon when a switch key was last pressed, -1 for none
 +    int pressAge;
 +    int age;          // updates in this stage
++    int switchTo;     // the slot the script's next switch goes to (PCDirectSwitch), -1 for none
++    int lastOfKind[5];  // the weapon of each number key's kind last in hand, + 1 (0 for none)
 +} s_pcMacro;
 +
 +static bool PCSelectable(CPlayerObject* player, int slot) {
@@ -409,6 +414,7 @@
 +        return false;
 +    }
 +    PCSetKey(next && (!previous || next <= previous) ? 19 : 20, 1);
++    s_pcMacro.switchTo = target;
 +    s_pcMacro.pressedFrom = player->m_currentWeapon;
 +    s_pcMacro.pressAge = 0;
 +    return false;
@@ -418,6 +424,57 @@
 +    s_pcMacro.stage = stage;
 +    s_pcMacro.age = 0;
 +    s_pcMacro.pressedFrom = -1;
++    s_pcMacro.switchTo = -1;
++}
++
++// Called by the player's script as it switches weapons (bsbifunc.cpp's BIFunc_PlayerSwitchWeapons): the weapon a key
++// here asked for, for the switch to go straight to (CycleWeapon's `only`, as the script's PlayerForceToWeapon does);
++// -1 for the next or previous weapon, as on the GameCube.
++int PCDirectSwitch(CPlayerObject* player) {
++    if (player->m_controller != 0 || (s_pcMacro.stage != PC_SELECT && s_pcMacro.stage != PC_RETURN) ||
++        s_pcMacro.pressedFrom < 0 || s_pcMacro.pressedFrom != player->m_currentWeapon ||
++        !PCSelectable(player, s_pcMacro.switchTo))
++        return -1;
++    return s_pcMacro.switchTo;
++}
++
++// The number keys' kinds of weapon. The slots are the game's weapon types, named by its text 407 on: 0-8 pistols
++// (Webley, Colt 45, Walther P38 and PPK, Mauser, Liberator, silenced pistol); 9-25 rifles, submachine guns and
++// machine guns (Lee-Enfield, M1 Garand, Springfield, Gewehr 98 and 43, Sten, Thompson, MP40, STG44, BAR), of which
++// those with a sniper scope (zoom type 3: the Springfield and Gewehr snipers) are special; 28-32 shotgun, bazooka,
++// Panzerfaust, Panzerschreck; 33-34 grenades. The rest (mounted guns, knife, wrench) only next and previous reach.
++enum { PC_KIND_NONE, PC_KIND_MAIN, PC_KIND_PISTOL, PC_KIND_SPECIAL, PC_KIND_GRENADE };
++
++static int PCWeaponKind(CPlayerObject* player, int slot) {
++    if (!PCSelectable(player, slot))
++        return PC_KIND_NONE;
++    if (slot <= 8)
++        return PC_KIND_PISTOL;
++    if (slot <= 25)
++        return player->m_weapons[slot]->m_zoomType == 3 ? PC_KIND_SPECIAL : PC_KIND_MAIN;
++    if (slot >= 28 && slot <= 32)
++        return PC_KIND_SPECIAL;
++    if (slot == 33 || slot == 34)
++        return PC_KIND_GRENADE;
++    return PC_KIND_NONE;
++}
++
++// The weapon a number key goes to: from another kind, the one of its kind last in hand (else the first carried);
++// pressed again, the next of its kind in next weapon's order. -1 if none or it's already up.
++static int PCKindTarget(CPlayerObject* player, int kind) {
++    int current = player->m_currentWeapon;
++    if (PCWeaponKind(player, current) != kind) {
++        int last = s_pcMacro.lastOfKind[kind] - 1;
++        if (PCWeaponKind(player, last) == kind)
++            return last;
++        current = -1;
++    }
++    for (int i = 1; i <= 45; i++) {
++        int slot = (current + i + 45) % 45;
++        if (slot != player->m_currentWeapon && PCWeaponKind(player, slot) == kind)
++            return slot;
++    }
++    return -1;
 +}
 +
 +static void PCPlayerActions(CPlayerObject* player) {
@@ -430,6 +487,9 @@
 +    unsigned int pressed = PCTakeActions(inPlay, &held);
 +    bool failed;
 +    s_pcMacro.age++;
++    int kind = PCWeaponKind(player, player->m_currentWeapon);
++    if (kind != PC_KIND_NONE)
++        s_pcMacro.lastOfKind[kind] = player->m_currentWeapon + 1;
 +    switch (s_pcMacro.stage) {
 +    case PC_IDLE:
 +        if (!pressed || !PCCanSwitch(player))
@@ -458,16 +518,11 @@
 +            s_pcMacro.previous = best == player->m_currentWeapon ? -1 : player->m_currentWeapon;
 +            PCStage(PC_SELECT);
 +        } else {
-+            // The nth weapon carried, in the order next weapon goes through them.
-+            int n = 0;
-+            for (int i = 1; i <= 9; i++) {
-+                if (pressed & PC_ACTION_WEAPON(i))
-+                    n = i;
-+            }
++            // A weapon of the number's kind: 1 main, 2 pistol, 3 heavy or special, 4 grenade.
 +            int target = -1;
-+            for (int slot = 0; slot < 45 && n > 0; slot++) {
-+                if (PCSelectable(player, slot) && --n == 0)
-+                    target = slot;
++            for (int i = PC_KIND_MAIN; i <= PC_KIND_GRENADE && target < 0; i++) {
++                if (pressed & PC_ACTION_WEAPON(i))
++                    target = PCKindTarget(player, i);
 +            }
 +            if (target < 0 || target == player->m_currentWeapon)
 +                break;

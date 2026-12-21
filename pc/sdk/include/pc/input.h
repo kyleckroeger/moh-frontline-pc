@@ -24,7 +24,7 @@ extern "C" {
 /* Actions the GameCube had no key for, done with the game's own keys
  * (PCPlayerActions in input.cpp): */
 #define PC_ACTION_GRENADE 1u      /* select a grenade, throw it, switch back */
-#define PC_ACTION_WEAPON(n) (1u << (n)) /* n 1-9: select the nth weapon carried */
+#define PC_ACTION_WEAPON(n) (1u << (n)) /* n 1-4: a weapon of a kind: main, pistol, heavy or special, grenade */
 
 typedef struct PCInputKeys {
   u8 down[PC_INPUT_KEYS];   /* digital keys: 1 while held */

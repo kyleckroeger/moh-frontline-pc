@@ -41,7 +41,7 @@ There is no release to download yet: for now the game has to be built (see [Buil
 | Jump | Space |
 | Melee | Q |
 | Grenade | F: switches to a grenade, throws when you let go, switches back |
-| Weapons | 1-9, or the mouse wheel |
+| Weapons | 1 rifle or submachine gun, 2 pistol, 3 sniper rifle or heavy weapon, 4 grenades (again: the next of that kind), or the mouse wheel |
 | Level the view / hint from HQ | V / Tab |
 | Pause | Esc |
 | Settings | F1 |
@@ -55,7 +55,7 @@ F1 opens the settings over the game, in any menu or while playing (a level pause
 
 - **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics API, picture shape and HUD placement.
 - **Sound**: the game's own sound effects and music volumes and sound mode (the same settings as its Options screen: a change in either shows in the other), and the master volume.
-- **Controls**: mouse sensitivity, inverted mouse, button prompts, and every key (two for each action).
+- **Controls**: mouse sensitivity, aim and scope sensitivity, inverted mouse, button prompts, and every key (two for each action).
 - **Game**: pausing when the window loses focus.
 
 ### High refresh rates and smooth motion
@@ -137,7 +137,10 @@ Keys and mouse buttons drive the game's own actions (reload, jump, next weapon..
 | Jump | Space | |
 | Grenade | F | see below |
 | Next / previous weapon | Mouse wheel down / up | |
-| Weapon 1-9 | 1-9 | the Nth weapon carried, in next weapon's order |
+| Main weapon | 1 | the rifle, submachine gun or machine gun (Garand, Thompson, BAR, STG44...) |
+| Pistol | 2 | |
+| Heavy / special | 3 | the sniper rifle, shotgun, bazooka, Panzerfaust or Panzerschreck |
+| Grenades | 4 | a grenade in hand, to throw with fire |
 | Zoom the sniper scope | Mouse wheel up / down | while looking through it |
 | Level the view | V | the game's CENTER VIEW |
 | Call HQ for a hint | Tab | |
@@ -155,7 +158,7 @@ In the menus and on the pause screen the keys stand for the controller's buttons
 
 A key held when play pauses or resumes does nothing until it is let go, so the Escape that pauses doesn't also resume.
 
-The GameCube game has no grenade button and no weapon number keys: a grenade is a weapon you switch to. **F** does what a player would: it presses next or previous weapon until a grenade is up, holds fire until the pin is pulled, throws when F is let go (hold F to wait before throwing), then switches back to the weapon you had. The number keys switch the same way. Every step waits for the game's own animations, so it takes as long as doing it by hand. They do nothing while you can't switch weapons (on a ladder, on a mounted gun, aiming or zoomed, with the weapon put away) or have no grenades.
+The GameCube game has no grenade button and no weapon number keys: a grenade is a weapon you switch to. **F** does what a player would: it presses next or previous weapon until a grenade is up, holds fire until the pin is pulled, throws when F is let go (hold F to wait before throwing), then switches back to the weapon you had. The number keys switch the same way, each to a kind of weapon (the game's weapon types: its pistols, its rifles and automatic weapons, its scoped rifles and launchers, its grenades): from another kind to the one of that kind you last held, and pressed again to the next of that kind you carry. Mounted guns, the knife and the wrench are only on the mouse wheel. Each switch is the game's own: the key presses next or previous weapon once, and the switch the player's script then makes goes straight to the weapon wanted (as its own `PlayerForceToWeapon` does), with its put-away and draw animations, so it takes as long as one switch by hand. They do nothing while you can't switch weapons (on a ladder, on a mounted gun, aiming or zoomed, with the weapon put away) or have no grenades.
 
 #### Changing the keys
 
@@ -181,7 +184,7 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 
 - **Video**: resolution (Native, the window's or screen's own, is recommended; the sizes listed have the picture's shape: the screen's with Widescreen, 4:3 with Original), full screen, VSync, frame limit, smooth motion, the frame rate counter, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), and the picture's shape and HUD placement (see Resolution).
 - **Sound**: the game's own settings, the same ones as its Options screen (sound effects volume, music volume, and stereo, surround or mono): the overlay reads and changes the game's values as that screen does, so a change in either shows in the other, and the game saves them with its options on its memory card. Then the master volume, the port's own, which turns down all of the sound after the game's mix.
-- **Controls**: mouse sensitivity, inverted mouse, which button prompts the menus show, and every key, two for each action: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults. Inverted mouse is the port's, for the mouse alone; the game's own Invert look (its Options) turns the controller's look and the mouse over too, from the next level it loads, so with both on they cancel out.
+- **Controls**: mouse sensitivity, aim and scope sensitivity (how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), inverted mouse, which button prompts the menus show, and every key, two for each action: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults. Inverted mouse is the port's, for the mouse alone; the game's own Invert look (its Options) turns the controller's look and the mouse over too, from the next level it loads, so with both on they cancel out.
 - **Game**: pausing when the window loses focus.
 
 They are kept in `settings.ini` in the user folder, one `key = value` per line, which can be edited by hand too:
@@ -201,6 +204,8 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | `master_volume` | 0 to 100 | |
 | `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see Sound below; `shared` by default) |
 | `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (2.5 by default) |
+| `aim_sensitivity` | 0.05 to 2 | how far the mouse turns while aiming, times its turn when not aiming (1 by default: the same) |
+| `scope_sensitivity` | 0.05 to 2 | the same through a sniper scope, at any zoom (1 by default) |
 | `invert_mouse` | `on`, `off` | the mouse alone; the game's own Invert look flips it too |
 | `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
 | `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
@@ -294,7 +299,7 @@ Blending costs about 0.7 ms of the render thread per game update and about 0.13 
 
 ### Mouse look
 
-The mouse turns the view on foot and while aiming, as the C stick does. The game reads it once per update and adds all the motion since the last update straight to the player's yaw and pitch, with no acceleration or smoothing, and on top of the stick. Frames drawn between updates show the motion the moment it arrives, so mouse turning reaches the screen within a millisecond or two, and the next update turns by exactly what is already on screen. A new game frame is presented turned by any motion that arrived after its update read the mouse, so it doesn't jump back either. The motion is raw, read in SDL's relative mouse mode, so Windows' pointer speed and acceleration don't apply. Scoped and zoomed weapons scale the mouse as they scale the stick.
+The mouse turns the view on foot and while aiming, as the C stick does. The game reads it once per update and adds all the motion since the last update straight to the player's yaw and pitch, with no acceleration or smoothing, and on top of the stick. Frames drawn between updates show the motion the moment it arrives, so mouse turning reaches the screen within a millisecond or two, and the next update turns by exactly what is already on screen. A new game frame is presented turned by any motion that arrived after its update read the mouse, so it doesn't jump back either. The motion is raw, read in SDL's relative mouse mode, so Windows' pointer speed and acceleration don't apply. While aiming, the game slows the stick's turning (a scope by how far it's zoomed, the sights by the weapon's own scale); the mouse has its own settings instead, **Aim sensitivity** and **Scope sensitivity** (`aim_sensitivity`, `scope_sensitivity`), multiples of its turn when not aiming, so they keep in step with mouse sensitivity. At 1x, the default, the mouse turns as far for a count while aiming as when not. The stick keeps the game's slow-down. The game's own scaling for the mouse too (`pcAimMouseScale`, `setOriginalAimScaling` in `pc/main/mouse.cpp`) is there for a Classic option, not yet a setting.
 
 The cursor is captured while the game window has focus and you're playing. It's freed when the window loses focus (Alt+Tab), and half a second after the player stops updating, as in the front-end menus. Mouse motion made while the player isn't updating is dropped.
 

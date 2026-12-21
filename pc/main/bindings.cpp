@@ -84,15 +84,13 @@ constexpr Action kActions[] = {
      "throw a grenade: switch to it, throw when the pin is pulled and the key is let go, switch back"},
     {true, "next_weapon", "Next weapon", Kind::Key, 19, 0, "Wheel Down", "next weapon (NEXT WEAPON)"},
     {true, "previous_weapon", "Previous weapon", Kind::Key, 20, 0, "Wheel Up", "previous weapon (PREV. WEAPON)"},
-    {true, "weapon_1", "Weapon 1", Kind::Pc, PC_ACTION_WEAPON(1), 0, "1", "the first weapon carried, in next weapon's order"},
-    {true, "weapon_2", "Weapon 2", Kind::Pc, PC_ACTION_WEAPON(2), 0, "2", "the second"},
-    {true, "weapon_3", "Weapon 3", Kind::Pc, PC_ACTION_WEAPON(3), 0, "3", ""},
-    {true, "weapon_4", "Weapon 4", Kind::Pc, PC_ACTION_WEAPON(4), 0, "4", ""},
-    {true, "weapon_5", "Weapon 5", Kind::Pc, PC_ACTION_WEAPON(5), 0, "5", ""},
-    {true, "weapon_6", "Weapon 6", Kind::Pc, PC_ACTION_WEAPON(6), 0, "6", ""},
-    {true, "weapon_7", "Weapon 7", Kind::Pc, PC_ACTION_WEAPON(7), 0, "7", ""},
-    {true, "weapon_8", "Weapon 8", Kind::Pc, PC_ACTION_WEAPON(8), 0, "8", ""},
-    {true, "weapon_9", "Weapon 9", Kind::Pc, PC_ACTION_WEAPON(9), 0, "9", ""},
+    {true, "weapon_1", "Main weapon", Kind::Pc, PC_ACTION_WEAPON(1), 0, "1",
+     "the rifle, submachine gun or machine gun; again for the next one carried"},
+    {true, "weapon_2", "Pistol", Kind::Pc, PC_ACTION_WEAPON(2), 0, "2", "the pistol; again for the next one carried"},
+    {true, "weapon_3", "Heavy / special", Kind::Pc, PC_ACTION_WEAPON(3), 0, "3",
+     "the sniper rifle, shotgun, bazooka or Panzerschreck; again for the next one carried"},
+    {true, "weapon_4", "Grenades", Kind::Pc, PC_ACTION_WEAPON(4), 0, "4",
+     "switch to the grenades (the grenade key throws one at once); again for the other kind"},
     {true, "zoom_in", "Zoom in", Kind::Key, 142, 0, "Wheel Up", "zoom the sniper scope in, while looking through it"},
     {true, "zoom_out", "Zoom out", Kind::Key, 143, 0, "Wheel Down", "zoom it out"},
     {true, "center_view", "Level the view", Kind::Key, 22, 0, "V", "level the view (CENTER VIEW)"},
@@ -506,6 +504,10 @@ void loadBindings(const std::string& userDir) {
       if (kActions[i].play == (section == 1) && name == kActions[i].name) {
         found = i;
       }
+    }
+    if (found < 0 && section == 1 && name.size() == 8 && name.compare(0, 7, "weapon_") == 0 && name[7] >= '5' &&
+        name[7] <= '9') {
+      continue;  // weapon_5 to weapon_9: the nth weapon carried, before the number keys went to kinds of weapon
     }
     if (found < 0) {
       report("no such action");

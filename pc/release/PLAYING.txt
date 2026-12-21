@@ -32,8 +32,9 @@ Keys
 ----
 
 Mouse to look, W A S D to move, left mouse button to fire, right to aim, E use, R reload, Ctrl or C crouch,
-Space jump, Q melee, F grenade, 1-9 weapons, mouse wheel next or previous weapon, V level the view, Tab hint
-from HQ, Esc pause.
+Space jump, Q melee, F grenade, mouse wheel next or previous weapon, V level the view, Tab hint from HQ, Esc pause.
+Number keys: 1 rifle, submachine gun or machine gun, 2 pistol, 3 sniper rifle, shotgun, bazooka or Panzerschreck,
+4 grenades; press again for the next one of that kind.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
 
@@ -46,9 +47,10 @@ Settings (F1)
 Video: resolution (Native is recommended), full screen, VSync, frame limit, smooth motion, frame rate counter,
 anti-aliasing, anisotropic filtering, graphics API, picture shape, HUD placement. Sound: the game's own sound
 effects and music volumes and sound mode (the same settings as its Options screen: a change in either shows in
-the other), and the master volume. Controls: mouse sensitivity, invert mouse (the game's own Invert look flips
-the mouse too), button prompts and every key, two for each action. Game: pause when the window loses focus.
-Changes apply at once, except those marked "Restart to apply".
+the other), and the master volume. Controls: mouse sensitivity, aim and scope sensitivity (how far the mouse
+turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert mouse (the game's own
+Invert look flips the mouse too), button prompts and every key, two for each action. Game: pause when the window
+loses focus. Changes apply at once, except those marked "Restart to apply".
 
 High refresh rates: the game runs 60 updates a second, as on the GameCube, but the port draws as many frames as
 your display shows, turning the view with the newest mouse input, so turning is immediate. Smooth motion (on by

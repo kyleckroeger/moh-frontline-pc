@@ -24,6 +24,12 @@ void updateMouseCapture();
 // The settings overlay: sensitivity and inverted mouse from now on.
 void setMouseSensitivity(double sensitivity);
 void setInvertMouse(bool invert);
+// The settings overlay: how far the mouse turns while aiming and through a sniper scope, as multiples of its turn
+// when not aiming (1: the same), in place of the game's own slow-down for the stick (pcAimMouseScale, pc/view.h).
+void setAimSensitivity(double sights, double scope);
+// The game's own aim and scope slow-down for the mouse too, as the stick has. Off for now: for a future Classic
+// option.
+void setOriginalAimScaling(bool original);
 // While the overlay is open the cursor is free, for it.
 void setMouseFreed(bool freed);
 
