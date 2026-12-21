@@ -12,6 +12,13 @@ What is known not to work yet, or hasn't been tried. The port is in early develo
 - Tested: `.iso`, `.gcm`, `.rvz`, `.wia`, `.gcz` and `.ciso`. The file dialog also offers `.wbfs`, `.tgc` and `.nfs`, which the disc library reads but which haven't been tried.
 - Only the US disc, revision 0 (`GMFE69`). Other regions and revisions aren't supported.
 
+## Saves
+
+- Each file on the memory card is written whole or not at all (to a temporary file, then renamed), so a crash or power cut never leaves a half-written file. A save is several files, though, written one after another as on the GameCube: if the game is stopped part way through, the save it was writing can be left unfinished, and the game then calls it corrupt and offers to delete it (Enter continues, Esc deletes), as the original does when a memory card is pulled out during a save.
+- Saving over an existing save deletes the old one first and then writes the new one, as the original does. If the game is stopped in between, the old save is in `USA\Card A\_deleted` in the user folder: copy it back to `USA\Card A` to restore it.
+- An interrupted save can leave a file named `….gci.tmp-…` in `USA\Card A`. The game ignores it, and it can be deleted.
+- If a `.gci` file in `USA\Card A` is damaged (the wrong size, or a broken header), the game says the whole memory card is damaged and offers to go on without saving. Nothing on the card is changed, and the log (`logs\moh_frontline.log`) names the file: move it out of the folder to use the card again.
+
 ## Controls
 
 - Version 1 is for the keyboard and mouse. A controller works through the game's own button layouts, but nothing about it is tested, and it can't be rebound or adjusted (no dead zones). Full controller support comes after version 1.
@@ -54,3 +61,7 @@ What is known not to work yet, or hasn't been tried. The port is in early develo
 - The right mouse button acting as the middle one, and the middle as the right (aim was on the middle button).
 - Binding a mouse button by clicking it in Settings, Controls: the left button started listening again, and the right button removed the key at once.
 - A magenta wedge past the sky's edge with Picture shape: Fill on very wide or tall windows.
+- A disc image cut short or damaged crashed the game when it read the missing part; the game now says the image can't be read.
+- A damaged shader cache (`pipeline_cache.db`) could stop the game; damaged entries are now skipped.
+- `settings.ini` and `bindings.ini` saved by Notepad in UTF-16 or with a byte order mark lost their first line or all of it; both are now read. A settings file the game couldn't read (locked by another program) was replaced with the defaults; it is now left alone.
+- If the user folder couldn't be written, the game quit at the end of every level.
