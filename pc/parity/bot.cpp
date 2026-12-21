@@ -7,25 +7,43 @@
 // changes it (the vision test it uses is the AI's own, which only reads the world).
 //
 // Where to go: a plan (--bot-plan), else every proximity trigger with messages that the player hasn't been in, the
-// nearest by path first, ACTION pressed in those that have an activate list. When all have been visited they are
+// nearest by path first, ACTION pressed in those with messages for it (the player's ACTION sends a trigger's
+// deactivate list: player.cpp, TriggerActivateMessages(..., false)). When all have been visited they are
 // visited again. A plan's lines, done in order:
 //   goto X Y Z [R]     walk to the point (within R, default 1.0)
 //   use X Y Z [R]      walk there and press ACTION
-//   trigger I          walk into trigger I (press ACTION if it has an activate list)
+//   shoot X Y Z [N]    stand and fire at the point for N updates (default 150): a fuel can, a radio, a clock
+//                      (soldiers in sight come first)
+//   walk X Y Z [R]     goto in a straight line, never by the path nodes (where they don't reach: chain short walks)
+//   trigger I          walk into trigger I (press ACTION if it has messages for it)
 //   look DEG           turn to face that compass heading (degrees, counter-clockwise from +x)
 //   wait N             stand N updates (fighting what it sees)
 //   explore            from here on, the triggers as above
+//   escort X Y Z [R [ID [N]]]  keep up with the nearest allied soldier (a buddy the level's scripts lead), a few metres
+//                      behind and never ahead, fighting, until he is within R (default 3) of the point
+//   await X Y Z [R [ID [N]]]  stand (fighting) until the allied soldier is within R (default 3) of the point
+//                      (escort, await: the soldier with that ID, else the nearest, one with an ID first; at most
+//                      N updates if N is given)
+//   floormap X0 Y0 X1 Y1 ZLO ZHI  (for writing plans) log the floors between heights ZLO and ZHI over that box, a
+//                      metre a cell, found with the AI's collision test (a line down each cell, halved to 1/8 m):
+//                      a line a row, `fm Y X0 ` then a character a cell (. none, else 0-9a-z for ZLO..ZHI)
+//   until N            stand (fighting) until objective N (from 0, the list's order) is done
 //   invincible         (not a step) the fallback: enter the game's invincibility cheat as a player does, on the
 //                      pause screen, as soon as the level plays. The route then says so in its plan.
 // Seeing: the eye is m_tm's position raised by the camera offset (m_cameraTM is relative to the player), the view's
 // heading comes from m_cameraForward and its pitch from m_pitch (the forward vector isn't kept up to date on a moving
 // object such as the mine cart). Weapons: reload an empty clip; take the next weapon when one is out, or when it has
-// little ammunition (grenades) and another has plenty.
+// little ammunition and another has plenty; never fight with a thrown weapon (a grenade thrown at the range the bot
+// shoots from comes back at it). With no ammunition left it hits soldiers in reach (B). Below half health, or low on
+// ammunition, it detours to the nearest powerup of the kind not taken yet, then takes up its step again. Stuck, it
+// presses ACTION (a door) and steps aside, and every third time jumps forwards.
 // The pad (the default GameCube layout, keymap.cpp's g_config_keymap): main stick moves and steps, C stick turns and
 // looks, R fires, L aims, Z reloads, A is ACTION, B melee, X crouches, Y jumps, D-pad down/up next/previous weapon.
-// The sticks stay within -72..72, a real pad's range (the device manager scales them by 1.76 into a byte). The C stick
-// stays within a radius of 59: further out the game's turn overflows (it reverses and slows), and that is the stick's
-// length, not each axis's.
+// The sticks stay where the device manager's byte doesn't overflow (devicemgr.cpp, CGCDevice::Update): it makes each
+// axis k * v * (1 + 0.8 * small / big), k 1.76 for the main stick and 2.15 for the C stick, plus 128, into an
+// unsigned char, so past 127 a stick wraps round and points the other way (the player walks backwards, the view
+// turns back). That is big + 0.8 * small within 72 (main) and 59 (C) for the two axes' sizes: a real pad's octagonal
+// gate keeps its diagonals inside, at about 40 each way.
 
 #include "game/DwiContainers.h"
 #include "game/ISceneNode.h"
@@ -33,6 +51,7 @@
 #include "game/CPlayerObject.h"
 #include "game/CPlayerWeaponObject.h"
 #include "game/CWeapon.h"
+#include "game/WeaponProperties.h"
 #include "game/CAIObject.h"
 #include "game/CAISoldierObject.h"
 #include "game/CAITankObject.h"
@@ -94,6 +113,31 @@ int Clamp72(float v) {
     return (int)v;
 }
 
+// The device manager's limit (above): big + 0.8 * small at most `cap`, in whole steps as the pad sends them.
+bool InGate(int x, int y, float cap) {
+    int ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+    int big = ax > ay ? ax : ay, small = ax > ay ? ay : ax;
+    return big + 0.8f * small <= cap;
+}
+
+// A stick as the bot means it, each axis as if alone, sent so the game sees that: the device manager scales both axes
+// up by 1 + 0.8 * small / big, so they are sent that much smaller (the walking direction, and the turn and look
+// rates measured one axis at a time, come out as meant), and within the gate.
+void Gate(float* x, float* y, float cap) {
+    float ax = fabsf(*x), ay = fabsf(*y);
+    float big = ax > ay ? ax : ay, small = ax > ay ? ay : ax;
+    if (big <= 0)
+        return;
+    float scale = 1 + 0.8f * small / big;
+    float shrink = big > cap ? cap / big : 1.0f;
+    *x *= shrink / scale;
+    *y *= shrink / scale;
+    while (!InGate((int)*x, (int)*y, cap)) {  // rounding: a step in
+        *x -= *x > 0 ? 1 : *x < 0 ? -1 : 0;
+        *y -= *y > 0 ? 1 : *y < 0 ? -1 : 0;
+    }
+}
+
 float Dist2(float ax, float ay, float bx, float by) { return sqrtf((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
 
 // How fast the C stick turns the view, radians per update, for each deflection 0..59 (measured in 2_1, the same
@@ -146,6 +190,8 @@ struct Trigger {
     unsigned failedAt;  // the update the bot last gave up going there (0: never)
     int failures;
     unsigned entered;  // the update it was last entered
+    bool health;       // a health powerup (Health10, Health25, Health50, ...)
+    bool ammo;         // a weapon or ammunition powerup (MP40Weapon, GewehrSniperAmmo, ...)
 };
 Trigger g_triggers[kMaxTriggers];
 int g_triggerCount;
@@ -157,17 +203,24 @@ unsigned g_round;
 
 // ---- the plan
 
-enum Op { kGoto, kUse, kTrigger, kLook, kWait, kExplore };
+enum Op { kGoto, kUse, kTrigger, kLook, kWait, kExplore, kEscort, kUntil, kAwait, kFloorMap, kWalk, kShoot };
 struct PlanStep {
     Op op;
     float x, y, z, r;
     int n;
+    int id;  // escort, await: the ally's ID (0: the nearest)
+    int limit;  // escort, await: give up after this many updates (0: never)
 };
 PlanStep g_plan[512];
 int g_planCount;
 int g_planAt;
 bool g_planStarted;  // g_planAt's step has started
 unsigned g_planStepAt;
+bool g_detour;         // off to a health powerup: the plan's step starts again after
+unsigned g_detourCheck;
+bool g_escorting;      // an escort step: the goal follows g_escort
+CAIObject* g_escort;
+const float kEscortGap = 5.0f;  // stand when this close to him
 
 // ---- what the bot is doing
 
@@ -212,6 +265,13 @@ int g_cheatTries;
 int g_deaths;
 bool g_wasDead;
 const int kMaxDeaths = 8;
+
+// A thrown weapon (grenades): no projectile, bullet type 3 or 4 (weapon.cpp). The bot doesn't fight with them: at the
+// range it shoots from they come back at it.
+bool Thrown(CWeapon* w) {
+    return w && w->m_properties && w->m_properties->projectile == 0 &&
+           (w->m_properties->bulletType == 3 || w->m_properties->bulletType == 4);
+}
 
 // ---- reading the level
 
@@ -332,8 +392,13 @@ void LoadLevel(unsigned update) {
         if (!core || !core->type)
             continue;
         int enter = core->enter ? (int)core->enter->count : 0;
-        int activate = core->activate ? (int)core->activate->count : 0;
-        if (!enter && !activate)
+        // ACTION inside sends the deactivate list (player.cpp: TriggerActivateMessages(..., false)); activate is
+        // the other way, kept in case a level has one.
+        int activate = (core->deactivate ? (int)core->deactivate->count : 0) +
+                       (core->activate ? (int)core->activate->count : 0);
+        // Triggers with a script get its enter message without a list (the buddies' checkpoints): kept for the
+        // plan's `trigger`, not explored.
+        if (!enter && !activate && !core->triggerScriptName)
             continue;
         Trigger& t = g_triggers[g_triggerCount];
         t.index = i;
@@ -350,6 +415,18 @@ void LoadLevel(unsigned update) {
         t.failedAt = 0;
         t.failures = 0;
         t.entered = 0;
+        t.health = false;
+        t.ammo = false;
+        if (core->scriptName) {
+            const char* name = (const char*)core->scriptName;
+            bool powerup = false;
+            for (int c = 0; name[c]; c++) {
+                t.health |= (name[c] == 'H' || name[c] == 'h') && !__builtin_strncmp(name + c + 1, "ealth", 5);
+                t.ammo |= !__builtin_strncmp(name + c, "Ammo", 4) || !__builtin_strncmp(name + c, "Weapon", 6);
+                powerup |= !__builtin_strncmp(name + c, "owerup", 6) || !__builtin_strncmp(name + c, "owerUp", 6);
+            }
+            t.ammo = t.ammo && powerup;
+        }
         t.node = -1;
         t.nodeGap = kInf;
         // The volume's heights: a sphere's radius, else from z + size[2] to z + size[1] (proxtrig.cpp).
@@ -378,7 +455,7 @@ void LoadLevel(unsigned update) {
         g_byIndex[i] = g_triggerCount;
         g_triggerCount++;
     }
-    sprintf(g_line, "level %d_%d: %d path nodes, %u triggers, %d with messages\n", g_mission, g_stage, g_nodeCount,
+    sprintf(g_line, "level %d_%d: %d path nodes, %u triggers, %d with messages or a script\n", g_mission, g_stage, g_nodeCount,
             g_pNumTriggers, g_triggerCount);
     Log(g_line);
     for (int k = 0; k < g_triggerCount; k++) {
@@ -471,7 +548,18 @@ void BuildPath(int to) {
 
 bool Clear(float x, float y, float z, float angle, float length);
 
+bool g_goalStraight = false;
+bool g_melee = false;
+int g_ammo = 1000;                 // rounds left in all the guns (counted when choosing a target)
+const int kLowAmmo = 15;              // no ammunition left: the target is one in reach, hit with B
+const float kMeleeRange = 2.5f;  // the plan's walk: no path nodes
+
 bool PlanGoal(unsigned update, float px, float py, float pz) {
+    if (g_goalStraight) {
+        g_plannedAt = update;
+        g_pathLen = 0;
+        return true;
+    }
     int from = NearestNode(px, py, pz);
     Search(from);
     g_plannedAt = update;
@@ -499,6 +587,48 @@ bool PlanGoal(unsigned update, float px, float py, float pz) {
     return true;
 }
 
+// Low on health: the nearest health powerup not taken yet, if it's not far off the way (by path), as a detour from
+// the plan (its step starts again afterwards).
+// A detour to the nearest powerup not taken yet: health (ammo false) or a weapon or ammunition.
+void PowerupDetour(unsigned update, float px, float py, float pz, bool ammo) {
+    g_detourCheck = update;
+    Search(NearestNode(px, py, pz));
+    int best = -1;
+    float bestCost = 60;
+    for (int k = 0; k < g_triggerCount; k++) {
+        Trigger& t = g_triggers[k];
+        if (!(ammo ? t.ammo : t.health) || t.entered || (t.failedAt && update - t.failedAt < 3000))
+            continue;
+        if (t.node < 0 || g_dist[t.node] >= kInf || t.nodeGap > 4)
+            continue;
+        float cost = g_dist[t.node] + t.nodeGap;
+        if (cost < bestCost) {
+            bestCost = cost;
+            best = k;
+        }
+    }
+    if (best < 0)
+        return;
+    Trigger& t = g_triggers[best];
+    g_detour = true;
+    g_goalStraight = false;
+    g_escorting = false;
+    g_haveGoal = true;
+    g_goalTrigger = best;
+    g_goalX = t.x;
+    g_goalY = t.y;
+    g_goalZ = t.z;
+    g_goalR = 0.5f;
+    g_goalUse = false;
+    g_goalSince = update;
+    g_stuck = 0;
+    BuildPath(t.node);
+    g_plannedAt = update;
+    sprintf(g_line, "low on %s: to the powerup in trigger %d at %.1f,%.1f,%.1f (%.0f m)\n",
+            ammo ? "ammunition" : "health", t.index, t.x, t.y, t.z, bestCost);
+    Log(g_line);
+}
+
 bool ChooseTrigger(unsigned update, float px, float py, float pz) {
     int from = NearestNode(px, py, pz);
     Search(from);
@@ -507,7 +637,7 @@ bool ChooseTrigger(unsigned update, float px, float py, float pz) {
         float bestCost = kInf;
         for (int k = 0; k < g_triggerCount; k++) {
             Trigger& t = g_triggers[k];
-            if (t.visits > (int)g_round)
+            if (t.visits > (int)g_round || (!t.enter && !t.activate))
                 continue;
             if (t.failedAt && update - t.failedAt < 3000u * (unsigned)t.failures)
                 continue;
@@ -533,6 +663,7 @@ bool ChooseTrigger(unsigned update, float px, float py, float pz) {
             Trigger& t = g_triggers[best];
             g_haveGoal = true;
             g_goalTrigger = best;
+            g_goalStraight = false;
             g_goalX = t.x;
             g_goalY = t.y;
             g_goalZ = t.z;
@@ -556,7 +687,7 @@ bool ChooseTrigger(unsigned update, float px, float py, float pz) {
         int unvisited = 0, offPath = 0, unreachable = 0, failed = 0, disabled = 0;
         for (int k = 0; k < g_triggerCount; k++) {
             Trigger& t = g_triggers[k];
-            if (t.visits > (int)g_round)
+            if (t.visits > (int)g_round || (!t.enter && !t.activate))
                 continue;
             unvisited++;
             if (t.failedAt && update - t.failedAt < 3000u * (unsigned)t.failures)
@@ -588,7 +719,8 @@ void StartPlanStep(unsigned update, float px, float py, float pz) {
     g_planStarted = true;
     g_planStepAt = update;
     g_haveGoal = false;
-    if (s.op == kGoto || s.op == kUse) {
+    g_goalStraight = s.op == kWalk;
+    if (s.op == kGoto || s.op == kUse || s.op == kWalk) {
         g_haveGoal = true;
         g_goalTrigger = -1;
         g_goalX = s.x;
@@ -596,9 +728,23 @@ void StartPlanStep(unsigned update, float px, float py, float pz) {
         g_goalZ = s.z;
         g_goalR = s.r;
         g_goalUse = s.op == kUse;
+        if (s.op == kUse)
+            s.n = 0;  // the ACTION presses made (the parser put X there)
         g_goalSince = update;
         g_stuck = 0;
         PlanGoal(update, px, py, pz);
+    } else if (s.op == kEscort || s.op == kAwait) {
+        g_escorting = true;
+        g_escort = 0;
+        g_haveGoal = true;
+        g_goalTrigger = -1;
+        g_goalX = px;
+        g_goalY = py;
+        g_goalZ = pz;
+        g_goalR = 0;  // never arrives: the step ends when he is at the point
+        g_goalUse = false;
+        g_goalSince = update;
+        g_stuck = 0;
     } else if (s.op == kTrigger) {
         g_haveGoal = s.n >= 0 && s.n < kMaxTriggers && g_byIndex[s.n] >= 0;
         if (g_haveGoal) {
@@ -612,6 +758,9 @@ void StartPlanStep(unsigned update, float px, float py, float pz) {
             g_goalSince = update;
             g_stuck = 0;
             PlanGoal(update, px, py, pz);
+        } else {
+            sprintf(g_line, "plan step %d: no trigger %d with messages or a script\n", g_planAt, s.n);
+            Log(g_line);
         }
     }
     sprintf(g_line, "plan step %d (op %d) %.1f,%.1f,%.1f n=%d\n", g_planAt, (int)s.op, s.x, s.y, s.z, s.n);
@@ -734,6 +883,65 @@ float Steer(float want, float x, float y, float z, float distance, unsigned upda
     return want;
 }
 
+// The floor map (the plan's floormap): per cell, the highest floor in [zlo, zhi] the collision test finds.
+void FloorMap(float x0, float y0, float x1, float y1, float zlo, float zhi) {
+    static const char kDigits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    if (x1 < x0 || y1 < y0 || zhi <= zlo || (x1 - x0) > 400 || (y1 - y0) > 400)
+        return;
+    sprintf(g_line, "floormap %.1f %.1f %.1f %.1f %.1f %.1f\n", x0, y0, x1, y1, zlo, zhi);
+    Log(g_line);
+    for (float y = y1; y >= y0; y -= 1.0f) {
+        int c = sprintf(g_line, "fm %.1f %.1f ", y, x0);
+        for (float x = x0; x <= x1 && c < 500; x += 1.0f) {
+            CAIFilterRealPosition top(x, y, zhi), bottom(x, y, zlo);
+            if (!CAIFilterGlobal::CheckCollisionLineToEnvironment(top, bottom, 0)) {
+                g_line[c++] = '.';
+                continue;
+            }
+            float hi = zhi, lo = zlo;  // the highest surface is between lo and hi
+            while (hi - lo > 0.125f) {
+                float mid = (hi + lo) / 2;
+                CAIFilterRealPosition a(x, y, zhi), b(x, y, mid);
+                if (CAIFilterGlobal::CheckCollisionLineToEnvironment(a, b, 0))
+                    lo = mid;
+                else
+                    hi = mid;
+            }
+            int level = (int)((lo - zlo) / (zhi - zlo) * 36);
+            g_line[c++] = kDigits[level < 0 ? 0 : level > 35 ? 35 : level];
+        }
+        g_line[c++] = '\n';
+        g_line[c] = 0;
+        Log(g_line);
+    }
+}
+
+// The nearest living allied soldier (a buddy), one with an ID first (the buddies the scripts lead have one).
+CAIObject* NearestAlly(float px, float py, int id) {
+    int team = PlayerTeam();
+    CAIObject* best = 0;
+    float bestD = kInf;
+    for (CAIObject* o = CAIObject::GetGlobalListStart(); o; o = o->m_next) {
+        if (o->m_kind != 4 || o->m_team != team || !(AIHealth(o) > 0))
+            continue;
+        if (id && o->m_propId != id)
+            continue;
+        if (best && (best->m_propId != 0) != (o->m_propId != 0)) {
+            if (o->m_propId != 0) {
+                best = o;
+                bestD = Dist2(o->m_position.x, o->m_position.y, px, py);
+            }
+            continue;
+        }
+        float d = Dist2(o->m_position.x, o->m_position.y, px, py);
+        if (d < bestD) {
+            bestD = d;
+            best = o;
+        }
+    }
+    return best;
+}
+
 }  // namespace
 
 extern "C" void ParityBotSetPlan(const char* text) {
@@ -747,9 +955,9 @@ extern "C" void ParityBotSetPlan(const char* text) {
         while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r' && *p != '#' && w < 31)
             word[w++] = *p++;
         word[w] = 0;
-        float v[4] = {0, 0, 0, 1.0f};
+        float v[6] = {0, 0, 0, 1.0f, 0, 0};
         int nv = 0;
-        while (*p && *p != '\n' && *p != '#' && nv < 4) {
+        while (*p && *p != '\n' && *p != '#' && nv < 6) {
             while (*p == ' ' || *p == '\t' || *p == '\r')
                 p++;
             if (!*p || *p == '\n' || *p == '#')
@@ -786,9 +994,17 @@ extern "C" void ParityBotSetPlan(const char* text) {
         s.z = v[2];
         s.r = nv >= 4 ? v[3] : 1.0f;
         s.n = (int)v[0];
+        s.id = (int)v[4];
+        s.limit = (int)v[5];
         bool ok = true;
         if (!__builtin_strcmp(word, "goto"))
             s.op = kGoto;
+        else if (!__builtin_strcmp(word, "walk"))
+            s.op = kWalk;
+        else if (!__builtin_strcmp(word, "shoot")) {
+            s.op = kShoot;
+            s.r = nv >= 4 ? v[3] : 150.0f;
+        }
         else if (!__builtin_strcmp(word, "use"))
             s.op = kUse;
         else if (!__builtin_strcmp(word, "trigger"))
@@ -799,6 +1015,17 @@ extern "C" void ParityBotSetPlan(const char* text) {
             s.op = kWait;
         else if (!__builtin_strcmp(word, "explore"))
             s.op = kExplore;
+        else if (!__builtin_strcmp(word, "escort") || !__builtin_strcmp(word, "await")) {
+            s.op = word[0] == 'e' ? kEscort : kAwait;
+            s.r = nv >= 4 ? v[3] : 3.0f;
+        } else if (!__builtin_strcmp(word, "until"))
+            s.op = kUntil;
+        else if (!__builtin_strcmp(word, "floormap") && nv == 6) {
+            s.op = kFloorMap;
+            s.r = v[3];
+            s.id = (int)v[4];
+            s.limit = (int)v[5];
+        }
         else if (!__builtin_strcmp(word, "invincible")) {
             g_wantInvincible = true;  // not a step: done once, as soon as the level plays
             ok = false;
@@ -881,6 +1108,7 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
         g_haveGoal = false;
         g_planAt = 0;
         g_planStarted = false;
+        g_escorting = false;
         g_lastMoveCheck = update;
     }
     if (p->m_dead) {
@@ -968,7 +1196,7 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                 insideUse = ti;
         }
     }
-    if (update - g_lastLogPos >= 300) {
+    if (update - g_lastLogPos >= 150) {
         g_lastLogPos = update;
         sprintf(g_line, "at %.1f,%.1f,%.1f yaw %.0f health %d kills %d (landed %d floor %d ground %d collided %d climbing %d "
                         "path %d mg %d hidden %d wield %d triggers %d speed %d)\n",
@@ -976,6 +1204,11 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                 (int)p->m_collided, (int)p->m_climbing, (int)p->m_onPath, (int)p->m_usingMountedWeapon,
                 (int)p->m_weaponHidden, (int)p->m_wielding, (int)p->m_triggerChecks, p->m_speedState);
         Log(g_line);
+        if (g_escorting && g_escort && Alive(g_escort)) {
+            sprintf(g_line, "  ally %d at %.1f,%.1f,%.1f\n", g_escort->m_propId, g_escort->m_position.x,
+                    g_escort->m_position.y, g_escort->m_position.z);
+            Log(g_line);
+        }
     }
     if (update - g_lastProgress > 24000) {
         Log("no new trigger or objective for 24000 updates: giving up\n");
@@ -984,11 +1217,13 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
 
     // Weapons: reload an empty clip, or take the next weapon when one is out.
     int clip = -1, reserve = -1;
+    bool thrown = false;
     if (p->m_currentWeapon >= 0 && p->m_currentWeapon < 45 && p->m_weapons[p->m_currentWeapon] &&
         p->m_weapons[p->m_currentWeapon]->m_weapon) {
         CWeapon* w = p->m_weapons[p->m_currentWeapon]->m_weapon;
         clip = w->m_loaded;
         reserve = w->m_reserve;
+        thrown = Thrown(w);
     }
     unsigned short buttons = 0;
     if (clip == 0 && reserve > 0 && update - g_reloadAt > 90) {
@@ -1000,13 +1235,14 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
         g_switchAt = update;
     // Little ammunition (grenades, a bazooka) while another weapon has plenty: take the next weapon. Not while a
     // weapon is being changed (the current one is then the one being put away).
-    if (clip >= 0 && clip <= 1 && clip + reserve < 20 && update - g_switchAt > 60) {
+    // A grenade in hand while a gun has ammunition: the next weapon too.
+    if (((clip >= 0 && clip <= 1 && clip + reserve < 20) || thrown) && update - g_switchAt > 60) {
         bool better = false;
         for (int i = 0; i < 45; i++) {
             if (i == p->m_currentWeapon || !p->m_weapons[i] || !p->m_weapons[i]->m_weapon)
                 continue;
             CWeapon* w = p->m_weapons[i]->m_weapon;
-            if (w->m_loaded + w->m_reserve >= 20)
+            if (!Thrown(w) && w->m_loaded + w->m_reserve >= (thrown ? 1 : 20))
                 better = true;
         }
         if (better)
@@ -1025,12 +1261,15 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
             Log(g_line);
         }
         g_now = update;
-        // Nothing to shoot with: no fighting (the bot goes on, and may find ammunition).
+        // Nothing to shoot with: melee only (the bot goes on, and may find ammunition).
         bool armed = false;
+        g_ammo = 0;
         for (int i = 0; i < 45; i++)
-            if (p->m_weapons[i] && p->m_weapons[i]->m_weapon &&
-                p->m_weapons[i]->m_weapon->m_loaded + p->m_weapons[i]->m_weapon->m_reserve > 0)
+            if (p->m_weapons[i] && p->m_weapons[i]->m_weapon && !Thrown(p->m_weapons[i]->m_weapon) &&
+                p->m_weapons[i]->m_weapon->m_loaded + p->m_weapons[i]->m_weapon->m_reserve > 0) {
                 armed = true;
+                g_ammo += p->m_weapons[i]->m_weapon->m_loaded + p->m_weapons[i]->m_weapon->m_reserve;
+            }
         // The same soldier for long and unharmed: leave him for a while.
         if (was && Alive(was) && was == g_target && update - g_targetSince > 900) {
             if (AIHealth(was) >= g_targetHealth) {
@@ -1041,7 +1280,11 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
             g_targetSince = update;
             g_targetHealth = AIHealth(was);
         }
-        g_target = armed ? ChooseTarget(eye, px, py) : 0;
+        // Unarmed: only one close enough to hit with the gun's butt (melee, B).
+        g_target = ChooseTarget(eye, px, py);
+        g_melee = !armed;
+        if (g_melee && g_target && Dist2(g_target->m_position.x, g_target->m_position.y, px, py) > kMeleeRange)
+            g_target = 0;
         if (g_target != was) {
             g_targetSince = update;
             g_targetHealth = g_target ? AIHealth(g_target) : 0;
@@ -1054,11 +1297,16 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
         }
     }
     float cx = 0, cy = 0, sx = 0, sy = 0;
-    if (g_target) {
-        g_lastSeenEnemy = update;
-        float tx = g_target->m_position.x - eye.d.v[0];
-        float ty = g_target->m_position.y - eye.d.v[1];
-        float tz = g_target->m_position.z + 1.2f - eye.d.v[2];
+    // The plan's shoot: its point is the target while no soldier is.
+    const PlanStep* shot = !g_target && g_planStarted && g_planAt < g_planCount && g_plan[g_planAt].op == kShoot
+                               ? &g_plan[g_planAt]
+                               : nullptr;
+    if (g_target || shot) {
+        if (g_target)
+            g_lastSeenEnemy = update;
+        float tx = (g_target ? g_target->m_position.x : shot->x) - eye.d.v[0];
+        float ty = (g_target ? g_target->m_position.y : shot->y) - eye.d.v[1];
+        float tz = (g_target ? g_target->m_position.z + 1.2f : shot->z) - eye.d.v[2];
         float d = sqrtf(tx * tx + ty * ty);
         float wantYaw = atan2f(ty, tx);
         float wantPitch = atan2f(tz, d);
@@ -1072,13 +1320,16 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
         cy = Turn(ep * 0.5f);  // the pitch turns faster than the heading for the same deflection
         if (update % 20 == 0) {
             sprintf(g_line, "aim: %.1f m, off %.1f deg across %.1f deg up (eye %.2f, target %.2f), c %d,%d, clip %d\n", d,
-                    deg, pdeg, eye.d.v[2], g_target->m_position.z, (int)cx, (int)cy, clip);
+                    deg, pdeg, eye.d.v[2], g_target ? g_target->m_position.z : shot->z, (int)cx, (int)cy, clip);
             Log(g_line);
         }
         float tolerance = atan2f(0.3f, d) * 180 / kPi;
         if (tolerance < 1.0f)
             tolerance = 1.0f;
-        if (adeg < tolerance && apdeg < tolerance * 2 && clip != 0) {
+        if (g_melee && g_target) {
+            if (adeg < 20 && g_fireTick++ % 20 < 3)
+                buttons |= kB;
+        } else if (adeg < tolerance && apdeg < tolerance * 2 && clip != 0 && !thrown) {
             g_fireTick++;
             if (g_fireTick % 6 < 3)
                 buttons |= kR;
@@ -1092,6 +1343,8 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
 
     // Where to go.
     if (!g_target || (g_target && Dist2(g_target->m_position.x, g_target->m_position.y, px, py) > 25)) {
+        if (!g_detour && (health < 50 || g_ammo < kLowAmmo) && update - g_detourCheck >= 200)
+            PowerupDetour(update, px, py, pz, health >= 50);
         if (!g_haveGoal) {
             if (g_planAt < g_planCount && g_plan[g_planAt].op != kExplore) {
                 if (!g_planStarted)
@@ -1099,6 +1352,22 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                 PlanStep& s = g_plan[g_planAt];
                 if (s.op == kWait) {
                     if (update - g_planStepAt >= (unsigned)s.n) {
+                        g_planAt++;
+                        g_planStarted = false;
+                    }
+                } else if (s.op == kShoot) {
+                    if (update - g_planStepAt >= (unsigned)s.r) {
+                        g_planAt++;
+                        g_planStarted = false;
+                    }
+                } else if (s.op == kFloorMap) {
+                    FloorMap(s.x, s.y, s.z, s.r, (float)s.id, (float)s.limit);
+                    g_planAt++;
+                    g_planStarted = false;
+                } else if (s.op == kUntil) {
+                    if (s.n >= 0 && s.n < 32 && (done & (1u << s.n))) {
+                        sprintf(g_line, "objective %d done: going on\n", s.n);
+                        Log(g_line);
                         g_planAt++;
                         g_planStarted = false;
                     }
@@ -1111,6 +1380,8 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                     } else if (!g_target) {
                         cx = -Turn(ey * kPi / 180);
                     }
+                } else if (s.op == kEscort || s.op == kAwait) {
+                    StartPlanStep(update, px, py, pz);  // again, after a death
                 } else if (!g_haveGoal) {
                     g_planAt++;
                     g_planStarted = false;
@@ -1118,6 +1389,41 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
             } else if (update - g_chooseAt >= 60) {
                 g_chooseAt = update;
                 ChooseTrigger(update, px, py, pz);
+            }
+        }
+        bool hold = false;
+        if (g_haveGoal && g_escorting) {
+            PlanStep& s = g_plan[g_planAt];
+            if (!g_escort || !Alive(g_escort)) {
+                g_escort = NearestAlly(px, py, s.id);
+                if (g_escort) {
+                    sprintf(g_line, "escorting %d at %.1f,%.1f,%.1f\n", g_escort->m_propId, g_escort->m_position.x,
+                            g_escort->m_position.y, g_escort->m_position.z);
+                    Log(g_line);
+                }
+            }
+            float bx = g_escort ? (float)g_escort->m_position.x : s.x, by = g_escort ? (float)g_escort->m_position.y : s.y;
+            float bz = g_escort ? (float)g_escort->m_position.z : s.z;
+            bool late = s.limit > 0 && update - g_planStepAt >= (unsigned)s.limit;
+            if (!g_escort || Dist2(bx, by, s.x, s.y) < s.r || late) {
+                sprintf(g_line, "escort step done (%s) at %.1f,%.1f,%.1f\n",
+                        !g_escort ? "no ally" : late ? "out of time" : "he is there", bx, by, bz);
+                Log(g_line);
+                g_escorting = false;
+                g_haveGoal = false;
+                g_planAt++;
+                g_planStarted = false;
+            } else {
+                if (Dist2(bx, by, g_goalX, g_goalY) > 2 && update - g_plannedAt > 20) {
+                    g_goalX = bx;
+                    g_goalY = by;
+                    g_goalZ = bz;
+                    PlanGoal(update, px, py, pz);
+                }
+                float bdz = bz - pz;
+                hold = s.op == kAwait || (Dist2(bx, by, px, py) < kEscortGap && bdz < 2 && bdz > -2);
+                if (hold)
+                    g_lastMoveCheck = update;
             }
         }
         if (g_haveGoal) {
@@ -1129,7 +1435,7 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                 if (!arrived && t.entered == update && !g_goalUse)
                     arrived = true;
             } else {
-                arrived = gd < g_goalR && (pz - g_goalZ < 3 && g_goalZ - pz < 3);
+                arrived = gd < g_goalR && (pz - g_goalZ < 4.5f && g_goalZ - pz < 4.5f);  // a trigger's centre is some 3 up
                 if (arrived && g_goalUse) {
                     if (update - g_aPressAt >= 30 && g_planAt < g_planCount) {
                         g_aPressAt = update;
@@ -1144,7 +1450,10 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                 sprintf(g_line, "arrived at %.1f,%.1f,%.1f\n", px, py, pz);
                 Log(g_line);
                 g_haveGoal = false;
-                if (g_planAt < g_planCount && g_plan[g_planAt].op != kExplore) {
+                if (g_detour) {
+                    g_detour = false;  // back to the plan: its step again
+                    g_planStarted = false;
+                } else if (g_planAt < g_planCount && g_plan[g_planAt].op != kExplore) {
                     g_planAt++;
                     g_planStarted = false;
                 }
@@ -1184,6 +1493,8 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                 sx = -s * speed;  // left is negative x on the stick
                 if (!g_target && aey > 60)
                     sy = sx = 0;  // turn first
+                if (hold)
+                    sy = sx = 0;  // close behind the one escorted
                 // Use: press A at the goal trigger.
                 if (g_goalTrigger >= 0 && insideUse == g_goalTrigger) {
                     Trigger& t = g_triggers[g_goalTrigger];
@@ -1212,7 +1523,11 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                             g_nodeCost[g_path[g_pathAt]] += 10;
                         sprintf(g_line, "stuck (%d) at %.1f,%.1f,%.1f\n", g_stuck, px, py, pz);
                         Log(g_line);
-                        if (g_stuck >= 6 || update - g_goalSince > 6000) {
+                        if (g_escorting && g_stuck >= 6) {
+                            g_stuck = 0;  // an escort goes on: he leads elsewhere soon
+                            g_goalSince = update;
+                            PlanGoal(update, px, py, pz);
+                        } else if (g_stuck >= 6 || update - g_goalSince > 6000) {
                             if (g_goalTrigger >= 0) {
                                 Trigger& t = g_triggers[g_goalTrigger];
                                 t.failedAt = update;
@@ -1220,12 +1535,20 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                             }
                             Log("giving up on this goal\n");
                             g_haveGoal = false;
-                            if (g_planAt < g_planCount && g_plan[g_planAt].op != kExplore) {
+                            if (g_detour) {
+                                g_detour = false;
+                                g_planStarted = false;
+                            } else if (g_planAt < g_planCount && g_plan[g_planAt].op != kExplore) {
                                 g_planAt++;
                                 g_planStarted = false;
                             }
                         } else {
                             PlanGoal(update, px, py, pz);
+                            int c = sprintf(g_line, "  new path: %d nodes", g_pathLen);
+                            for (int k = 0; k < g_pathLen && k < 6; k++)
+                                c += sprintf(g_line + c, " %.0f,%.0f", g_nodes[g_path[k]].x, g_nodes[g_path[k]].y);
+                            sprintf(g_line + c, "\n");
+                            Log(g_line);
                         }
                     } else if (moved >= 0.4f) {
                         if (g_stuck > 0 && update - g_goalSince > 0)
@@ -1234,31 +1557,29 @@ extern "C" int ParityBotPad(unsigned int update, BotPad* pad) {
                 }
                 if (g_unstickLeft > 0) {
                     g_unstickLeft--;
-                    sx = g_unstickDir * 72;
-                    sy = -30;
-                    if (g_unstickLeft == 20)
-                        buttons |= kY;
+                    if (g_unstickLeft >= 18)
+                        buttons |= kA;  // a door in the way opens with ACTION
+                    if (g_stuck % 3 == 2) {
+                        sx = 0;  // every third time, jump forwards (over a kerb or a girder in the way)
+                        sy = 72;
+                        if (g_unstickLeft == 22)
+                            buttons |= kY;
+                    } else {
+                        sx = g_unstickDir * 72;
+                        sy = -30;
+                        if (g_unstickLeft == 20)
+                            buttons |= kY;
+                    }
                 }
             }
         }
     }
 
     pad->button = buttons;
+    Gate(&sx, &sy, 72);
+    Gate(&cx, &cy, 59);
     pad->stickX = (signed char)Clamp72(sx);
     pad->stickY = (signed char)Clamp72(sy);
-    // The C stick's turn overflows past a deflection of 59 (it reverses and slows) and that is the stick's length,
-    // not each axis's: turning and looking at once must stay inside the circle, the bigger turn kept whole.
-    float cl = sqrtf(cx * cx + cy * cy);
-    if (cl > 59) {
-        float ax = cx < 0 ? -cx : cx, ay = cy < 0 ? -cy : cy;
-        if (ax >= ay) {
-            float room = sqrtf(59 * 59 - (ax > 59 ? 59 : ax) * (ax > 59 ? 59 : ax));
-            cy = cy < 0 ? -room : room;
-        } else {
-            float room = sqrtf(59 * 59 - (ay > 59 ? 59 : ay) * (ay > 59 ? 59 : ay));
-            cx = cx < 0 ? -room : room;
-        }
-    }
     pad->substickX = (signed char)Clamp72(cx);
     pad->substickY = (signed char)Clamp72(cy);
     return 0;

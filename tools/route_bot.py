@@ -3,7 +3,7 @@
 
     python3 tools/route_bot.py make --level 2_1 --exe /mnt/c/.../moh_frontline.exe --disc 'C:\\...\\disc.iso' \\
         --runs /mnt/c/.../bot-runs [--plan FILE] [--template USER] [--name NAME] [--updates N] [--schedule TRACE]
-        [--go-on ROUTE --from UPDATE]
+        [--go-on ROUTE --from UPDATE] [--dump-every N]
         The bot plays the level from its start (the boot and menus of the level's decomp route, then the bot) in
         lockstep and writes the route it played: RUNS/NAME/route.txt, its log route.txt.log and the trace.
         It ends when the level is complete (exit 0), or the bot gives up (exit 1: where and why in the log).
@@ -102,6 +102,18 @@ def user_folder(args, run):
         os.makedirs(os.path.join(run, "user"))
 
 
+def truncate_schedule(source, dest, until):
+    """The schedule's lines (D, X, SLIP: those --dvd-schedule reads) before update UNTIL; the rest as they are."""
+    with open(source, errors="replace") as f, open(dest, "w", newline="\n") as out:
+        for line in f:
+            at = line.find("PT ")
+            slip = line.find("SLIP ")
+            words = line[at:].split() if at >= 0 else line[slip:].split() if slip >= 0 else []
+            if len(words) >= 2 and words[1].isdigit() and int(words[1]) >= until:
+                continue
+            out.write(line)
+
+
 def cmd_make(args):
     run = os.path.join(args.runs, args.name)
     shutil.rmtree(run, ignore_errors=True)
@@ -122,7 +134,11 @@ def cmd_make(args):
     if args.schedule:
         # The original's trace of this route (or of its boot and menus): the port loads as long as Dolphin did,
         # so the level starts at the same update and the route plays the same there.
-        shutil.copy(args.schedule, os.path.join(run, "schedule.txt"))
+        # Only to where the bot takes over: after that the reads and long frames are the other route's (its own
+        # sound banks, at other times), and would hold the bot's reads for no reason. Its reads then take no time,
+        # in the replay too, which reads this copy.
+        until = args.go_from if args.go_on else script_end(os.path.join(run, "prefix.txt"))
+        truncate_schedule(args.schedule, os.path.join(run, "schedule.txt"), until)
         cmd += ["--dvd-schedule", w + "\\schedule.txt"]
     if args.plan:
         shutil.copy(args.plan, os.path.join(run, "plan.txt"))
@@ -130,6 +146,10 @@ def cmd_make(args):
     level = decomp_script(args.level)[1]
     if level:
         cmd += ["--route-level", level]
+    if args.dump_every:
+        # Pictures to see what the bot did: RUNS/NAME/frames, every N updates.
+        os.makedirs(os.path.join(run, "frames"), exist_ok=True)
+        cmd += ["--dump-frames", w + "\\frames", "--dump-every", str(args.dump_every)]
     cmd.append(args.disc)
     code, secs = run_game(cmd, run, args.updates / 20.0)
     log = open(os.path.join(run, "route.txt.log")).read().splitlines() if os.path.exists(
@@ -234,6 +254,7 @@ def main():
     ap.add_argument("--updates", type=int, default=150000, help="make: stop after this many frames")
     ap.add_argument("--schedule", help="make: the original's trace to load as long as (--dvd-schedule): the "
                     "level's parity reference (dolphin-parity/ref/route_LEVEL.txt) or a Dolphin log of the route")
+    ap.add_argument("--dump-every", type=int, help="make: write a frame every N updates to RUNS/NAME/frames")
     ap.add_argument("--go-on", help="make: a route made before, played until --from, then the bot")
     ap.add_argument("--from", dest="go_from", type=int, help="make: with --go-on, the update the bot takes over")
     ap.add_argument("--decomp", default=os.path.join(ROOT, "extern", "decomp"), help="the decomp (parity-trace)")
