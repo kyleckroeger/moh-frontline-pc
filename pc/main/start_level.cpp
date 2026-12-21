@@ -26,6 +26,7 @@ int g_stage = 0;
 int g_endAfter = 0;    // --end-level: game updates into the level
 int g_retryAfter = 0;  // --retry-level
 int g_killAfter = 0;   // --kill-player
+int g_repeatEvery = 0; // --repeat-every
 int g_updates = 0;
 bool g_started = false;  // --level started this process's level
 
@@ -60,14 +61,20 @@ bool parseLevel(const std::string& text, int* mission, int* stage) {
 
 void initStartLevel(const Options& options) {
   g_updates = restartCounters().levelUpdates;  // a test run counts on across a level's end
-  // A process the game started again (a level ended) goes on as the game says.
-  if (options.level.empty() || !options.restartState.empty()) {
+  if (options.level.empty()) {
     return;
   }
-  parseLevel(options.level, &g_mission, &g_stage);
   g_endAfter = options.endLevel;
   g_retryAfter = options.retryLevel;
   g_killAfter = options.killPlayer;
+  g_repeatEvery = options.repeatEvery;
+  // A process the game started again (a level ended) goes on as the game says; with --repeat-every the events go
+  // on in whatever level it plays.
+  if (!options.restartState.empty()) {
+    g_started = g_repeatEvery != 0;
+    return;
+  }
+  parseLevel(options.level, &g_mission, &g_stage);
 }
 
 int levelUpdates() { return g_updates; }
@@ -98,20 +105,30 @@ BOOL pcStartLevel(PCLevelNameFn name, int* mission, int* stage) {
   return TRUE;
 }
 
+namespace {
+// Whether an event set for `after` updates happens now: then, and every --repeat-every after.
+bool due(int after) {
+  if (after == 0 || g_updates < after) {
+    return false;
+  }
+  return g_updates == after || (g_repeatEvery != 0 && (g_updates - after) % g_repeatEvery == 0);
+}
+}  // namespace
+
 int pcEndLevel(void) {
   ++g_updates;
   if (!g_started) {
     return -1;
   }
-  if (g_endAfter != 0 && g_updates == g_endAfter) {
+  if (due(g_endAfter)) {
     std::fprintf(stderr, "--end-level: ending the level as completed after %d updates\n", g_updates);
     return 1;
   }
-  if (g_retryAfter != 0 && g_updates == g_retryAfter) {
+  if (due(g_retryAfter)) {
     std::fprintf(stderr, "--retry-level: playing the level again after %d updates\n", g_updates);
     return 0;
   }
-  if (g_killAfter != 0 && g_updates == g_killAfter) {
+  if (due(g_killAfter)) {
     std::fprintf(stderr, "--kill-player: a bullet kills the player after %d updates\n", g_updates);
     return 2;
   }

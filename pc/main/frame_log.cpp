@@ -43,7 +43,7 @@ void initFrameLog(const std::string& path, bool append, double wallMs, double cp
     return;
   }
   std::fputs("frame,wall_ms,cpu_ms,working_set_mb,private_mb,level_updates,pipelines_compiled,pipeline_misses,"
-             "skipped_draws,compile_ms,max_compile_ms,wait_ms,max_wait_ms,pipelines_pending\n",
+             "skipped_draws,compile_ms,max_compile_ms,wait_ms,max_wait_ms,pipelines_pending,handles,gdi_objects\n",
              g_file);
 }
 
@@ -66,11 +66,17 @@ void logFrame(int frame) {
   GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory);
   // Pipeline compiles, all counted since start (aurora/gfx.h).
   const AuroraPipelineStats pipes = aurora_get_pipeline_stats();
-  std::fprintf(g_file, "%d,%.3f,%.3f,%.1f,%.1f,%d,%llu,%llu,%llu,%.1f,%.1f,%.1f,%.1f,%u\n", frame, g_lastWall, g_lastCpu,
+  // Kernel handles and GDI objects: a leak shows as a count that keeps growing (tools/monkey.py's soak).
+  DWORD handles = 0;
+  GetProcessHandleCount(GetCurrentProcess(), &handles);
+  const DWORD gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+  std::fprintf(g_file, "%d,%.3f,%.3f,%.1f,%.1f,%d,%llu,%llu,%llu,%.1f,%.1f,%.1f,%.1f,%u,%lu,%lu\n", frame, g_lastWall,
+               g_lastCpu,
                memory.WorkingSetSize / 1048576.0, memory.PrivateUsage / 1048576.0, levelUpdates(),
                static_cast<unsigned long long>(pipes.compiled), static_cast<unsigned long long>(pipes.misses),
                static_cast<unsigned long long>(pipes.skippedDraws), pipes.compileUs / 1000.0,
-               pipes.maxCompileUs / 1000.0, pipes.waitUs / 1000.0, pipes.maxWaitUs / 1000.0, pipes.pending);
+               pipes.maxCompileUs / 1000.0, pipes.waitUs / 1000.0, pipes.maxWaitUs / 1000.0, pipes.pending,
+               static_cast<unsigned long>(handles), static_cast<unsigned long>(gdi));
   if (frame % 60 == 0) {
     std::fflush(g_file);
   }

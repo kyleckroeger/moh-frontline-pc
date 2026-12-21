@@ -70,7 +70,8 @@ first run (README: Controls).
   --no-vsync         don't wait for the display: show frames as soon as they're drawn, letting them tear
   --fps N            present at most N frames a second (default: the display's refresh rate). Above 60,
                      frames between game updates turn the view with fresh stick input. max: no limit
-                     but the display's refresh rate, or none with --no-vsync
+                     but the display's refresh rate, or none with --no-vsync. display: the display's
+                     refresh rate, whatever settings.ini says
   --latency          print how old the turning input is when frames are presented, and how far game frames
                      turn from the frame shown before them, every 5 seconds
   --smooth-motion    in frames between game updates, show soldiers, vehicles and props moving smoothly from
@@ -161,7 +162,8 @@ first run (README: Controls).
                      move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down),
                      and drive the settings overlay: FRAME:ui=ACTION (open, close, tab:Video, click:X/Y,
                      set:KEY=VALUE, rebind:play.reload:0, hear:KEY, clear:play.reload:1, reset-keys,
-                     reset-settings, dump; see settings_overlay.hpp)
+                     reset-settings, dump; see settings_overlay.hpp). @FILE reads the list from FILE,
+                     items on lines or separated by commas
   --ui-dump DIR      for tests: draw the settings overlay (F1) in software over the frames --dump-frames
                      writes, into DIR as ui_FRAME.png at 1920x1080, so it can be tested with --headless
   --level L          for tests: skip the intro movies and menus and start campaign level L: 1 to 19 in
@@ -172,8 +174,10 @@ first run (README: Controls).
                      script does, and go on to the results screen
   --retry-level N    for tests, with --level: end the level after N game updates and play it again, as
                      after dying
-  --kill-player N    for tests, with --level: after N game updates a bullet kills the player, and the game
-                     goes on as it does after any death
+  --kill-player N    for tests, with --level: after N game updates (or once he carries a weapon) a bullet
+                     kills the player, and the game goes on as it does after any death
+  --repeat-every M   for soak tests, with --end-level, --retry-level or --kill-player: do it again every M
+                     game updates after the first, in whatever level is playing then (tools/monkey.py soak)
   --frame-log FILE   for tests: write each presented frame's time, the process's CPU time and memory, and
                      the game updates into a --level level, to FILE as CSV
   --loading-waits    for comparison: each step of the loading screen waits for the next retrace, as on the
@@ -376,6 +380,30 @@ Options parseOptions(int argc, char** argv) {
       o.exitAfter = number();
     } else if (arg == "--press") {
       o.presses = value();
+      if (!o.presses.empty() && o.presses[0] == '@') {  // @FILE: the list from a file, items on lines or commas
+        std::FILE* f = std::fopen(o.presses.c_str() + 1, "rb");
+        if (f == nullptr) {
+          fail("--press: can't read %s", o.presses.c_str() + 1);
+        }
+        std::string list;
+        for (int c; (c = std::fgetc(f)) != EOF;) {
+          if (c == '\r') {
+            continue;
+          }
+          list += c == '\n' ? ',' : static_cast<char>(c);
+        }
+        std::fclose(f);
+        std::string joined;  // without empty items (blank lines, a trailing newline)
+        for (size_t at = 0; at <= list.size();) {
+          size_t end = list.find(',', at);
+          end = end == std::string::npos ? list.size() : end;
+          if (end > at) {
+            joined += (joined.empty() ? "" : ",") + list.substr(at, end - at);
+          }
+          at = end + 1;
+        }
+        o.presses = joined;
+      }
     } else if (arg == "--restart-state") {  // internal: restart.cpp passes it
       o.restartState = value();
     } else if (arg == "--restart-supervised") {  // internal: restart.cpp passes it in test runs
@@ -440,6 +468,9 @@ Options parseOptions(int argc, char** argv) {
       if (i + 1 < argc && std::string(argv[i + 1]) == "max") {
         ++i;
         o.fps = 0;
+      } else if (i + 1 < argc && std::string(argv[i + 1]) == "display") {  // as settings.ini's fps = display
+        ++i;
+        o.fps = kFpsDisplay;
       } else {
         o.fps = number();
       }
@@ -578,6 +609,8 @@ Options parseOptions(int argc, char** argv) {
       o.retryLevel = number();
     } else if (arg == "--kill-player") {
       o.killPlayer = number();
+    } else if (arg == "--repeat-every") {
+      o.repeatEvery = number();
     } else if (arg == "--input-script") {
       o.inputScript = value();
     } else if (arg == "--trace") {
@@ -650,6 +683,9 @@ Options parseOptions(int argc, char** argv) {
     if (const char* env = std::getenv("MOH_FRONTLINE_DISC")) {
       o.disc = env;
     }
+  }
+  if (o.repeatEvery != 0 && o.endLevel == 0 && o.retryLevel == 0 && o.killPlayer == 0) {
+    fail("%s", "--repeat-every needs --end-level, --retry-level or --kill-player");
   }
   if ((o.endLevel != 0 || o.retryLevel != 0 || o.killPlayer != 0) && o.level.empty()) {
     fail("%s", "--end-level, --retry-level and --kill-player need --level");

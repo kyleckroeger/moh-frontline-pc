@@ -412,7 +412,9 @@ int main(int argc, char** argv) {
   if (!g_options.vsyncGiven) {
     g_options.vsync = model.on("vsync");
   }
-  if (g_options.fps < 0) {
+  if (g_options.fps == pc::kFpsDisplay) {
+    g_options.fps = -1;
+  } else if (g_options.fps < 0) {
     g_options.fps = fpsSetting(model.get("fps"));
   }
   if (!g_options.smoothMotionGiven) {

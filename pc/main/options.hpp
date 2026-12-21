@@ -6,6 +6,8 @@
 
 namespace pc {
 
+constexpr int kFpsDisplay = -2;  // --fps display: the display's rate, whatever settings.ini says
+
 struct Options {
   std::string disc;          // the player's disc image; empty: settings.ini's, or ask (disc_check.hpp)
   bool verifyDisc = false;   // hash the disc image's game files, say whether it's a good dump, and exit
@@ -43,7 +45,7 @@ struct Options {
   bool skipUncompiledDraws = false;  // leave out draws until their pipeline compiles, as Aurora does by default
   int aniso = -1;         // anisotropic filtering, 1 to 16; -1: settings.ini, else as the game asks
   bool verbose = false;
-  int fps = -1;  // -1: the display's refresh rate; 0: no limit
+  int fps = -1;  // -1: the display's refresh rate (or settings.ini's fps); 0: no limit; kFpsDisplay: --fps display
   bool latency = false;
   bool smoothMotion = false;       // show the camera partway between updates (smooth_view.cpp)
   bool smoothMotionGiven = false;  // on the command line; else settings.ini's smooth_motion
@@ -77,6 +79,7 @@ struct Options {
   int endLevel = 0;         // end that level as completed after this many game updates
   int retryLevel = 0;       // or play it again
   int killPlayer = 0;       // the player dies after this many game updates
+  int repeatEvery = 0;      // and again every this many game updates after that, across level ends too
   bool loadingWaits = false;  // --loading-waits: loading screen steps wait for retraces, for comparison
   int cpuCores = 0;          // run on only this many of the PC's cores (the last ones), for benchmarks
   std::string perfLog;      // CPU time per thread per update and frame, and GPU time per frame (perf_log.hpp)

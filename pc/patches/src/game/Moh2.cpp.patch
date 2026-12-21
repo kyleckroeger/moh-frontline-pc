@@ -239,13 +239,22 @@
      while (true) {
          float delta = GetFrameDelta();
          g_frameNum++;
-@@ -715,6 +809,14 @@
+@@ -715,6 +809,23 @@
              g_ProfileBins[0].m_time += OSGetTick();
              g_ProfileBins[0].m_count++;
              PROFILE_UPDATE();
 +            const int pcEnd = pcEndLevel();  // PC: --end-level and --retry-level, as the script's EndLevel does
-+            if (pcEnd == 2 && g_scene.GetPlayer(0)) {
-+                PCKillPlayer(g_scene.GetPlayer(0));
++            // PC: --kill-player waits until the player carries a weapon. Before that (the D-Day landing craft and
++            // the first seconds on the beach) nothing in the game can hurt him, and its death code crashes there:
++            // a script plays an animation on an object that isn't there yet, and the death's lip-sync sound has no
++            // soldier to talk (tools/monkey.py found it).
++            static bool pcKillPending = false;
++            if (pcEnd == 2)
++                pcKillPending = true;
++            CPlayerObject* pcPlayer = g_scene.GetPlayer(0);
++            if (pcKillPending && pcPlayer && pcPlayer->m_currentWeapon >= 0) {
++                pcKillPending = false;
++                PCKillPlayer(pcPlayer);
 +            } else if (pcEnd >= 0 && pcEnd < 2 && !(g_uiGameState & 1)) {
 +                g_Shell.m_complete = pcEnd;
 +                DestroyBuddyDataStructures();
