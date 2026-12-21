@@ -36,6 +36,15 @@
  };
  extern int g_levelWeaponSetID;
  // ---- player_respawn
+@@ -493,7 +498,7 @@
+ static int RESPAWN_FIRE_DELAY = 120;
+ static float MMG_TURNSPEED = 0.015f;
+ static float g_MPAnimMeshZOffset = -0.4f;
+-static unsigned char g_pMGCrossHairMem[100];
++alignas(CSprite) static unsigned char g_pMGCrossHairMem[sizeof(CSprite)];  // PC: 100 bytes on the GameCube; a CSprite is larger with 64-bit pointers
+ static CSprite* g_pMGCrossHair;
+ static CSprite* g_pBazookaOverlay;
+ static CScreen* g_pScreen;
 @@ -545,9 +550,9 @@
  }
  
