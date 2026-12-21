@@ -1,8 +1,11 @@
 // Tests of the host's own parts that need no game: the settings model, key bindings, button prompt text and the
-// keycap art. pc_main_tests NAME runs one; pc_main_tests --pictures DIR writes the prompt pictures.
+// keycap art. pc_main_tests NAME runs one; pc_main_tests --pictures DIR writes the prompt pictures, --page-pictures
+// DIR FILE.gsh... the journal pages and controller layouts as the keyboard shows them, and --typewriter first draws
+// those with typewriter keys.
 #include "../bindings.hpp"
 #include "../keycaps.hpp"
 #include "../prompts.hpp"
+#include "../page_prompts.hpp"
 #include "../settings.hpp"
 #include "../user_settings.hpp"
 
@@ -371,10 +374,53 @@ TEST_NAMED(prompt_text, "prompts.text_names_the_bound_keys") {
   CHECK_EQ(pc::promptTextFor("A Button to continue without saving."), std::string("Enter to continue without saving."));
   CHECK_EQ(pc::promptTextFor("B Button to delete this file."), std::string("Esc to delete this file."));
   CHECK_EQ(pc::promptTextFor("HQ: Shoot the fuel barrels"), std::string());
+  CHECK_EQ(pc::promptTextFor("Use +Control Pad to Zoom"), std::string("Use the Mouse Wheel to Zoom"));
   // Rebinding changes them.
   pc::setBoundInputs(pc::findBinding("use", true), {pc::inputFromName("G")});
   CHECK_EQ(pc::promptTextFor("Press ACTION to Open Door"), std::string("Press G to Open Door"));
   pc::resetBindings();
+}
+
+TEST_NAMED(page_prompts, "prompts.journal_buttons_painted_over") {
+  // A page as the journal's are: paper, with the round A (teal) and B (red) buttons where every page has them.
+  pc::keycaps::Image page;
+  page.width = 640;
+  page.height = 448;
+  page.rgba.assign(640u * 448 * 4, 255);
+  for (size_t i = 0; i < page.rgba.size(); i += 4) {
+    page.rgba[i] = 150, page.rgba[i + 1] = 146, page.rgba[i + 2] = 136;
+  }
+  const auto disc = [&](float cx, float cy, float r, uint8_t red, uint8_t green, uint8_t blue) {
+    for (int y = 0; y < 448; ++y) {
+      for (int x = 0; x < 640; ++x) {
+        if ((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy) <= r * r) {
+          uint8_t* p = &page.rgba[(static_cast<size_t>(y) * 640 + x) * 4];
+          p[0] = red, p[1] = green, p[2] = blue;
+        }
+      }
+    }
+  };
+  pc::keycaps::Image out;
+  const auto picture = [](int, int w, int h) { return pc::keycaps::drawKey({"K", 0, false}, w, h); };
+  const auto narrow = [](int) { return false; };
+  CHECK(!pc::pages::journalPage(page, 0, 0, picture, narrow, &out));  // no buttons: left alone
+  disc(201.5f, 397.5f, 15.5f, 0, 135, 125);
+  disc(372.5f, 397.5f, 15.0f, 210, 40, 38);
+  CHECK(pc::pages::journalPage(page, 0, 0, picture, narrow, &out));
+  CHECK(out.width == 1280 && out.height == 896);
+  int coloured = 0;
+  for (size_t i = 0; i < out.rgba.size(); i += 4) {
+    const uint8_t* p = &out.rgba[i];
+    coloured += (p[1] > 90 && p[0] < 80) || (p[0] > 140 && p[1] < 90);
+  }
+  CHECK_EQ(coloured, 0);  // the buttons are gone, under keys
+  int dark = 0;  // a dark keycap where A was
+  for (int y = 770; y < 820; ++y) {
+    for (int x = 378; x < 428; ++x) {
+      dark += out.rgba[(static_cast<size_t>(y) * 1280 + x) * 4] < 100;
+    }
+  }
+  CHECK(dark > 1500);
 }
 
 TEST_NAMED(keycaps_draw, "keycaps.draw_and_encode") {
@@ -393,10 +439,28 @@ TEST_NAMED(keycaps_draw, "keycaps.draw_and_encode") {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc >= 2 && std::string(argv[1]) == "--typewriter") {  // the pictures below with typewriter keys
+    pc::keycaps::setStyle(pc::keycaps::Style::Typewriter);
+    --argc;
+    ++argv;
+  }
   if (argc == 3 && std::string(argv[1]) == "--pictures") {
     pc::loadBindings("");
     pc::writePromptPictures(argv[2]);
     return 0;
+  }
+  if (argc >= 4 && std::string(argv[1]) == "--page-pictures") {  // DIR FILE.gsh...: journal pages and layouts
+    pc::loadBindings("");
+    int bad = 0;
+    for (int i = 3; i < argc; ++i) {
+      const std::filesystem::path in{argv[i]};
+      const std::filesystem::path out = std::filesystem::path(argv[2]) / (in.stem().string() + ".png");
+      if (!pc::writePagePicture(in.string(), out.string())) {
+        std::fprintf(stderr, "not a journal page or layout: %s\n", argv[i]);
+        ++bad;
+      }
+    }
+    return bad == 0 ? 0 : 1;
   }
   if (argc == 2 && std::string(argv[1]) == "--list") {
     for (const auto& [name, run] : tests()) {

@@ -43,7 +43,14 @@
      if (!name)
          return;
  
-@@ -172,6 +167,7 @@
+@@ -166,12 +161,14 @@
+         return;
+     }
+     m_file = data;
++    pcPromptSpriteFile(this, data, size);  // PC: pictures with buttons painted in (the journal, the layouts)
+     ShapeFile* shape = (ShapeFile*)m_file;
+     g_pRenderList->Register(*this);
+     m_texture.Set(shape, false);
  }
  
  CSprite::~CSprite() {
@@ -51,7 +58,7 @@
      g_pRenderList->UnRegister(*this);
      if (m_file) {
          TLT_CloseFile(m_file);
-@@ -277,15 +273,28 @@
+@@ -277,15 +274,28 @@
          GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
          GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
          GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
@@ -82,7 +89,7 @@
                  unsigned char r = context->m_color.r;
                  unsigned char g = context->m_color.g;
                  unsigned char b = context->m_color.b;
-@@ -307,6 +316,7 @@
+@@ -307,6 +317,7 @@
                  GXColor4u8(MathFunClamp<int>(r * 2, 0, 255), MathFunClamp<int>(g * 2, 0, 255),
                             MathFunClamp<int>(b * 2, 0, 255), MathFunClamp<int>(a * 2, 0, 255));
                  GXTexCoord2f32(0.0f, 1.0f);
@@ -90,7 +97,7 @@
              } else if (context->m_polygon == 1) {
                  int count = context->m_count;
                  if (context->m_type == 5)
-@@ -315,13 +325,24 @@
+@@ -315,13 +326,24 @@
                      GXBegin(GX_TRIANGLES, GX_VTXFMT0, count);
                  for (int i = 0; i < count; i++) {
                      _spritepolyvert vert = *(_spritepolyvert*)((char*)current->m_data + i * sizeof(_spritepolyvert) + sizeof(DrawContextView));

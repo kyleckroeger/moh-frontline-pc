@@ -18,6 +18,11 @@ struct Image {
 
 enum Arrow { kNoArrow = -1, kUp = 0, kRight = 1, kDown = 2, kLeft = 3 };
 
+// How keys look: the port's keycaps, or (an alternative to show) typewriter keys like the code entry screen's.
+enum class Style { Keycap, Typewriter };
+void setStyle(Style style);
+Style style();
+
 // One key's face: a label, or an arrow, lit (pressed) or not.
 struct Face {
   std::string label;
@@ -33,6 +38,13 @@ Image drawCluster(const Face keys[4], int width, int height);
 
 // A mouse: button 1 left, 2 right, 3 middle, 4 and 5 the side buttons (labelled), 6 wheel up, 7 wheel down.
 Image drawMouse(int button, int width, int height);
+
+// A line of text in the menus' caption style (light, with a dark outline unless `outline` is false), as large as the
+// image's height allows, placed across it by `align` (0 left, 0.5 centred, 1 right).
+Image drawCaption(const std::string& text, int width, int height, float align, bool outline = true);
+
+// Lays src over dst with its top left at (x, y), scaled in opacity.
+void blit(Image& dst, const Image& src, int x, int y, float opacity = 1.0f);
 
 // Whether a font was found for the labels (without one they are left out).
 bool haveFont();

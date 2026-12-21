@@ -2,6 +2,7 @@
 
 #include "bindings.hpp"
 #include "keycaps.hpp"
+#include "page_prompts.hpp"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string_view>
 #include <unordered_map>
@@ -44,6 +46,8 @@ enum Kind {
   kR,
   kKinds,
   kControllerScreen = 100,  // not a prompt: a picture only the controller layout screens show
+  kJournal,                 // a journal page, its A and B buttons painted in (page_prompts.hpp)
+  kLayoutPage,              // a controller layout picture with its buttons' jobs (page_prompts.hpp)
 };
 
 struct SpriteName {
@@ -85,6 +89,7 @@ const char* menuAction(int kind) {
 std::atomic<PromptStyle> g_style{PromptStyle::Automatic};
 std::atomic_bool g_controllerUsed{false};  // the last device used was a controller
 std::atomic<uint64_t> g_controllerScreenMs{0};
+std::atomic<uint64_t> g_layoutPageMs{0};  // a layout picture shown as the keyboard and mouse card
 
 std::unordered_map<const void*, int> g_sprites;  // game thread
 
@@ -215,6 +220,22 @@ keycaps::Face faceFor(int input, bool lit) {
   return face;
 }
 
+// A key's or the mouse's picture at a size.
+keycaps::Image inputPicture(int input, int width, int height) {
+  if (input >= kInputMouse1 && input < kInputWheelUp) {
+    return keycaps::drawMouse(input - kInputMouse1 + 1, width, height);
+  }
+  if (input == kInputWheelUp || input == kInputWheelDown) {
+    return keycaps::drawMouse(input == kInputWheelUp ? 6 : 7, width, height);
+  }
+  return keycaps::drawKey(faceFor(input, false), width, height);
+}
+
+// Keys with long names get wider caps where there is room.
+bool wideCap(int input) {
+  return input != kNoInput && input < kInputMouse1 && arrowOf(input) == keycaps::kNoArrow && capLabel(input).size() > 3;
+}
+
 // The keyboard or mouse picture for a prompt sprite.
 keycaps::Image pictureFor(int kind) {
   const int width = kind == kL || kind == kR ? 176 : 128;
@@ -233,14 +254,7 @@ keycaps::Image pictureFor(int kind) {
     }
     return keycaps::drawCluster(faces, width, 128);
   }
-  const int input = firstInput(menuAction(kind), false);
-  if (input >= kInputMouse1 && input < kInputWheelUp) {
-    return keycaps::drawMouse(input - kInputMouse1 + 1, width, 128);
-  }
-  if (input == kInputWheelUp || input == kInputWheelDown) {
-    return keycaps::drawMouse(input == kInputWheelUp ? 6 : 7, width, 128);
-  }
-  return keycaps::drawKey(faceFor(input, false), width, 128);
+  return inputPicture(firstInput(menuAction(kind), false), width, 128);
 }
 
 // GX_TF_RGBA8: 4x4 tiles of 64 bytes, the 16 AR pairs then the 16 GB pairs.
@@ -290,8 +304,7 @@ keycaps::Image halve(const keycaps::Image& in) {
   return out;
 }
 
-Texture* makeTexture(int kind) {
-  keycaps::Image image = pictureFor(kind);
+std::unique_ptr<Texture> textureOf(keycaps::Image image) {
   auto texture = std::make_unique<Texture>();
   // Square power-of-two pictures get mipmaps, so they stay smooth drawn small; the others are drawn near their size.
   const bool mips = image.width == image.height && image.width >= 32 && (image.width & (image.width - 1)) == 0;
@@ -308,8 +321,90 @@ Texture* makeTexture(int kind) {
                GX_CLAMP, GX_CLAMP, mips ? GX_TRUE : GX_FALSE);
   GXInitTexObjLOD(&texture->obj, mips ? GX_LIN_MIP_LIN : GX_LINEAR, GX_LINEAR, 0.0f, static_cast<float>(levels - 1),
                   0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
-  g_madeTextures.push_back(std::move(texture));
+  return texture;
+}
+
+Texture* makeTexture(int kind) {
+  g_madeTextures.push_back(textureOf(pictureFor(kind)));
   return g_madeTextures.back().get();
+}
+
+// --- Whole pictures with prompts painted in (page_prompts.hpp). ---
+
+struct ShapeFile {
+  const uint8_t* data = nullptr;
+  size_t size = 0;
+};
+std::unordered_map<const void*, ShapeFile> g_files;  // game thread: the journal pages' and layouts' files
+
+struct PageTexture {
+  unsigned version = 0;
+  std::unique_ptr<Texture> texture;  // null: the picture couldn't be made, so the game's shows
+};
+std::unordered_map<const void*, PageTexture> g_pages;
+// Pictures no longer used, kept a while: GX reads a texture when the frame is drawn, after the sprite may be gone.
+std::vector<std::pair<uint64_t, std::unique_ptr<Texture>>> g_retired;
+
+void retire(std::unique_ptr<Texture> texture) {
+  const uint64_t now = SDL_GetTicks();
+  std::erase_if(g_retired, [now](const auto& entry) { return now - entry.first > 3000; });
+  if (texture) {
+    g_retired.emplace_back(now, std::move(texture));
+  }
+}
+
+// The keyboard and mouse card's rows: the jobs the layout pictures name, with the keys bound to them.
+std::vector<pages::CardRow> cardRows() {
+  const auto key = [](const char* action) {
+    const int input = firstInput(action, true);
+    const bool wide = wideCap(input);
+    return inputPicture(input, wide ? pages::kCardKeyWidth : pages::kCardKeyHeight, pages::kCardKeyHeight);
+  };
+  std::vector<pages::CardRow> rows;
+  keycaps::Face move[4];
+  const char* const kMove[4] = {"forward", "strafe_left", "back", "strafe_right"};
+  for (int i = 0; i < 4; ++i) {
+    move[i] = faceFor(firstInput(kMove[i], true), false);
+  }
+  rows.push_back({keycaps::drawCluster(move, pages::kCardKeyHeight * 3 / 2, pages::kCardKeyHeight), "MOVE/STRAFE"});
+  rows.push_back({keycaps::drawMouse(0, pages::kCardKeyHeight, pages::kCardKeyHeight), "LOOK/TURN"});
+  static const struct {
+    const char* action;
+    const char* label;
+  } kRows[] = {
+      {"fire", "FIRE"},           {"aim", "AIM"},
+      {"jump", "JUMP"},           {"crouch", "CROUCH"},
+      {"use", "ACTION"},          {"reload", "RELOAD"},
+      {"melee", "MELEE ATTACK"},  {"grenade", "GRENADE"},
+      {"next_weapon", "NEXT WEAPON"}, {"previous_weapon", "PREV. WEAPON"},
+      {"zoom_in", "SNIPER ZOOM (Aim mode)"}, {"center_view", "CENTER VIEW"},
+      {"hint", "CALL HQ"},        {"pause", "PAUSE"},
+  };
+  for (const auto& row : kRows) {
+    if (std::string_view{row.action} == "zoom_in" && firstInput("zoom_in", true) == kInputWheelUp &&
+        firstInput("zoom_out", true) == kInputWheelDown) {
+      rows.push_back({keycaps::drawMouse(3, pages::kCardKeyHeight, pages::kCardKeyHeight), row.label});
+      continue;
+    }
+    rows.push_back({key(row.action), row.label});
+  }
+  return rows;
+}
+
+// The picture for a journal page or layout, as the prompts are now; null if it can't be made.
+std::unique_ptr<Texture> makePage(int kind, const ShapeFile& file) {
+  keycaps::Image page;
+  if (file.data == nullptr || !pages::decodeShape(file.data, file.size, &page)) {
+    return nullptr;
+  }
+  keycaps::Image out;
+  const bool made =
+      kind == kJournal
+          ? pages::journalPage(page, firstInput("accept", false), firstInput("back", false), inputPicture, wideCap,
+                               &out)
+          : pages::layoutPage(page, cardRows(), "KEYBOARD AND MOUSE",
+                              "Your keys work the same in every layout. Change them in Settings (F1).", &out);
+  return made ? textureOf(std::move(out)) : nullptr;
 }
 
 // "data\MOHFL_exports\X_button.gsh" -> "X_button".
@@ -335,7 +430,7 @@ void replaceAll(std::string& text, std::string_view from, const std::string& to)
 // The text with GameCube buttons named as the keys bound to the same actions.
 std::string substitute(const std::string& text) {
   if (text.find("Press") == std::string::npos && text.find("press") == std::string::npos &&
-      text.find("Button") == std::string::npos) {
+      text.find("Button") == std::string::npos && text.find("Control Pad") == std::string::npos) {
     return {};
   }
   const auto label = [](const char* action, bool play) {
@@ -362,6 +457,14 @@ std::string substitute(const std::string& text) {
     }
   }
   replaceAll(out, "Press +Control Pad Right", "Press " + label("hint", true));
+  // Looking through a sniper scope: "Use +Control Pad to Zoom" (up and down on the pad).
+  if (out.find("Use +Control Pad to Zoom") != std::string::npos) {
+    const int in = firstInput("zoom_in", true), outKey = firstInput("zoom_out", true);
+    const std::string keys = in == kInputWheelUp && outKey == kInputWheelDown
+                                 ? std::string("the Mouse Wheel")
+                                 : label("zoom_in", true) + " and " + label("zoom_out", true);
+    replaceAll(out, "Use +Control Pad to Zoom", "Use " + keys + " to Zoom");
+  }
   // The memory card messages: the menus' A and B.
   const std::string accept = label("accept", false);
   const std::string back = label("back", false);
@@ -449,7 +552,10 @@ bool keyboardPrompts() {
 
 bool controllerScreenShown() {
   const uint64_t at = g_controllerScreenMs.load();
-  return at != 0 && SDL_GetTicks() - at < 300;
+  const uint64_t card = g_layoutPageMs.load();
+  const uint64_t now = SDL_GetTicks();
+  // A layout shown as the keyboard and mouse card says where the keys are itself.
+  return at != 0 && now - at < 300 && !(card != 0 && now - card < 300);
 }
 
 void writePromptPictures(const std::string& dir) {
@@ -471,6 +577,29 @@ void writePromptPictures(const std::string& dir) {
 
 std::string promptTextFor(const std::string& text) { return substitute(text); }
 
+bool writePagePicture(const std::string& shapeFile, const std::string& png) {
+  std::ifstream in(shapeFile, std::ios::binary);
+  const std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  const std::string base{baseName(shapeFile.c_str())};
+  const bool journal = !base.empty() && (base[0] == 'J' || base[0] == 'j');
+  keycaps::Image page, out;
+  if (!pages::decodeShape(data.data(), data.size(), &page)) {
+    return false;
+  }
+  const bool made = journal ? pages::journalPage(page, firstInput("accept", false), firstInput("back", false),
+                                                 inputPicture, wideCap, &out)
+                            : pages::layoutPage(page, cardRows(), "KEYBOARD AND MOUSE",
+                                                "Your keys work the same in every layout. Change them in Settings (F1).",
+                                                &out);
+  if (!made) {
+    return false;
+  }
+  const std::vector<uint8_t> bytes = keycaps::encodePng(out);
+  std::ofstream file(png, std::ios::binary);
+  file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  return static_cast<bool>(file);
+}
+
 }  // namespace pc
 
 using namespace pc;
@@ -486,7 +615,20 @@ extern "C" void pcPromptSprite(const void* sprite, const char* name) {
       return;
     }
   }
-  // The controller layout pictures: Config_1 to Config_6 (and their headers), Contr_1 to Contr_6d.
+  // The journal's pages: J1_1_pg1 to J5_4_pg3.
+  if (base.size() == 8 && base[0] == 'J' && std::isdigit(static_cast<unsigned char>(base[1])) && base[2] == '_' &&
+      std::isdigit(static_cast<unsigned char>(base[3])) && base.substr(4, 3) == "_pg" &&
+      std::isdigit(static_cast<unsigned char>(base[7]))) {
+    g_sprites[sprite] = kJournal;
+    return;
+  }
+  // The controller layouts with their buttons' jobs in the picture: Config_1 to Config_5 (Config_6 is the custom
+  // layouts', whose jobs the screen writes over it).
+  if (base.size() == 8 && base.rfind("Config_", 0) == 0 && base[7] >= '1' && base[7] <= '5') {
+    g_sprites[sprite] = kLayoutPage;
+    return;
+  }
+  // The controller layout pictures: Config_6 (and its headers), Contr_1 to Contr_6d.
   if ((base.rfind("Config_", 0) == 0 && base.size() > 7 && std::isdigit(static_cast<unsigned char>(base[7]))) ||
       (base.rfind("Contr_", 0) == 0 && base.size() > 6 && std::isdigit(static_cast<unsigned char>(base[6])))) {
     g_sprites[sprite] = kControllerScreen;
@@ -495,7 +637,23 @@ extern "C" void pcPromptSprite(const void* sprite, const char* name) {
   g_sprites.erase(sprite);  // a new sprite where a prompt was
 }
 
-extern "C" void pcPromptSpriteGone(const void* sprite) { g_sprites.erase(sprite); }
+extern "C" void pcPromptSpriteFile(const void* sprite, const void* file, int size) {
+  const auto found = g_sprites.find(sprite);
+  if (found == g_sprites.end() || (found->second != kJournal && found->second != kLayoutPage)) {
+    return;
+  }
+  g_files[sprite] = {static_cast<const uint8_t*>(file), static_cast<size_t>(std::max(size, 0))};
+}
+
+extern "C" void pcPromptSpriteGone(const void* sprite) {
+  g_sprites.erase(sprite);
+  g_files.erase(sprite);
+  const auto page = g_pages.find(sprite);
+  if (page != g_pages.end()) {
+    retire(std::move(page->second.texture));
+    g_pages.erase(page);
+  }
+}
 
 extern "C" void pcPromptSpriteLoad(const void* sprite) {
   if (g_sprites.empty()) {
@@ -513,6 +671,22 @@ extern "C" void pcPromptSpriteLoad(const void* sprite) {
     return;
   }
   const unsigned now = version();
+  if (found->second == kJournal || found->second == kLayoutPage) {
+    PageTexture& page = g_pages[sprite];
+    if (page.version != now) {
+      retire(std::move(page.texture));
+      const auto file = g_files.find(sprite);
+      page.texture = file == g_files.end() ? nullptr : makePage(found->second, file->second);
+      page.version = now;
+    }
+    if (page.texture) {
+      if (found->second == kLayoutPage) {
+        g_layoutPageMs = std::max<uint64_t>(1, SDL_GetTicks());
+      }
+      GXLoadTexObj(&page.texture->obj, GX_TEXMAP0);
+    }
+    return;
+  }
   if (g_texturesVersion != now) {
     g_textures.fill(nullptr);
     g_texturesVersion = now;
