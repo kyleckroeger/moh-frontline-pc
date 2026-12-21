@@ -64,6 +64,7 @@ FULL = os.path.join(DIGESTS, "full")
 for _name in sorted(os.listdir(FULL)) if os.path.isdir(FULL) else []:
     if _name.startswith("full_") and _name.endswith(".txt"):
         _level = _name[len("full_"):-len(".txt")]
+        # full_M_S_carry: played with M_(S-1) won before (--route-level M_S_carry)
         ROUTES[_name[:-4]] = ("@tests/parity/full/" + _name, "1_3_carry" if _level == "1_3" else
                               None if _level == "6_1" else _level)
 SKIP = ("D",)

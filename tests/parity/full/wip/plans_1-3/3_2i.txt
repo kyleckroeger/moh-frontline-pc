@@ -1,0 +1,17 @@
+invincible
+# 3_2 (Arnhem): clear the four checkpoints on the main road (each a fuel can: shot, its blast sends 422..425; the
+# fourth completes objective 1), shoot the radio in the last house down sniper alley (sends 6), then the upstairs
+# door (ACTION in trigger 620 sends 7) and the end (trigger 621 sends 68 once all three are done).
+goto -24.9 -63.3 3.9 1.5            # upstairs by the machine gun over the first checkpoint (its gate is shut)
+shoot -34.9 -51.4 0.5 200
+goto 39.7 -22.6 0.3 7
+shoot 39.7 -22.6 0.6 150
+goto -62.7 16.7 0.2 7
+shoot -62.7 16.7 0.5 150
+goto 48.6 64.2 0.2 7
+shoot 48.6 64.2 0.5 150
+goto -81.5 102.6 0.4 5
+shoot -81.5 102.6 0.8 150
+use -88.5 88.2 3.4 0.8
+trigger 621
+wait 3000

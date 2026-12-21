@@ -1,0 +1,51 @@
+# 6_2 Clearing the Path (D-Day 2), with 6_1 won before it (6_2_carry)
+invincible
+range 8                      # little ammunition: not spent on the far ones
+goto 36.8 19.2 -4.6 0.8
+wait 900                     # the trench scene: the barrage throws the player about
+goto 33.1 17.5 -4.6 0.8
+goto 32.7 13.9 -4.6 0.8
+goto 32.1 10.6 -4.8 0.8
+goto 32.5 8.0 -6.3 0.6
+weapon 6                     # the Colt for the barrels: their blast opens the corridor (an invisible block, event 176)
+shoot 33.9 5.9 -6.5 120
+shoot 33.0 4.5 -6.5 120
+wait 300
+goto 32.5 8.0 -6.3 0.6       # the blast throws the player back up the trench
+goto 34.8 6.0 -6.7 0.6
+walk 37.7 5.5 -6.7 0.6
+wait 400                     # trigger 412 sets off a big explosion ahead (message 51, BunkerExplosionBig): it throws the player back
+walk 40.2 5.0 -6.7 0.6
+walk 41.5 5.0 -6.7 0.6
+walk 43.3 4.1 -6.7 0.6       # round the corner at the corridor's end
+walk 42.5 2.2 -6.7 0.6
+walk 40.5 2.0 -6.7 0.6
+walk 40.8 -0.2 -6.7 0.6
+walk 39.6 -2.4 -6.7 0.6
+walk 39.0 -4.3 -6.7 0.6
+walk 36.8 -4.5 -6.7 0.6
+walk 35.2 -5.6 -6.7 0.5
+walk 34.0 -5.8 -6.7 0.5      # past the wooden tubs (DestructableWood), on their south side
+walk 32.7 -5.8 -6.7 0.5
+walk 31.2 -7.1 -7.1 0.4      # Thompson ammunition
+walk 31.6 -3.4 -6.7 0.5
+walk 31.6 -1.5 -6.7 0.5      # the doorway to the machine gun nest
+walk 31.6 -0.8 -6.7 0.3       # in the machine gun nest's doorway, facing in: the soldier behind a body
+look 90                       # (DDay_SoldierWithBodyShield, 31.6,2.6) is in sight; the first hit on him clears the bunker
+until 0 3000
+walk 33.2 2.4 -7.0 0.4       # Thompson ammunition
+walk 31.6 0.0 -6.7 0.5
+walk 31.6 -1.5 -6.7 0.5
+walk 31.6 -3.6 -6.7 0.5
+walk 34.8 -4.0 -6.7 0.5
+walk 36.8 -4.5 -6.7 0.6
+walk 39.0 -4.3 -6.7 0.6
+walk 39.6 -2.4 -6.7 0.6
+walk 42.1 -2.4 -6.7 0.6
+goto 42.1 -3.6 -5.9 0.8
+goto 42.1 -7.8 -3.7 0.8
+goto 47.9 -10.2 1.0 1.0
+goto 51.8 -10.8 1.0 0.6
+shoot 53.2 -10.8 1.4 900
+until 1 600
+goto 63.0 -9.6 1.0 0.6

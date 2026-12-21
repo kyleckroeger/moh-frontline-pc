@@ -1,0 +1,8 @@
+look 0
+wait 20
+look 90
+wait 20
+look 180
+wait 20
+look -90
+wait 20

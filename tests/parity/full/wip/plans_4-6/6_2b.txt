@@ -1,0 +1,15 @@
+walk 32.6 -3.6 -6.7 0.4
+shoot 33.7 -3.7 -6.7 300     # the crates in the way (DestructableWood), with the butt: no ammunition left
+shoot 33.7 -4.6 -6.7 200
+walk 34.8 -3.8 -6.7 0.5
+walk 36.8 -4.3 -6.7 0.6
+walk 39.0 -4.3 -6.7 0.6
+walk 39.6 -2.4 -6.7 0.6
+walk 42.1 -2.4 -6.7 0.6
+goto 42.1 -3.6 -5.9 0.8
+goto 42.1 -7.8 -3.7 0.8
+goto 47.9 -10.2 1.0 1.0
+goto 51.8 -10.8 1.0 0.6
+shoot 53.2 -10.8 1.4 900
+until 1 600
+goto 63.0 -9.6 1.0 0.6

@@ -1,0 +1,15 @@
+# 5_3 (Mission 5 stage 3), with 5_2 won before it (5_3_carry)
+invincible                   # the fallback: the bot dies at the start otherwise
+range 15
+trigger 89                   # the demolition charges (DemoChargePickup, message 5)
+goto -108.0 -676.5 -5.8 0.8
+walk -106.8 -683.5 -5.6 0.5
+trigger 198                  # the first radar room: place a charge (ACTION)
+wait 300
+trigger 201                  # the second radar room
+wait 300
+until 1 1500
+trigger 232                  # the radio (ACTION, message 7)
+until 2 900
+trigger 203                  # the hangar's entrance (messages 8 and 68: the level's end)
+wait 3000

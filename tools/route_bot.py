@@ -3,14 +3,18 @@
 
     python3 tools/route_bot.py make --level 2_1 --exe /mnt/c/.../moh_frontline.exe --disc 'C:\\...\\disc.iso' \\
         --runs /mnt/c/.../bot-runs [--plan FILE] [--template USER] [--name NAME] [--updates N] [--schedule TRACE]
-        [--go-on ROUTE --from UPDATE] [--dump-every N]
+        [--go-on ROUTE --from UPDATE] [--schedule-until UPDATE] [--dump-every N] [--extra OPTIONS]
         The bot plays the level from its start (the boot and menus of the level's decomp route, then the bot) in
         lockstep and writes the route it played: RUNS/NAME/route.txt, its log route.txt.log and the trace.
         It ends when the level is complete (exit 0), or the bot gives up (exit 1: where and why in the log).
         --schedule: the original's trace to load as long as (--dvd-schedule), so the level starts at the update it
         does in Dolphin: the level's parity reference (dolphin-parity/ref/route_LEVEL.txt), or a Dolphin log of an
         earlier bot route. --go-on: play a route made before until UPDATE, the bot from there (with the Dolphin log
-        of that route as the schedule, to go on from where Dolphin and the port still agree).
+        of that route as the schedule, to go on from where Dolphin and the port still agree). The schedule is kept
+        only to where the bot takes over (--from with --go-on, else the menus' end); --schedule-until UPDATE
+        overrides that: a route made before goes on as it was made only with the schedule it was made with (the
+        level's reference and a bot route from the level's start: the update its bot took over, 2938 for most
+        levels; a route made before the cut existed: a large number, no cut).
         Plans used for the parity set are in tests/parity/full/plans.
 
     python3 tools/route_bot.py replay --level 2_1 --exe ... --disc ... --runs ... [--name NAME]
@@ -51,6 +55,10 @@ def decomp_script(level):
         return "research/probes/scripts/m1_opening.txt", None, None
     if level == "1_3":
         return "research/movies/route_carry_1_3.txt", "1_3_carry", "research/probes/levels/level_1_3_carry.cpp"
+    if level.endswith("_carry"):
+        # M_S_carry: level M_S with M_(S-1) won before it (health and ammunition carried, as in the campaign), the
+        # boot and menus of route_M_S and this repo's probe (tests/parity/probes/level_carry.cpp, with defines).
+        return "research/movies/route_%s.txt" % level[:-len("_carry")], level, "@level_carry.cpp"
     return "research/movies/route_%s.txt" % level, level, "research/probes/levels/level_%s.cpp" % level
 
 
@@ -137,7 +145,8 @@ def cmd_make(args):
         # Only to where the bot takes over: after that the reads and long frames are the other route's (its own
         # sound banks, at other times), and would hold the bot's reads for no reason. Its reads then take no time,
         # in the replay too, which reads this copy.
-        until = args.go_from if args.go_on else script_end(os.path.join(run, "prefix.txt"))
+        until = args.schedule_until if args.schedule_until is not None else args.go_from if args.go_on else \
+            script_end(os.path.join(run, "prefix.txt"))
         truncate_schedule(args.schedule, os.path.join(run, "schedule.txt"), until)
         cmd += ["--dvd-schedule", w + "\\schedule.txt"]
     if args.plan:
@@ -150,6 +159,8 @@ def cmd_make(args):
         # Pictures to see what the bot did: RUNS/NAME/frames, every N updates.
         os.makedirs(os.path.join(run, "frames"), exist_ok=True)
         cmd += ["--dump-frames", w + "\\frames", "--dump-every", str(args.dump_every)]
+    if args.extra:
+        cmd += args.extra.split()
     cmd.append(args.disc)
     code, secs = run_game(cmd, run, args.updates / 20.0)
     log = open(os.path.join(run, "route.txt.log")).read().splitlines() if os.path.exists(
@@ -215,11 +226,16 @@ def cmd_dolphin(args):
     subprocess.run([sys.executable, os.path.join(tools, "input_script.py"), route, cpp], check=True, cwd=args.decomp)
     probes = [cpp, "research/probes/clock_probe.cpp", "research/probes/arena_probe.cpp"]
     probe = decomp_script(args.level)[2]
+    defines = []
+    if probe and probe.startswith("@"):
+        probe = os.path.join(ROOT, "tests", "parity", "probes", probe[1:])
+        mission, stage = args.level.split("_")[:2]
+        defines = ["--define", "CARRY_MISSION=" + mission, "--define", "CARRY_STAGE=" + stage]
     if probe:
         probes.append(probe)
     probes.append("research/probes/parity_trace.cpp")
-    subprocess.run([sys.executable, os.path.join(tools, "add_probes.py")] + probes + ["--output", elf], check=True,
-                   cwd=args.decomp)
+    subprocess.run([sys.executable, os.path.join(tools, "add_probes.py")] + probes + ["--output", elf] + defines,
+                   check=True, cwd=args.decomp)
     while dolphin_running():
         print("a Dolphin is running: waiting", flush=True)
         time.sleep(60)
@@ -244,7 +260,8 @@ def cmd_adopt(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("make", "replay", "dolphin", "adopt"))
-    ap.add_argument("--level", required=True, help="MISSION_STAGE, 1_1 to 6_2")
+    ap.add_argument("--level", required=True, help="MISSION_STAGE, 1_1 to 6_2, or MISSION_STAGE_carry: with the "
+                    "level before won, its health and ammunition carried (stage 2 on)")
     ap.add_argument("--name", help="the run's folder name (default bot_LEVEL)")
     ap.add_argument("--exe")
     ap.add_argument("--disc")
@@ -254,7 +271,11 @@ def main():
     ap.add_argument("--updates", type=int, default=150000, help="make: stop after this many frames")
     ap.add_argument("--schedule", help="make: the original's trace to load as long as (--dvd-schedule): the "
                     "level's parity reference (dolphin-parity/ref/route_LEVEL.txt) or a Dolphin log of the route")
+    ap.add_argument("--schedule-until", type=int, help="make: keep the --schedule's reads before this update "
+                    "(default: where the bot takes over)")
     ap.add_argument("--dump-every", type=int, help="make: write a frame every N updates to RUNS/NAME/frames")
+    ap.add_argument("--extra", help="make: more options for the game, as one string (pictures: "
+                    "--dump-every)")
     ap.add_argument("--go-on", help="make: a route made before, played until --from, then the bot")
     ap.add_argument("--from", dest="go_from", type=int, help="make: with --go-on, the update the bot takes over")
     ap.add_argument("--decomp", default=os.path.join(ROOT, "extern", "decomp"), help="the decomp (parity-trace)")

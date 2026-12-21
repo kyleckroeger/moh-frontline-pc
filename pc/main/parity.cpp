@@ -476,6 +476,7 @@ struct BotPad {
 };
 extern "C" int ParityBotPad(unsigned int update, BotPad* pad);
 extern "C" void ParityBotSetPlan(const char* text);
+extern "C" void ParityBotSetFrom(unsigned update);
 
 std::string buttonNames(u16 bits) {
   static const char* kNames[] = {"LEFT", "RIGHT", "DOWN", "UP", "Z", "R", "L", "", "A", "B", "X", "Y", "START"};
@@ -538,23 +539,27 @@ namespace {
 namespace pc {
 
 bool parseRouteLevel(const std::string& text, int* kind, int* mission, int* stage) {
-  if (text == "1_3_carry") {
-    *kind = 2;
-    *mission = 1;
-    *stage = 3;
-    return true;
-  }
+  // M_S_carry (1_3_carry, the first): level M_S with M_(S-1) won before it, so the player comes with that
+  // level's health and ammunition, as in the campaign (tests/parity/probes/level_carry.cpp, the decomp's
+  // level_1_3_carry.cpp).
   int m = 0;
   int s = 0;
   char extra = 0;
-  if (std::sscanf(text.c_str(), "%d_%d%c", &m, &s, &extra) != 2) {
+  bool carry = false;
+  const std::string kCarry = "_carry";
+  std::string level = text;
+  if (level.size() > kCarry.size() && level.compare(level.size() - kCarry.size(), kCarry.size(), kCarry) == 0) {
+    carry = true;
+    level.resize(level.size() - kCarry.size());
+  }
+  if (std::sscanf(level.c_str(), "%d_%d%c", &m, &s, &extra) != 2) {
     return false;
   }
   static constexpr int kStages[8] = {0, 4, 3, 3, 3, 4, 2, 8};  // mission 7: the multiplayer maps
-  if (m < 1 || m > 7 || s < 1 || s > kStages[m]) {
+  if (m < 1 || m > 7 || s < 1 || s > kStages[m] || (carry && (m == 7 || s < 2))) {
     return false;
   }
-  *kind = m == 7 ? 3 : 1;
+  *kind = carry ? 2 : m == 7 ? 3 : 1;
   *mission = m;
   *stage = s;
   return true;
@@ -601,6 +606,7 @@ bool initParity(const Options& options, bool restarted) {
     if (g_botFrom < g_botRecordFrom) {
       g_botFrom = g_botRecordFrom;
     }
+    ParityBotSetFrom(g_botFrom);
     g_botLog = std::fopen((options.bot + ".log").c_str(), "wb");
     if (!options.botPlan.empty()) {
       std::ifstream plan(options.botPlan, std::ios::binary);
@@ -623,7 +629,7 @@ bool initParity(const Options& options, bool restarted) {
   }
   if (!options.routeLevel.empty() &&
       !parseRouteLevel(options.routeLevel, &g_routeKind, &g_routeMission, &g_routeStage)) {
-    std::fprintf(stderr, "--route-level: not MISSION_STAGE (1_2 ... 7_8) or 1_3_carry: %s\n",
+    std::fprintf(stderr, "--route-level: not MISSION_STAGE (1_2 ... 7_8) or MISSION_STAGE_carry: %s\n",
                  options.routeLevel.c_str());
     return false;
   }

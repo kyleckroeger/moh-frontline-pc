@@ -219,7 +219,8 @@ first run (README: Controls).
                      to DIR/pic_B_U.ppm, B counting the program's starts, as the decomp's parity trace
                      prints it from Dolphin (PT_PICTURES; tools/picture_check.py compares them)
   --route-level L    for parity tests: the decomp's level probe: the new game the menus start is level L
-                     (MISSION_STAGE, 7_1 to 7_8 a two-player match, or 1_3_carry)
+                     (MISSION_STAGE, 7_1 to 7_8 a two-player match, or MISSION_STAGE_carry: with the
+                     level before it won, its health and ammunition carried, as 1_3_carry)
   --profile FILE     sample every thread's stack about every millisecond and write where they spend
                      CPU time to FILE at exit (tools/profile_report.py reads it)
   --profile-from N   start sampling at frame N, past loading
@@ -662,7 +663,7 @@ Options parseOptions(int argc, char** argv) {
       int mission = 0;
       int stage = 0;
       if (!parseRouteLevel(o.routeLevel, &kind, &mission, &stage)) {
-        fail("--route-level: not MISSION_STAGE (1_2 ... 7_8) or 1_3_carry: %s", o.routeLevel.c_str());
+        fail("--route-level: not MISSION_STAGE (1_2 ... 7_8) or MISSION_STAGE_carry: %s", o.routeLevel.c_str());
       }
     } else if (arg == "--verbose") {
       o.verbose = true;

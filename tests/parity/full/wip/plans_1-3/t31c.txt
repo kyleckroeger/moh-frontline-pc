@@ -1,0 +1,39 @@
+invincible
+# 3_1 (Nijmegen Bridge): defuse the eight charges under the bridge (EnemyDemoChargeArmed: ACTION inside, message
+# 70 each; objective at 8), light the barrel by the AA gun (BarrelMolotovSwap: ACTION, its blast sends 76 to the
+# gun), then the end (509 sends 7, 310 sends 68). The start is on the embankment's stairs, below the path nodes:
+# walked straight up to the deck.
+walk -27.5 -145 8.5 1
+walk -27.3 -141 10.8 1
+walk -25 -143 11 1
+walk -21.5 -146 13 1
+walk -19.5 -149.3 14.5 1
+walk -16 -152.4 15.5 1
+walk -10 -150 17.5 1
+use 4.0 -64.3 13.0 1.5
+use -0.9 -54.1 11.4 1.5
+use -0.9 -27.8 11.5 1.5
+use -5.7 -17.6 13.0 1.5
+goto -5.4 -19.1 11.6 1.5           # up the stairs west of the girders (triggers 246, 469, 622, 470) to the deck
+walk -9.4 -19.0 12.2 1
+walk -16.0 -16.9 15.0 1
+walk -16.0 -11.7 17.4 1
+walk -9.7 -9.4 18.0 1
+goto 9.2 129.9 18.2 1.5            # along the deck, then down the stairs at the far end (320, 321, 365, 475, 624)
+walk 14.2 132.7 16.4 1
+walk 14.2 138.3 14.7 1
+walk 8.1 139.4 12.3 1
+walk 3.7 139.6 11.8 1
+use 4.0 138.0 13.0 1.5
+use -0.8 148.2 11.5 1.5
+use -0.9 174.5 11.5 1.5
+use -5.2 184.3 11.6 0.5         # the charge at (-5.7,184.8,13.0): reached from the cross walk, within 2 m
+goto 3.7 139.6 11.8 1.5            # back up the same stairs to the deck, then east to the AA gun
+walk 8.1 139.4 12.3 1
+walk 14.2 138.3 14.7 1
+walk 14.2 132.7 16.4 1
+walk 9.2 129.9 18.2 1
+goto 0 232 18.4 2
+walk 0 246 18.4 1
+walk 0 256 18.4 1
+floormap -14 236 40 300 0 25

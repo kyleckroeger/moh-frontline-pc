@@ -14,7 +14,7 @@
  }
  
 +// PC: --route-level, what the decomp's level probes (research/probes/levels) do in both getters: the new
-+// game the menus start is the route's level, a two-player match, or 1_3 with 1_2 won before it.
++// game the menus start is the route's level, a two-player match, or a level with the one before it won (1_3_carry).
 +static void PCRouteLevel(CShellMenu* shell) {
 +    int mission, stage;
 +    const int kind = pcParityRouteLevel(&mission, &stage);
@@ -29,7 +29,7 @@
 +        for (int i = 0; i < 4; i++)
 +            mp->activePlayers[i] = i < 2 ? i : -1;
 +    } else if (kind == 2) {
-+        FinishedLevelView* finished = &shell->m_finished[0][1];
++        FinishedLevelView* finished = &shell->m_finished[mission - 1][stage - 2];
 +        finished->health = 100.0f;
 +        for (int i = 0; i < 45; i++)
 +            finished->ammo[i] = 20;

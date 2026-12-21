@@ -1,0 +1,53 @@
+# 2_1: Corporal Barnes blows up the tanks along his path of checkpoints (the BuddyCheckpoint* triggers, the
+# checkpoint in their ID), going on while the player's checkpoint is past his: advance triggers set it as the player
+# reaches them, and the zones ahead start the next. Then the matches, the haystack set alight, and out
+# through the city gates. So the bot keeps a little ahead: to each of his stops in turn
+# (taking the advance triggers there), waiting there for him a while.
+trigger 344                         # the windmill: Conner's scene (checkpoint 11)
+wait 400
+trigger 531                         # advance 10
+await 13.6 24.2 -38.8 8 55 2500
+trigger 512                         # advance 11
+await -6.1 86.5 -39.8 8 55 2500     # stop 11
+trigger 474                         # advance 12
+await -4.3 123.9 -39.8 8 55 2500    # stop 12
+goto -10.0 140.0 -42.9 3            # 13: tank 1
+await -4.9 152.0 -39.8 8 55 2500    # stop 14
+goto -59.7 167.1 -42.9 2            # 15
+await -59.7 167.1 -38.8 8 55 2500
+trigger 330                         # advance 16
+trigger 479                         # advance 17
+await -140.6 208.9 -38.8 8 55 2500  # stop 17
+goto -140.6 208.9 -42.9 2           # 18: tank 2
+goto -180.0 191.9 -42.9 3
+await -180.0 191.9 -38.8 8 55 2500  # stop 19
+trigger 483                         # advance 20
+goto -233.8 155.9 -42.9 3
+await -233.8 155.9 -38.8 8 55 2500  # stop 20
+trigger 485                         # advance 21
+trigger 70                          # the matches by his next stop (M2_1_Matches): "Find Kerosene"
+goto -287.1 207.1 -42.9 3
+await -287.1 207.1 -38.8 8 55 2500  # stop 21
+trigger 487                         # advance 22
+goto -324.6 169.0 -42.9 3
+await -324.6 169.0 -38.8 8 55 2500  # stop 22
+goto -322.9 94.0 -42.9 3            # 23: tank 3
+await -322.9 94.0 -38.8 8 55 2500   # stop 24
+trigger 489                         # advance 25
+goto -366.3 102.1 -42.9 3
+await -366.3 102.1 -38.8 8 55 2500  # stop 25
+trigger 569                         # advance 26
+goto -414.4 75.6 -42.9 3
+await -414.4 75.6 -38.8 8 55 2500   # stop 26
+goto -513.3 179.2 -42.9 3           # 27: tank 4
+await -513.3 179.2 -38.8 8 55 2500  # stop 28
+goto -469.6 303.7 -42.9 3
+await -469.6 303.7 -38.8 8 55 2500  # stop 29
+trigger 331                         # advance 30
+goto -604.5 474.3 -42.9 3           # 31: tank 6
+await -604.5 474.3 -38.8 8 55 2500  # stop 32
+use -573.9 533.0 -42.9 2.0          # set the haystack alight (BurningWindmill_HayStack, ACTION): the distraction
+wait 300
+trigger 553                         # by the city gates
+trigger 271                         # through them: the level's end (68)
+wait 3000
