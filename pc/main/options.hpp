@@ -24,6 +24,7 @@ struct Options {
   std::string audioOutput;   // shared, exclusive or sdl; empty: settings.ini's, else shared
   std::string restartState;  // the block the last run left (restart.cpp)
   bool restartSupervised = false;  // a test run's first process started this one and waits for it
+  unsigned long long restartHandover = 0;  // the event the process before waits on to close its window (restart.cpp)
   std::string presses;       // scripted input (keyboard.hpp)
   int dumpEvery = 60;
   int exitAfter = 0;  // frames; 0 runs until the window closes

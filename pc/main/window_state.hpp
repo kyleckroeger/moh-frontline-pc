@@ -25,6 +25,9 @@ void setWindowFullscreen(bool on);
 // At exit.
 void saveWindowSettings();
 
+// The game window's HWND, or null without one (headless).
+void* windowNativeHandle();
+
 // For tests (--window-test): from frame `start`, toggles full screen as Alt+Enter does, minimises and restores
 // without taking focus, and checks frames keep coming. Prints each step; false when it's done.
 bool windowTestStep(int frame, int start);

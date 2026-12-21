@@ -409,6 +409,8 @@ Options parseOptions(int argc, char** argv) {
       o.restartState = value();
     } else if (arg == "--restart-supervised") {  // internal: restart.cpp passes it in test runs
       o.restartSupervised = true;
+    } else if (arg == "--restart-handover") {  // internal: restart.cpp passes it to a player's next process
+      o.restartHandover = std::strtoull(value(), nullptr, 10);
     } else if (arg == "--headless") {
       o.headless = true;
     } else if (arg == "--fullscreen") {
