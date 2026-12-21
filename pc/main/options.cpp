@@ -436,9 +436,10 @@ Options parseOptions(int argc, char** argv) {
       }
     } else if (arg == "--window-size") {
       const std::string size = value();  // NOLINT
+      // Up to 16384, the largest picture graphics cards draw (larger ones abort in the graphics library).
       if (std::sscanf(size.c_str(), "%dx%d", &o.windowWidth, &o.windowHeight) != 2 || o.windowWidth < 64 ||
-          o.windowHeight < 64) {
-        fail("--window-size: not WIDTHxHEIGHT: %s", size.c_str());
+          o.windowHeight < 64 || o.windowWidth > 16384 || o.windowHeight > 16384) {
+        fail("--window-size: not WIDTHxHEIGHT, 64 to 16384 each: %s", size.c_str());
       }
     } else if (arg == "--backend") {
       o.backend = value();

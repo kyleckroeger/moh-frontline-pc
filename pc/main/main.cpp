@@ -49,6 +49,7 @@
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/vi.h>
 #include <dolphin/os.h>
+#include <pc/dvd.h>
 #include <pc/gx.h>
 #include <pc/os.h>
 #include <pc/vi.h>
@@ -226,12 +227,33 @@ int presentRate(SDL_Window* window, int fps) {
   return mode != nullptr && mode->refresh_rate > 0.0f ? static_cast<int>(std::lround(mode->refresh_rate)) : 60;
 }
 
+bool g_interactive = false;  // a player's run: dialogs may open
+
+// A read from the disc image failed: it is cut short or damaged (a first run's check would have said so, unless the
+// player chose to play anyway). The game has no way on from it, so the port says so and stops, rather than the game
+// going on with data that isn't there and crashing. On Aurora's disc thread.
+void discReadFailed(u32 offset, s32 length, s32 result) {
+  char message[512];
+  std::snprintf(message, sizeof message,
+                "The game can't read the disc image %s (a read of %d bytes at 0x%x in a file gave %d). It may be cut "
+                "short or damaged: dump the disc again (Dolphin's Verify checks an image).",
+                g_options.disc.c_str(), static_cast<int>(length), static_cast<unsigned>(offset), static_cast<int>(result));
+  std::fprintf(stderr, "%s\n", message);
+  pc::flushLog(500);
+  if (g_interactive) {
+    MessageBoxA(nullptr, message, "Medal of Honor Frontline", MB_OK | MB_ICONERROR);
+  }
+  std::fflush(nullptr);
+  std::_Exit(2);
+}
+
 void openDisc(const std::string& path) {
   if (!aurora_dvd_open(path.c_str())) {
     std::fprintf(stderr, "not a disc image Aurora can read: %s\n", path.c_str());
     quit(2);
   }
   DVDInit();
+  pcDVDSetReadFailedHook(discReadFailed);
   const DVDDiskID* id = DVDGetCurrentDiskID();
   if (std::memcmp(id->gameName, "GMFE", 4) != 0 || std::memcmp(id->company, "69", 2) != 0) {
     std::fprintf(stderr, "this disc is %.4s%.2s; the game needs Medal of Honor: Frontline (USA), GMFE69\n",
@@ -406,6 +428,7 @@ int main(int argc, char** argv) {
   const bool interactive = !g_options.headless && !g_options.lockstep && g_options.presses.empty() &&
                            g_options.inputScript.empty() && g_options.windowTest == 0;
   pc::setCrashReport(pc::logDir(), interactive);
+  g_interactive = interactive;
   pc::settings().load(userDir / "settings.ini");
   pc::SettingsModel& model = pc::userSettings();
   model.load(&pc::settings());

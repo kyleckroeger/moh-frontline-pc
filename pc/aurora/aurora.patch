@@ -434,11 +434,35 @@ index 0806828..4d74d32 100644
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
  
+diff --git a/lib/card/CardGciFolder.cpp b/lib/card/CardGciFolder.cpp
+index 00ff828..5ceb0e8 100644
+--- a/lib/card/CardGciFolder.cpp
++++ b/lib/card/CardGciFolder.cpp
+@@ -616,7 +616,8 @@ const std::filesystem::path& CardGciFolder::cardFilename() const { return g_card
+ ECardResult CardGciFolder::getError() const { return m_error; }
+ 
+ ProbeResults CardGciFolder::probeCardFile(const std::filesystem::path& filename) {
+-  if (!std::filesystem::exists(filename) || !std::filesystem::is_directory(filename))
++  std::error_code error;  // a folder the player can't read is no card, rather than an exception
++  if (!std::filesystem::is_directory(filename, error))
+     return {ECardResult::NOCARD, 0, 0};
+   return {ECardResult::READY, static_cast<uint32_t>(ECardSize::Card2043Mb), BlockSize};
+ }
 diff --git a/lib/dolphin/card.cpp b/lib/dolphin/card.cpp
-index 24b537e..c87a7f9 100644
+index 24b537e..d1f2a9b 100644
 --- a/lib/dolphin/card.cpp
 +++ b/lib/dolphin/card.cpp
-@@ -519,6 +519,8 @@ s32 CARDFastOpen(const s32 chan, const s32 fileNo, CARDFileInfo* fileInfo) {
+@@ -169,7 +169,8 @@ bool aurora_card_raw_insert(const char* imagePath, const void* gci, const size_t
+   aurora::card::CardRawFile card;
+   const auto path = aurora::io::fs_path_from_string(imagePath);
+   if (!card.open(path)) {
+-    if (std::filesystem::exists(path)) {
++    std::error_code existsError;
++    if (std::filesystem::exists(path, existsError) || existsError) {
+       return false;
+     }
+     if (card.format(aurora::card::ECardSlot::SlotA) != aurora::card::ECardResult::READY) {
+@@ -519,6 +520,8 @@ s32 CARDFastOpen(const s32 chan, const s32 fileNo, CARDFileInfo* fileInfo) {
    const auto res = card->openFile(fileNo, handle);
    if (res == aurora::card::ECardResult::READY)
      CopyKabuFileHandleToDolphin(chan, handle, fileInfo);
@@ -1808,7 +1832,7 @@ index a49f144..bbe7f73 100644
  
  } // namespace aurora::gfx::detail
 diff --git a/lib/gfx/pipeline_cache.cpp b/lib/gfx/pipeline_cache.cpp
-index 46a9903..b40cced 100644
+index 46a9903..b0b6107 100644
 --- a/lib/gfx/pipeline_cache.cpp
 +++ b/lib/gfx/pipeline_cache.cpp
 @@ -13,6 +13,7 @@
@@ -1972,6 +1996,15 @@ index 46a9903..b40cced 100644
    ret = sqlite::exec(g_pipelineCacheDb, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
    if (ret != SQLITE_OK) {
      Log.error("Failed to set pipeline cache pragmas: {}", sqlite3_errmsg(g_pipelineCacheDb));
+@@ -794,7 +875,7 @@ INSERT INTO aurora_schema VALUES ({});)",
+   }
+ 
+   ret = sqlite3_prepare_v3(g_pipelineCacheDb,
+-                           "SELECT config, first_frame_used FROM pipeline_cache "
++                           "SELECT config, first_frame_used, hash FROM pipeline_cache "
+                            "WHERE type = ? AND config_version = ? "
+                            "ORDER BY first_frame_used ASC, rowid ASC",
+                            -1, SQLITE_PREPARE_PERSISTENT, &g_pipelineCacheLoadStmt, nullptr);
 @@ -960,17 +1041,16 @@ static void pipeline_worker() {
    tracy::SetThreadName("Pipeline compilation thread");
  #endif
@@ -2010,7 +2043,39 @@ index 46a9903..b40cced 100644
      }
      if (!g_hasPipelineThread) {
        g_pipelinesPerFrame += std::max(1u, pipelineCount);
-@@ -1146,7 +1225,11 @@ void initialize_pipeline_cache() {
+@@ -1016,6 +1095,7 @@ static size_t load_pipeline_cache_entries(ShaderType type, uint32_t configVersio
+   }
+ 
+   size_t acceptedRows = 0;
++  size_t damagedRows = 0;
+   while ((ret = sqlite3_step(g_pipelineCacheLoadStmt)) == SQLITE_ROW) {
+     const auto* configBlob = static_cast<const uint8_t*>(sqlite3_column_blob(g_pipelineCacheLoadStmt, 0));
+     const auto configSize = sqlite3_column_bytes(g_pipelineCacheLoadStmt, 0);
+@@ -1029,6 +1109,13 @@ static size_t load_pipeline_cache_entries(ShaderType type, uint32_t configVersio
+     if (config.version != configVersion) {
+       continue;
+     }
++    // A row is keyed by its config's hash. One whose config no longer hashes to it was damaged on disk, and
++    // building a pipeline from a damaged config can stop the game (an invalid TEV argument is fatal).
++    const auto storedHash = static_cast<PipelineRef>(sqlite3_column_int64(g_pipelineCacheLoadStmt, 2));
++    if (xxh3_hash(config, static_cast<HashType>(type)) != storedHash) {
++      ++damagedRows;
++      continue;
++    }
+ 
+     remember_pipeline_config(type, config, firstFrameUsed, false);
+     ++acceptedRows;
+@@ -1039,6 +1126,9 @@ static size_t load_pipeline_cache_entries(ShaderType type, uint32_t configVersio
+     pipeline_cache_abort();
+   }
+ 
++  if (damagedRows != 0) {
++    Log.warn("Skipped {} damaged pipeline cache rows", damagedRows);
++  }
+   sqlite3_reset(g_pipelineCacheLoadStmt);
+   sqlite3_clear_bindings(g_pipelineCacheLoadStmt);
+   return acceptedRows;
+@@ -1146,7 +1236,11 @@ void initialize_pipeline_cache() {
      g_hasPipelineThread = false;
    } else {
      g_hasPipelineThread = true;
@@ -2023,7 +2088,7 @@ index 46a9903..b40cced 100644
    }
  
    const size_t loadedCount = load_pipeline_cache();
-@@ -1165,7 +1248,10 @@ void shutdown_pipeline_cache() {
+@@ -1165,7 +1259,10 @@ void shutdown_pipeline_cache() {
      g_pipelineThreadEnd = true;
      g_pipelineQueueCv.notify_all();
      g_pipelineReadyCv.notify_all();
@@ -2035,7 +2100,7 @@ index 46a9903..b40cced 100644
    }
    g_hasPipelineThread = false;
  
-@@ -1204,6 +1290,7 @@ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
+@@ -1204,6 +1301,7 @@ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
    std::lock_guard guard{g_pipelineMutex};
    const auto it = g_pipelines.find(ref);
    if (it == g_pipelines.end() || !it->second.main) {
@@ -2043,7 +2108,7 @@ index 46a9903..b40cced 100644
      return false;
    }
    pipeline = it->second;
-@@ -1211,3 +1298,30 @@ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
+@@ -1211,3 +1309,30 @@ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
  }
  
  } // namespace aurora::gfx
@@ -2928,6 +2993,20 @@ index bccde64..67ff543 100644
 +  return range;
  }
  } // namespace aurora::gx
+diff --git a/lib/input/profiles.cpp b/lib/input/profiles.cpp
+index 05a4a99..21345de 100644
+--- a/lib/input/profiles.cpp
++++ b/lib/input/profiles.cpp
+@@ -924,7 +924,8 @@ bool load_profiles(const std::filesystem::path& path) {
+   preferences = {{{PortAssignment::Auto}, {}, {}, {}}};
+   assigned = {};
+   ++generation;
+-  if (!std::filesystem::exists(path / "input.json")) {
++  std::error_code existsError;  // a folder the player can't read throws otherwise
++  if (!std::filesystem::exists(path / "input.json", existsError)) {
+     std::vector<std::filesystem::path> migrated;
+     migration.emplace();
+     detail::migrate_legacy(path, migrated, *migration);
 diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
 index 97f886f..056bc6c 100644
 --- a/lib/webgpu/gpu.cpp

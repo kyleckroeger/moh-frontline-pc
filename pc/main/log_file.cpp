@@ -204,9 +204,13 @@ void startLog(const std::filesystem::path& userDir, bool append) {
   if (LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
     std::string line = "command line:";
     for (int i = 0; i < argc; ++i) {
-      char arg[1024];
-      WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, arg, sizeof arg, nullptr, nullptr);
-      line += std::string(" \"") + arg + "\"";
+      // Any length: a path can be longer than MAX_PATH, and each character up to 3 bytes.
+      const int n = WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, nullptr, 0, nullptr, nullptr);
+      std::string arg(n > 0 ? n - 1 : 0, '\0');
+      if (n > 0) {
+        WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, arg.data(), n, nullptr, nullptr);
+      }
+      line += " \"" + arg + "\"";
     }
     LocalFree(argv);
     logOnly("%s", line.c_str());

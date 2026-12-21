@@ -1415,7 +1415,8 @@ void initSmoothView(int fps, bool latency, const SmoothMotion& motion) {
     g_testObjects = motion.testObjects;
     g_testCamera = motion.testCamera;
     g_testTurn = motion.testTurn;
-    std::filesystem::create_directories(g_testDir);
+    std::error_code ec;
+    std::filesystem::create_directories(g_testDir, ec);  // if it can't be made, the log below says so
     const auto path = (g_testDir / "blend_test.csv").string();
     g_testLog = std::fopen(path.c_str(), "w");
     if (g_testLog == nullptr) {

@@ -242,8 +242,13 @@ Nod openDisc(const std::string& path, std::string* problem) {
   options.preloader_threads = 2;  // decompresses ahead of the hash in RVZ and other compressed formats
   NodHandle* raw = nullptr;
   if (nod_disc_open(path.c_str(), &options, &raw) != NOD_RESULT_OK) {
-    *problem = "This file isn't a disc image the game can read (" + nodError() +
-               "). Disc images are .iso, .gcm or .rvz files, or another format Dolphin writes.";
+    const std::string why = nodError();
+    if (why.find("(os error") != std::string::npos) {  // Windows wouldn't open it: in use, or not allowed
+      *problem = "The game can't open the disc image (" + why + ").";
+    } else {
+      *problem = "This file isn't a disc image the game can read (" + why +
+                 "). Disc images are .iso, .gcm or .rvz files, or another format Dolphin writes.";
+    }
     return nullptr;
   }
   return Nod{raw};

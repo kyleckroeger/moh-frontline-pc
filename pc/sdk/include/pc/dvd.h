@@ -22,6 +22,11 @@ void pcDVDSetParityHooks(OSTime (*due)(u32 read), void (*ended)(void));
  * where it starts on the disc and its length. NULL: none. */
 void pcDVDSetIssueHook(void (*issued)(u32 offset, u32 length));
 
+/* Called when a read fails or brings less than the file has there (the disc image is cut short or damaged): where
+ * it was in the file, its length and Aurora's result. On Aurora's disc thread; the game's callback runs after it
+ * returns. NULL: none. */
+void pcDVDSetReadFailedHook(void (*failed)(u32 offset, s32 length, s32 result));
+
 /* Posts the interrupts of the held reads whose time has come, oldest first. */
 void pcDVDReleaseHeld(void);
 

@@ -24,6 +24,7 @@
 #include <pc/dvd.h>
 #include <pc/os.h>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -37,6 +38,8 @@ struct Read {
   u64 serial = 0;
   void* addr = nullptr;  // where Aurora's worker writes it
   s32 length = 0;
+  s32 offset = 0;      // in the file
+  u32 fileLength = 0;
   bool completed = false;  // Aurora is done; the interrupt hasn't run yet
   s32 result = 0;
 };
@@ -66,6 +69,7 @@ struct Delivery {
 OSTime (*g_parityDue)(u32 read) = nullptr;
 void (*g_parityEnded)(void) = nullptr;
 void (*g_issued)(u32 offset, u32 length) = nullptr;
+void (*g_readFailed)(u32 offset, s32 length, s32 result) = nullptr;
 std::deque<Delivery*> g_held;  // finished reads whose interrupt waits for g_parityDue; under g_lock
 u32 g_released = 0;            // reads whose interrupt has been posted
 
@@ -119,12 +123,23 @@ void deliver(void* arg) {
 // DVDCancel retires a queued read.
 void completed(s32 result, DVDFileInfo* fileInfo) {
   u64 serial;
+  bool failed = false;
+  s32 offset = 0;
+  s32 length = 0;
   {
     std::lock_guard lk{g_lock};
     auto it = reads().find(fileInfo);
     if (it == reads().end()) {
       return;
     }
+    // A disc never fails to read: only a disc image cut short or damaged does, and the game, which has nothing for
+    // it, would go on with data that isn't there. A read that runs past the file's end comes back short (the game
+    // rounds lengths up to 32 bytes); one that brings less than the file has there, or an error, has failed.
+    const Read& r = it->second;
+    const s64 there = std::min<s64>(r.length, static_cast<s64>(r.fileLength) - r.offset);
+    failed = result != DVD_RESULT_CANCELED && (result < 0 || result < there);
+    offset = r.offset;
+    length = r.length;
     if (!it->second.completed && --g_statOutstanding == 0) {
       g_statBusy += std::chrono::steady_clock::now() - g_statBusySince;
     }
@@ -135,6 +150,9 @@ void completed(s32 result, DVDFileInfo* fileInfo) {
       g_held.push_back(new Delivery{fileInfo, serial});
       g_lastPosted = serial;
     }
+  }
+  if (failed && g_readFailed != nullptr) {
+    g_readFailed(static_cast<u32>(offset), length, result);
   }
   if (g_parityDue != nullptr && pcOSIsLockstep()) {
     g_posted.notify_all();
@@ -176,6 +194,8 @@ void pcDVDReleaseHeld(void) {
 
 void pcDVDSetIssueHook(void (*issued)(u32 offset, u32 length)) { g_issued = issued; }
 
+void pcDVDSetReadFailedHook(void (*failed)(u32 offset, s32 length, s32 result)) { g_readFailed = failed; }
+
 void pcDVDSetParityHooks(OSTime (*due)(u32 read), void (*ended)(void)) {
   g_parityDue = due;
   g_parityEnded = ended;
@@ -197,7 +217,7 @@ BOOL pcDVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offse
     if (it != reads().end() && !it->second.completed) {
       --g_statOutstanding;  // superseded
     }
-    reads()[fileInfo] = Read{callback, serial, addr, length};
+    reads()[fileInfo] = Read{callback, serial, addr, length, offset, fileInfo->length};
     if (g_statOutstanding++ == 0) {
       g_statBusySince = std::chrono::steady_clock::now();
     }

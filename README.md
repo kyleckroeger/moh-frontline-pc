@@ -220,6 +220,7 @@ Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the f
 | File | |
 |---|---|
 | `USA\Card A` | the memory card: your saved games |
+| `USA\Card A\_deleted` | saves the game deleted or saved over, kept in case one is wanted back |
 | `settings.ini` | settings (above) |
 | `bindings.ini` | keys and mouse buttons |
 | `logs\moh_frontline.log` | the log of the last run; `moh_frontline.1.log` to `.4.log` are the runs before it |
@@ -325,6 +326,7 @@ The cursor is captured while the game window has focus and you're playing. It's 
 | `tools/picture_check.py` | Compares the frames the player sees at chosen updates of the parity routes with the original's in Dolphin (see Pictures and sound against the original) |
 | `tools/sound_check.py` | Compares which sounds start and stop, with pitch, volume and pan, update by update, with the original's in Dolphin (the same section) |
 | `tools/golden.py` | Plays every campaign level with a fixed script and checks that game state stays the same, frame by frame, against `tests/golden` (see below) |
+| `tools/bad_input_check.py` | Feeds the game bad inputs that once crashed it (a disc image cut short or locked, a damaged shader cache, a user folder it can't write at a level's end, bad options) and checks each ends in a message, not a crash |
 | `tests/golden` | The golden fingerprints: per level, hashes of game state from a lockstep run (no game data) |
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |

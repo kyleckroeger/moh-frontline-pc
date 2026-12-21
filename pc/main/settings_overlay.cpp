@@ -942,7 +942,8 @@ void initOverlay(SDL_Window* window, const OverlayOptions& options) {
     SDL_AddEventWatch(watchKeys, nullptr);
   }
   if (!options.dumpDir.empty()) {
-    std::filesystem::create_directories(options.dumpDir);
+    std::error_code ec;
+    std::filesystem::create_directories(options.dumpDir, ec);  // not a crash if it can't be made: no pictures then
     ImGuiContext* previous = ImGui::GetCurrentContext();
     g_testContext = ImGui::CreateContext();
     ImGui::SetCurrentContext(g_testContext);

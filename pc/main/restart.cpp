@@ -113,7 +113,6 @@ extern "C" {
 void* pcRestartBlock(void) { return g_block; }
 
 void pcRestartGame(void) {
-  std::FILE* f = std::fopen(g_statePath.c_str(), "wb");
   Trailer trailer{};
   std::memcpy(trailer.magic, kTrailerMagic, sizeof kTrailerMagic);
   if (g_countersNow != nullptr) {
@@ -123,12 +122,37 @@ void pcRestartGame(void) {
     trailer.logWallMs = now.logWallMs;
     trailer.logCpuMs = now.logCpuMs;
   }
-  const bool saved = f != nullptr && std::fwrite(g_block, 1, sizeof g_block, f) == sizeof g_block &&
-                     std::fwrite(&trailer, 1, sizeof trailer, f) == sizeof trailer;
-  if (f == nullptr || std::fclose(f) != 0 || !saved) {
-    std::fprintf(stderr, "can't write %s: %s\n", g_statePath.c_str(), std::strerror(errno));
-    std::fflush(nullptr);
-    std::_Exit(1);
+  // In the user folder; if that can't be written (read-only, full), in the temporary folder, so that a level's end
+  // never quits the game.
+  const auto write = [&](const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    const bool saved = f != nullptr && std::fwrite(g_block, 1, sizeof g_block, f) == sizeof g_block &&
+                       std::fwrite(&trailer, 1, sizeof trailer, f) == sizeof trailer;
+    if (f == nullptr || std::fclose(f) != 0 || !saved) {
+      std::fprintf(stderr, "can't write %s: %s\n", path.c_str(), std::strerror(errno));
+      if (f != nullptr) {  // a part written: not a state to start from
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+      }
+      return false;
+    }
+    return true;
+  };
+  if (!write(g_statePath)) {
+    std::error_code ec;
+    const std::string temp =
+        (std::filesystem::temp_directory_path(ec) / ("moh_frontline_restart_" + std::to_string(GetCurrentProcessId()) +
+                                                     ".bin")).string();
+    if (ec || !write(temp)) {
+      std::fflush(nullptr);
+      if (!g_supervise && !g_supervised) {
+        const std::string message = "The game can't go on to the next level: it can't write " + g_statePath +
+                                    " or a file in the temporary folder. Is the disk full?";
+        MessageBoxA(nullptr, message.c_str(), "Medal of Honor Frontline", MB_OK | MB_ICONERROR);
+      }
+      std::_Exit(1);
+    }
+    g_statePath = temp;
   }
   std::fflush(nullptr);
   if (g_supervised) {

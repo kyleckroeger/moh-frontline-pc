@@ -90,6 +90,17 @@ void collect() {
   writePpm(g_directory / name, rgba, g_width, g_height);
 }
 
+// The folder for the pictures: false, having said why, if it can't be made (no pictures are written then).
+bool makeDirectory(const std::filesystem::path& directory) {
+  std::error_code ec;
+  std::filesystem::create_directories(directory, ec);
+  if (ec) {
+    std::fprintf(stderr, "--dump-frames: can't make %s: %s\n", directory.string().c_str(), ec.message().c_str());
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 void initFrameDump(const std::string& directory, int every) {
@@ -97,7 +108,9 @@ void initFrameDump(const std::string& directory, int every) {
     return;
   }
   g_directory = directory;
-  std::filesystem::create_directories(g_directory);
+  if (!makeDirectory(g_directory)) {
+    return;
+  }
   g_every = every;
   g_stream = AuroraReadbackCreateStream();
 }
@@ -123,7 +136,9 @@ void initPictureDump(const std::string& directory, const std::vector<unsigned>& 
     return;
   }
   g_directory = directory;
-  std::filesystem::create_directories(g_directory);
+  if (!makeDirectory(g_directory)) {
+    return;
+  }
   g_pictureUpdates = updates;
 }
 
