@@ -361,8 +361,6 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setAspect(pc::parseAspect(value) == 1);
   } else if (key == "hud") {
     pc::setHudEdges(pc::parseHud(value) != 0);
-  } else if (key == "wide_pass") {
-    pc::setWidePass(pc::resolveWidePass(pc::parseWidePass(value)));
   } else if (key == "pause_on_focus_loss") {
     pc::setFocusPause(on);
   } else if (key == "fps_counter") {
@@ -549,7 +547,7 @@ int main(int argc, char** argv) {
   }
   pc::setHudEdges(g_options.hud == 1);
   if (g_options.widePass < 0) {
-    g_options.widePass = settingsChoice("wide_pass", pc::parseWidePass, 2);
+    g_options.widePass = 1;  // the sides always drawn in full; settings.ini's old wide_pass is ignored
   }
   pc::initWidePass(pc::resolveWidePass(g_options.widePass));  // it runs only while the picture fills a wider or taller window
   pc::initWideStats(g_options.wideStats);

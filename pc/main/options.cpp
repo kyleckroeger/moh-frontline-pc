@@ -51,9 +51,9 @@ first run (README: Controls).
                      the HUD keep the game's shape). Only the picture changes, never the game. Also set
                      by aspect = A in settings.ini
   --wide-pass auto|on|off with --aspect fill: draw what the game's own culling leaves out at the sides
-                     of a wider screen, from a throw-away pass the game never sees. auto (the default)
-                     turns it on with 6 or more logical cores, off with fewer. Also set by
-                     wide_pass = auto|on|off in settings.ini
+                     of a wider screen, from a throw-away pass the game never sees. on is the default;
+                     off and auto (on with 6 or more logical cores, off with fewer) are for tests and
+                     benchmarks
   --hud H            with --aspect fill, where the HUD goes on a wider screen: edges (the compass at the
                      left edge, the ammo at the right; the default) or center (where they are in the
                      game's shape). Also set by hud = H in settings.ini
@@ -162,9 +162,9 @@ first run (README: Controls).
                      through their bindings: FRAME:key=NAME (R, Left Ctrl, Mouse1, Wheel Up...), and
                      move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down),
                      and drive the settings overlay: FRAME:ui=ACTION (open, close, tab:Video, click:X/Y,
-                     set:KEY=VALUE, rebind:play.reload:0, hear:KEY, clear:play.reload:1, reset-keys,
-                     reset-settings, dump; see settings_overlay.hpp). @FILE reads the list from FILE,
-                     items on lines or separated by commas
+                     set:KEY=VALUE, game:OPTION=VALUE, rebind:play.reload:0, hear:KEY,
+                     clear:play.reload:1, reset-keys, reset-settings, dump; see settings_overlay.hpp).
+                     @FILE reads the list from FILE, items on lines or separated by commas
   --ui-dump DIR      for tests: draw the settings overlay (F1) in software over the frames --dump-frames
                      writes, into DIR as ui_FRAME.png at 1920x1080, so it can be tested with --headless
   --level L          for tests: skip the intro movies and menus and start campaign level L: 1 to 19 in

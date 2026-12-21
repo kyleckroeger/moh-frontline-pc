@@ -32,7 +32,7 @@ struct Options {
   int renderHeight = -1;  // the 3D picture's height in pixels; 0: the window's; -1: settings.ini, else 0
   int aspect = -1;        // the picture's shape: 0 original, 1 fill; -1: settings.ini, else original
   int hud = -1;           // with aspect fill, the HUD: 0 centred, 1 at the edges; -1: settings.ini, else edges
-  int widePass = -1;      // with aspect fill, complete the sides (wide_pass.cpp): 1 on, 0 off; -1: settings.ini, else on
+  int widePass = -1;      // with aspect fill, complete the sides (wide_pass.cpp): 1 on, 0 off; -1: on
   std::string wideStats;  // --wide-stats FILE
   int windowWidth = 0;    // the window's size (or with --headless the picture's); 0: the default
   int windowHeight = 0;

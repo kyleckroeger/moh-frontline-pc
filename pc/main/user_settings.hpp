@@ -90,4 +90,9 @@ class SettingsModel {
 // The game's settings.
 SettingsModel& userSettings();
 
+// The resolution setting's value as people read it: "Native (recommended)", "640x448 (original)", "1920x1080". The
+// width is the picture's: the window's shape (displayAspect, its width over its height) with Picture shape Widescreen
+// (fill), else 4:3.
+std::string resolutionLabel(const std::string& value, double displayAspect, bool fill);
+
 }  // namespace pc

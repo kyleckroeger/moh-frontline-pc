@@ -53,9 +53,9 @@ In the menus: the arrow keys or W A S D move, Enter or Space accepts, Esc or Bac
 
 F1 opens the settings over the game, in any menu or while playing (a level pauses behind them). Each change is saved and applied at once, except those marked *Restart to apply*.
 
-- **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics API, picture shape, HUD placement and complete sides.
-- **Sound**: the master volume. The game's own Options screen has the effects and music levels.
-- **Controls**: mouse sensitivity, inverted mouse, button prompts, and every key.
+- **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics API, picture shape and HUD placement.
+- **Sound**: the game's own sound effects and music volumes and sound mode (the same settings as its Options screen: a change in either shows in the other), and the master volume.
+- **Controls**: mouse sensitivity, inverted mouse, button prompts, and every key (two for each action).
 - **Game**: pausing when the window loses focus.
 
 ### High refresh rates and smooth motion
@@ -64,7 +64,7 @@ The game runs 60 updates a second, as on the GameCube; the port draws as many fr
 
 ### Widescreen
 
-By default the picture fills the whole screen (**Picture shape: Fill**, F1, Video), and it is never stretched: the 3D view sees more at the sides, the HUD moves to the screen's edges (**HUD placement**), and menus and movies keep their shape. **Original (4:3)** keeps the game's shape, with black bars on a wider screen. **Complete sides** draws everything at the sides of the wider view; it costs about 3 ms of CPU a game update, so *Automatic* turns it on with 6 or more processor threads and off with fewer, where objects beside the old 4:3 view can appear late at the edges. The details are in [Resolution](#resolution).
+By default the picture fills the whole screen (**Picture shape: Widescreen**, F1, Video), and it is never stretched: the 3D view sees more at the sides, with everything there drawn in full, the HUD moves to the screen's edges (**HUD placement**), and menus and movies keep their shape. **Original (4:3)** keeps the game's shape, with black bars on a wider screen. The details are in [Resolution](#resolution).
 
 ### Saved games
 
@@ -164,14 +164,14 @@ The settings (F1, Controls) change them: click a key, then press the new one. Th
 ```ini
 [play]
 reload = R
-crouch = Left Ctrl, Right Ctrl, C
+crouch = Ctrl, C
 grenade = F, Mouse4
 
 [menu]
-accept = Return, Keypad Enter, Space
+accept = Enter, Space
 ```
 
-Each line is an action and its keys, separated by commas; an empty right side leaves the action without a key. Keys use SDL's names (`A`, `1`, `Space`, `Left Ctrl`, `Left Shift`, `Return`, `Escape`, `Tab`, `Up`, `F1`, `Keypad 1`, see [SDL_Scancode](https://wiki.libsdl.org/SDL3/SDL_Scancode)); mouse buttons are `Mouse1` (left) to `Mouse5`, `Wheel Up` and `Wheel Down`. Actions the file leaves out keep their defaults, so new actions get keys after an update. Lines the port can't read are reported when it starts and ignored. Delete the file to get the defaults back. F1 opens the settings and can't be bound.
+Each line is an action and its keys, up to two, separated by commas; an empty right side leaves the action without a key. Keys use SDL's names (`A`, `1`, `Space`, `Escape`, `Tab`, `Up`, `F1`, `Keypad 1`, see [SDL_Scancode](https://wiki.libsdl.org/SDL3/SDL_Scancode)). `Ctrl`, `Shift` and `Alt` are either key of the pair, and `Enter` either Enter key (the main one or the keypad's): the left and right keys are one key, shown once, and `Left Ctrl` or `Right Ctrl` in the file means `Ctrl`. An older file with three keys for an action keeps the first two (the log says which was left out). Mouse buttons are `Mouse1` (left) to `Mouse5`, `Wheel Up` and `Wheel Down`. Actions the file leaves out keep their defaults, so new actions get keys after an update. Lines the port can't read are reported when it starts and ignored. Delete the file to get the defaults back. F1 opens the settings and can't be bound.
 
 Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming with the game's controller layout 2, which pitches the aimed view with the left stick's Y (the mouse works there).
 
@@ -179,9 +179,9 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 
 **F1** opens the settings over the game, in any menu or while playing (in a level the game's pause screen opens behind them). They work with the mouse and the keyboard; F1, Esc or Close puts them away. Each change is saved at once and applies at once, except where it says *Restart to apply*. While they are open the game gets no key or mouse input. F1 is kept for them: it can't be bound to an action.
 
-- **Video**: resolution, full screen, VSync, frame limit, smooth motion, the frame rate counter, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), and the picture's shape, HUD placement and complete sides (see Resolution).
-- **Sound**: the master volume. The game's own Options screen has the effects and music levels.
-- **Controls**: mouse sensitivity, inverted mouse, which button prompts the menus show, and every key: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults.
+- **Video**: resolution (Native, the window's or screen's own, is recommended; the sizes listed have the picture's shape: the screen's with Widescreen, 4:3 with Original), full screen, VSync, frame limit, smooth motion, the frame rate counter, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), and the picture's shape and HUD placement (see Resolution).
+- **Sound**: the game's own settings, the same ones as its Options screen (sound effects volume, music volume, and stereo, surround or mono): the overlay reads and changes the game's values as that screen does, so a change in either shows in the other, and the game saves them with its options on its memory card. Then the master volume, the port's own, which turns down all of the sound after the game's mix.
+- **Controls**: mouse sensitivity, inverted mouse, which button prompts the menus show, and every key, two for each action: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults. Inverted mouse is the port's, for the mouse alone; the game's own Invert look (its Options) turns the controller's look and the mouse over too, from the next level it loads, so with both on they cancel out.
 - **Game**: pausing when the window loses focus.
 
 They are kept in `settings.ini` in the user folder, one `key = value` per line, which can be edited by hand too:
@@ -201,7 +201,7 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | `master_volume` | 0 to 100 | |
 | `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see Sound below; `shared` by default) |
 | `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (2.5 by default) |
-| `invert_mouse` | `on`, `off` | |
+| `invert_mouse` | `on`, `off` | the mouse alone; the game's own Invert look flips it too |
 | `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
 | `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
 | `window_x`, `window_y`, `window_width`, `window_height` | pixels | the window's place and size, kept from the last run. A window that was on a monitor that isn't there any more opens on the main one |
@@ -242,10 +242,10 @@ Everything below is about the project's plans, how the port works, and how it is
 - Done: fully remappable keybinds, with mouse buttons and wheel support, in the settings (F1) or `bindings.ini`
 - Done: button prompts that show your keys while you play with the keyboard and mouse
 - Done: a dedicated grenade button and direct weapon-slot keys
-- Widescreen and ultrawide with the HUD at the screen's edges (Picture shape: Fill, in the settings): the default
+- Widescreen and ultrawide with the HUD at the screen's edges (Picture shape: Widescreen, in the settings): the default
 - Not yet: FOV control
 - After version 1: full controller support, including rebinding and dead zones. Version 1 is for keyboard and mouse; a controller already works with the game's own button layouts, but nothing about it is tested or adjustable
-- Done: standard video and audio settings in a settings overlay (F1): resolution, full screen, VSync, frame limit, anti-aliasing, anisotropic filtering, the graphics API and master volume (the game's own Options screen has the effects and music levels). It is separate from the game's menus for now
+- Done: standard video and audio settings in a settings overlay (F1): resolution, full screen, VSync, frame limit, anti-aliasing, anisotropic filtering, the graphics API, master volume, and the game's own sound settings, kept in step with its Options screen. It is separate from the game's menus for now
 
 A very long-term dream, if it turns out to be possible at all, is online co-op so up to four friends can play the campaign together. It is not planned work.
 
@@ -299,7 +299,7 @@ The mouse turns the view on foot and while aiming, as the C stick does. The game
 The cursor is captured while the game window has focus and you're playing. It's freed when the window loses focus (Alt+Tab), and half a second after the player stops updating, as in the front-end menus. Mouse motion made while the player isn't updating is dropped.
 
 - `--mouse-sensitivity N` sets how far the mouse turns: 0.022 degrees per count for each unit, the scale Quake and Source games use, so the sensitivity you use there turns the same here. The default is 2.5, about 0.055 degrees per count.
-- `--invert-mouse` makes moving the mouse forward look down. The game's own inverted look setting inverts the mouse too.
+- `--invert-mouse` makes moving the mouse forward look down. The game's own Invert look setting inverts the mouse too (from the next level it loads), so with both on they cancel out.
 
 ## Repository layout
 
@@ -385,17 +385,17 @@ GitHub Actions builds every push and pull request the same way (`.github/workflo
 
 The game draws a 640x448 picture. The port draws it sharper, by default as high as the window (or the screen, with `--fullscreen`), and always in the game's own shape, with black bars on wider windows and screens rather than stretched. `--resolution R` picks the height it is drawn at: `original` (448), `720`, `1080`, `1440`, `2160` or any other height, or `window`; the presentation scales it to fit the window. To keep a choice, put `resolution = 1080` (for example) in `settings.ini` in the user folder; `--resolution` overrides it.
 
-`--aspect fill` (or `aspect = fill` in `settings.ini`, or Picture shape in the settings overlay's Video tab, which applies it at once) fills the window's shape instead, with no black bars: at 16:9 the 3D view sees more to the sides at the same height (82 degrees wide instead of 70), and on narrower windows (4:3, 5:4) more above and below. The default is `fill`; `original` keeps the game's shape with black bars. The picture is never stretched. Only the picture changes, never the game:
+`--aspect fill` (or `aspect = fill` in `settings.ini`, or Picture shape: Widescreen in the settings overlay's Video tab, which applies it at once) fills the window's shape instead, with no black bars: at 16:9 the 3D view sees more to the sides at the same height (82 degrees wide instead of 70), and on narrower windows (4:3, 5:4) more above and below. The default is `fill`; `original` keeps the game's shape with black bars. The picture is never stretched. Only the picture changes, never the game:
 
 - Aurora widens every projection on its way to the GPU; the game's camera, view and culling stay the GameCube's.
-- The game culls for its own narrower view, and what it draws feeds its logic (drawing a soldier poses its skeleton; muzzle flashes take random numbers). So before the game's own draw, a throw-away pass draws the scene culled for the whole screen, and that is what is shown; then everything it wrote to game memory is put back, and the game draws as on the GameCube, unseen. `--wide-pass off` (`wide_pass = off`, Complete sides in the overlay) leaves it out, saving its CPU time (about 2.5 to 3.5 ms a game update in the heaviest levels): objects beside the game's view then appear late at the side edges. The default, `auto`, turns it on with 6 or more logical cores and off with fewer, as on 15 W laptops, where it is the one cost that can take a busy level below 140 fps.
+- The game culls for its own narrower view, and what it draws feeds its logic (drawing a soldier poses its skeleton; muzzle flashes take random numbers). So before the game's own draw, a throw-away pass draws the scene culled for the whole screen, and that is what is shown; then everything it wrote to game memory is put back, and the game draws as on the GameCube, unseen. It is always on with Widescreen. For tests and benchmarks, `--wide-pass off` leaves it out, saving its CPU time (about 2.5 to 3.5 ms a game update in the heaviest levels): objects beside the game's view then appear late at the side edges. `--wide-pass auto` turns it on with 6 or more logical cores and off with fewer. `settings.ini`'s old `wide_pass` key is ignored.
 - Menus, movies, briefings and the loading picture keep their shape in the middle, with black beside them. Fades, the cinematic letterbox, the pop-up bands, the pause screen's dimming and the sniper scope's black fill the whole screen.
 - The HUD goes to the screen's edges: the compass and health at the left, the ammo and the weapon's name at the right. `--hud center` (`hud = center`, HUD placement in the overlay) keeps it where it is in the game's shape.
 - Most levels clear the picture to magenta before drawing, a colour the game's own view never shows because the sky covers it. A wider or taller view can see past the sky's edge (looking up in D-Day at 21:9, above the sky in a portrait window), so with `fill` a magenta clear becomes the level's fog colour, which the distant sky fades to. Only the colour sent to the graphics card changes; the game's own stays as it was.
 
 ### Sound
 
-The game's own Options screen sets the effects and music levels and stereo, mono or surround, as on the GameCube. On top of that, `master_volume = 0` to `100` in `settings.ini` turns all of the sound down after the game has mixed it (100, the default, leaves it as the game made it; the scale is squared, so 50 is -12 dB, about half as loud). The mixer follows the GameCube's arithmetic, read from the DSP program the game ships: voices are summed in 32 bits and limited to 16 bits only at the output, so where the original's sound hits full scale, so does the port's.
+The game's own Options screen sets the effects and music levels and stereo, mono or surround, as on the GameCube; the settings overlay's Sound tab shows the same three and changes them as that screen does (`CShellMenu::SetupAudioSettings`, through `pc/game/game_options.cpp`), so each shows the other's changes. On top of that, `master_volume = 0` to `100` in `settings.ini` turns all of the sound down after the game has mixed it (100, the default, leaves it as the game made it; the scale is squared, so 50 is -12 dB, about half as loud). The mixer follows the GameCube's arithmetic, read from the DSP program the game ships: voices are summed in 32 bits and limited to 16 bits only at the output, so where the original's sound hits full scale, so does the port's.
 
 The sound goes straight to Windows' audio (WASAPI) in shared mode. Windows takes it a period at a time (10 ms on most drivers) and needs about another period to mix it with other programs' sound. Rather than keep a queue, the port has the game mix each 5 ms sound frame just before the period that takes it, with a lead of 4 ms for game code that answers the sound's interrupt late. On a desktop PC a gunshot then leaves Windows' mixer about 22 to 25 ms after the game starts it (measured with `--audio-probe`; SDL's output, used before, took 54 to 61 ms), plus whatever the sound card and its driver add. If a frame is ready less than a millisecond before its period, or too late (an underrun, heard as a crackle), the lead grows by 1 to 3 ms, up to 30, and after each 10 s without one it shrinks by a quarter of the way back. On a busy PC (other games running) the lead settles at about 10 ms and a sound takes about 30 ms; stalls of the game longer than the lead still break up the sound, as they did with SDL's output.
 
@@ -434,7 +434,7 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 - `--block-log FILE`, with `--smooth-motion`, checks that each draw knows which object it is, for moving objects between updates: a line per game frame counts its draws by kind (props, soldiers, the weapon in hand, sky, particles, tracers, the world, decals, other), how many carry their object's tag and how many match a draw of the frame before. `#blend` lines count what was blended, why objects weren't (`#reject` lines), and how far moving objects jump on screen when a new game frame is shown. At exit it adds how far matched objects moved and turned per update. `#vertex` lines count the particles, tracers and faces blended; at exit it adds the judder check (how evenly each particle, tracer and face vertex moves on screen across four redraws an update: 1 is even, 4 is all at once) and how far the lights that light the world moved and changed colour per update. `--latency` prints the same counts every 5 seconds, and how long blending takes.
 - A press lasts 6 frames; `FROM-TO:BUTTON` holds a button, stick direction or key from frame FROM through TO. `--press @FILE` reads the list from a file, one item a line or separated by commas, for scripts longer than Windows' command line allows. `--fps display` asks for the display's refresh rate whatever `settings.ini` says.
 - `--press` also moves the player: `forward`, `back`, `strafeleft` and `straferight` push the main stick. And the mouse: `FRAME:mousex=N` and `FRAME:mousey=N` move it N counts (x right, y down) all at once at that frame. A script replaces the real mouse, so the cursor is never captured.
-- `FRAME:ui=ACTION` drives the settings overlay: `open`, `close`, `tab:Controls`, `click:X/Y` (and `rclick:X/Y` with the right button; while rebinding, the press is heard as a real click is), `set:KEY=VALUE` (as the overlay changes a setting), `rebind:play.reload:0` then `hear:T` (rebind slot 0 of an action to a key as if it were pressed), `clear:play.crouch:1`, `reset-keys`, `reset-settings` and `dump`. `--ui-dump DIR` draws the overlay in software over the frames `--dump-frames` writes, into `DIR/ui_FRAME.png` at 1920x1080, while it is open (or at `dump`), so it can be tested headless. `--prompts keyboard|gamecube|auto` picks the button prompts; test runs show the keyboard's unless told otherwise. `pc_main_tests --pictures DIR` writes the keycap pictures that replace the game's button sprites.
+- `FRAME:ui=ACTION` drives the settings overlay: `open`, `close`, `tab:Controls`, `click:X/Y` (and `rclick:X/Y` with the right button; while rebinding, the press is heard as a real click is), `set:KEY=VALUE` (as the overlay changes a setting), `game:OPTION=VALUE` (one of the game's own sound settings, as the Sound tab changes it: 0 effects and 1 music volume, 1 to 7, 2 the sound mode, 0 stereo, 1 surround, 2 mono), `rebind:play.reload:0` then `hear:T` (rebind slot 0 of an action to a key as if it were pressed), `clear:play.crouch:1`, `reset-keys`, `reset-settings` and `dump`. `--ui-dump DIR` draws the overlay in software over the frames `--dump-frames` writes, into `DIR/ui_FRAME.png` at 1920x1080, while it is open (or at `dump`), so it can be tested headless. `--prompts keyboard|gamecube|auto` picks the button prompts; test runs show the keyboard's unless told otherwise. `pc_main_tests --pictures DIR` writes the keycap pictures that replace the game's button sprites.
 - `--level L` skips the intro movies and the menus and starts campaign level L, as the mission menu does: 1 to 19 in the order the campaign is played, or `MISSION_STAGE` as the game numbers them (`6_1`, D-Day, comes first, then `1_1` to `5_4`). `--level list` prints the levels and their files. When the level ends, the game goes on as it would: the results screen, saving, the next briefing.
   - A mission's later stage starts as it does when the campaign is played: the stage before it was won, so the player brings health and ammunition with him (the game carries them over; the mission menu takes them from the save). `--level` takes full health and 20 rounds for each weapon, as the decomp's `1_3_carry` level probe does. Without it 6_2, for one, would start with an empty rifle: later stages hand out little ammunition of their own.
 - `--end-level N` ends that level as completed after N game updates, as its script does when you finish it, and `--retry-level N` ends it and plays it again, as after dying. `--kill-player N` has a bullet kill the player after N game updates (a hit with the damage of the one-hit-kills cheat), or once he carries a weapon if he doesn't yet: in the D-Day landing craft and the first seconds on the beach nothing can hurt him, and the game's death code crashes there. The game goes on as after any death. `--repeat-every M` does it again every M updates after the first, in whatever level is playing then, across level ends too (`tools/monkey.py soak`). They test the way between levels.

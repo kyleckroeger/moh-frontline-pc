@@ -13,6 +13,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>  // ImGui::ClearActiveID
 #include <imgui_internal.h>
+#include <pc/game_options.h>
 #include <pc/input.h>
 
 #include <algorithm>
@@ -271,16 +272,15 @@ void change(const SettingInfo& info, const std::string& value) {
 }
 
 std::string choiceLabel(const SettingInfo& info, const std::string& value) {
+  if (std::string(info.key) == "resolution") {
+    // Named with the picture's shape: the window's with Widescreen, else 4:3.
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    return resolutionLabel(value, size.y > 0 ? size.x / size.y : 0.0, userSettings().get("aspect") == "fill");
+  }
   for (const SettingChoice& choice : info.choices) {
     if (value == choice.value) {
       return choice.label;
     }
-  }
-  if (std::string(info.key) == "resolution") {
-    return value + " lines";
-  }
-  if (std::string(info.key) == "fps") {
-    return value;
   }
   return value;
 }
@@ -330,7 +330,7 @@ void settingRow(const SettingInfo& info, float labelWidth) {
       for (const SettingChoice& choice : info.choices) {
         const bool selected = value == choice.value;
         listed |= selected;
-        if (ImGui::Selectable(choice.label, selected)) {
+        if (ImGui::Selectable(choiceLabel(info, choice.value).c_str(), selected)) {
           change(info, choice.value);
         }
         if (selected) {
@@ -357,14 +357,40 @@ void settingRow(const SettingInfo& info, float labelWidth) {
   ImGui::PopID();
 }
 
-void settingsSection(const char* section) {
+// The game's own sound settings, as its Options screen has them: read from the game each frame and changed as that
+// screen changes them (pc/game_options.h), so the two always agree.
+struct GameSetting {
+  int option;
+  const char* label;
+  const char* help;
+};
+constexpr GameSetting kGameSound[] = {
+    {PC_GAME_EFFECTS_VOLUME, "Sound effects volume",
+     "The game's own setting, as in its Options screen: changing either changes both. Saved with the game's "
+     "options on its memory card, as there."},
+    {PC_GAME_MUSIC_VOLUME, "Music volume", "The game's own setting, as in its Options screen: changing either "
+                                           "changes both. Saved with the game's options on its memory card."},
+    {PC_GAME_SOUND_MODE, "Sound mode", "Stereo, surround (matrixed into two channels, for a surround decoder) or "
+                                       "mono. The game's own setting, as in its Options screen."},
+};
+
+float sectionLabelWidth(const char* section) {
   float labelWidth = 0;
   for (const SettingInfo& info : SettingsModel::infos()) {
     if (std::strcmp(info.section, section) == 0) {
       labelWidth = std::max(labelWidth, ImGui::CalcTextSize(info.label).x);
     }
   }
-  labelWidth += ImGui::GetStyle().ItemSpacing.x * 3 + ImGui::GetStyle().WindowPadding.x;
+  if (std::strcmp(section, "Sound") == 0) {
+    for (const GameSetting& setting : kGameSound) {
+      labelWidth = std::max(labelWidth, ImGui::CalcTextSize(setting.label).x);
+    }
+  }
+  return labelWidth + ImGui::GetStyle().ItemSpacing.x * 3 + ImGui::GetStyle().WindowPadding.x;
+}
+
+void settingsSection(const char* section) {
+  const float labelWidth = sectionLabelWidth(section);
   for (const SettingInfo& info : SettingsModel::infos()) {
     if (std::strcmp(info.section, section) == 0) {
       settingRow(info, labelWidth);
@@ -372,9 +398,54 @@ void settingsSection(const char* section) {
   }
 }
 
+void gameSoundSection() {
+  const float labelWidth = sectionLabelWidth("Sound");
+  static const char* const kModes[] = {"Stereo", "Surround", "Mono"};
+  for (const GameSetting& setting : kGameSound) {
+    const int value = pcGameOption(setting.option);
+    if (value < 0) {
+      continue;
+    }
+    ImGui::PushID(setting.option);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(setting.label);
+    const auto help = [&] {
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetNextWindowSize({ImGui::GetFontSize() * 24, 0});
+        ImGui::BeginTooltip();
+        ImGui::TextWrapped("%s", setting.help);
+        ImGui::EndTooltip();
+      }
+    };
+    help();
+    ImGui::SameLine(labelWidth);
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 15);
+    if (setting.option == PC_GAME_SOUND_MODE) {
+      if (ImGui::BeginCombo("##v", value <= 2 ? kModes[value] : "?")) {
+        for (int mode = 0; mode < 3; ++mode) {
+          if (ImGui::Selectable(kModes[mode], mode == value) && mode != value) {
+            pcSetGameOption(setting.option, mode);
+          }
+        }
+        ImGui::EndCombo();
+      }
+    } else {
+      // The game keeps 1 (silent) to 7 (full): six steps, shown as a share.
+      int step = std::clamp(value, 1, 7) - 1;
+      char format[16];
+      std::snprintf(format, sizeof format, "%d%%%%", static_cast<int>(std::lround(step * 100.0 / 6.0)));
+      if (ImGui::SliderInt("##v", &step, 0, 6, format, ImGuiSliderFlags_AlwaysClamp) && step + 1 != value) {
+        pcSetGameOption(setting.option, step + 1);
+      }
+    }
+    help();
+    ImGui::PopID();
+  }
+}
+
 // --- key bindings ---
 
-constexpr int kSlots = 3;
+constexpr int kSlots = kBindingSlots;
 
 std::string actionKey(int action) {
   const BindingAction a = bindingAction(action);
@@ -442,7 +513,7 @@ void bindingsTable(bool play) {
   }
   ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, unit * 11);
   for (int slot = 0; slot < kSlots; ++slot) {
-    ImGui::TableSetupColumn(slot == 0 ? "Key" : slot == 1 ? "Second" : "Third", ImGuiTableColumnFlags_WidthFixed,
+    ImGui::TableSetupColumn(slot == 0 ? "Key" : "Second key", ImGuiTableColumnFlags_WidthFixed,
                             unit * 9);
   }
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
@@ -596,13 +667,17 @@ void drawWindow(float scale) {
           settingsSection("Video");
           break;
         case 1:
+          heading("The game's sound (also in its Options screen)");
+          gameSoundSection();
+          heading("After the game's mix");
           settingsSection("Sound");
-          ImGui::Spacing();
-          ImGui::TextColored(kTextDim, "The game's own Options screen sets the sound effects and music levels.");
           break;
         case 2:
           heading("Mouse and prompts");
           settingsSection("Controls");
+          if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
+            ImGui::TextColored(kTextDim, "The game's own Invert look is on too: it turns the mouse over as well.");
+          }
           heading("Keys while playing");
           bindingsTable(true);
           heading("Keys in the menus and on the pause screen");
@@ -783,6 +858,13 @@ void runScript(const std::string& item) {
       change(*info, item.substr(eq + 1));
       std::fprintf(stderr, "ui: %s is %s%s\n", info->key, userSettings().get(info->key).c_str(),
                    g_note.empty() ? "" : (" (" + g_note + ")").c_str());
+    }
+  } else if (item.rfind("game:", 0) == 0) {
+    // game:OPTION=VALUE, OPTION 0 effects, 1 music, 2 sound mode (pc/game_options.h), as the Sound tab changes it
+    int option = -1, value = -1;
+    if (std::sscanf(item.c_str() + 5, "%d=%d", &option, &value) == 2) {
+      const bool ok = pcSetGameOption(option, value) != FALSE;
+      std::fprintf(stderr, "ui: game option %d is %d%s\n", option, pcGameOption(option), ok ? "" : " (refused)");
     }
   } else if (item.rfind("rebind:", 0) == 0) {
     int action = 0, slot = 0;
@@ -1041,7 +1123,7 @@ bool overlayOpen() { return g_open; }
 void setFpsCounter(bool on) { g_fpsCounter.store(on, std::memory_order_relaxed); }
 
 bool addOverlayScript(int frame, const std::string& action) {
-  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "set:", "rebind:", "hear:", "clear:",
+  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "set:", "game:", "rebind:", "hear:", "clear:",
                                        "reset-keys", "reset-settings", "dump"};
   for (const char* known : kKnown) {
     if (action.rfind(known, 0) == 0) {
