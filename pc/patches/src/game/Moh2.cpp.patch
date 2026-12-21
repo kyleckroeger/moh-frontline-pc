@@ -1,11 +1,12 @@
 --- a/src/game/Moh2.cpp
 +++ b/src/game/Moh2.cpp
-@@ -20,9 +20,14 @@
+@@ -20,9 +20,15 @@
  
  // Header-defined hash-table primes; every unit that includes the header carries a copy.
  #include "game/CScreen.h"
 +#include <pc/view.h>  // PC
 +#include <pc/level.h>  // PC
++#include <pc/cheats.h>  // PC
 +#include <pc/parity.h>  // PC
 +#include <pc/vi.h>  // PC
  #include "game/DwiHashMap.h"
@@ -15,7 +16,7 @@
  extern "C" void GXDrawDone();
  extern "C" void VISetBlack(int);
  extern "C" void VIFlush();
-@@ -135,6 +140,7 @@
+@@ -135,12 +141,15 @@
  #include "game/CDMesh.h"
  
  #include "game/CPlayerObject.h"
@@ -23,7 +24,15 @@
  
  
  #include "game/CSkyBox.h"
-@@ -196,6 +202,7 @@
+ #include "game/CProjectileBullet.h"
+ 
+ #include "game/CPlayerWeaponObject.h"
++#include "game/CWeapon.h"  // PC: the cheats' Give ammo
++#include "game/WeaponProperties.h"  // PC
+ 
+ #include "game/CParticleSystem.h"
+ 
+@@ -196,6 +205,7 @@
  extern float g_DefaultMotionBlur;
  extern float g_SlowMOHMotionBlur;
  
@@ -31,7 +40,7 @@
  #include "game/CUserMessageTable.h"
  extern CUserMessageTable umTable;
  extern "C" void SYNCTASK_add(int (*)(int, int), int, int);
-@@ -303,6 +310,7 @@
+@@ -303,6 +313,7 @@
      g_listDraw = 0;
      g_listDraw -= OSGetTick();
      theRenderList.Draw();
@@ -39,7 +48,7 @@
      g_listDraw += OSGetTick();
      g_ProfileBins[18].m_time += OSGetTick();
      g_ProfileBins[18].m_count++;
-@@ -325,6 +333,7 @@
+@@ -325,6 +336,7 @@
      g_flipWait -= OSGetTick();
      g_screen.Flip();
      g_frameDel = g_screen.Wait();
@@ -47,7 +56,7 @@
      g_flipWait += OSGetTick();
      g_ProfileBins[20].m_time += OSGetTick();
      g_ProfileBins[20].m_count++;
-@@ -371,7 +380,13 @@
+@@ -371,7 +383,13 @@
  }
  #pragma dont_inline reset
  
@@ -61,7 +70,7 @@
      float width = g_screen.GetWidth();
      float height = g_screen.GetHeight();
      if (background) {
-@@ -385,7 +400,9 @@
+@@ -385,7 +403,9 @@
          screen[2].x = width;
          screen[2].y = height;
          screen[3].y = height;
@@ -71,7 +80,7 @@
      }
      _spritepolyvert quad[4] = {
          {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x80808080},
-@@ -412,6 +429,8 @@
+@@ -412,6 +432,8 @@
      quad[3].y = bottom;
      bar->DrawPoly(quad, 4, (PolyPrimType)5);
      WaitRenderList();
@@ -80,7 +89,7 @@
      WaitScreen();
      SendRenderList();
      g_inputMgr.Update(1.0f);
-@@ -435,6 +454,8 @@
+@@ -435,6 +457,8 @@
      int stage;
      char name[64];
      int mission = GetLevel(stage);
@@ -89,7 +98,7 @@
      sprintf(name, "data/loading/load%d_%d.gsh", mission, stage);
      CSprite screen(name, (CSprite::ESpriteLoadType)1, (ERenderPriority)10);
      CSprite bar("data/loading/loadbar.gsh", (CSprite::ESpriteLoadType)1, (ERenderPriority)111);
-@@ -442,14 +463,16 @@
+@@ -442,14 +466,16 @@
      DrawStatusScreen(&screen, &bar, 0.0f);
      DrawStatusScreen(&screen, &bar, 0.0f);
      MohDVDErrorTask(0, 0);
@@ -107,7 +116,7 @@
      WaitRenderList();
      SendRenderList();
  }
-@@ -480,6 +503,9 @@
+@@ -480,6 +506,9 @@
      DebugProfTimerPause(4);
      DebugProfTimerResume(1);
      g_inputMgr.Update(delta);
@@ -117,7 +126,7 @@
      if (g_bInMultiplayerMode) {
          CMotionBlur::SetAmount(0.0f);
      } else {
-@@ -524,6 +550,9 @@
+@@ -524,6 +553,9 @@
              if (!g_unplugged && !g_bInMultiplayerMode) {
                  g_scene.GetPlayer(0)->m_ui.Draw(delta);
                  UpdateXFilesText(delta);
@@ -127,7 +136,7 @@
              }
              DebugProfTimerPause(2);
          }
-@@ -545,14 +574,14 @@
+@@ -545,14 +577,14 @@
      UpdateSubtitles(delta);
      unsigned int ticks = delta;
      g_Pause.PauseUpdate(ticks);
@@ -144,7 +153,7 @@
          MPSettingsView* mp = &g_Shell.m_mp;
          int base = g_NumPlayers > 2 ? 2 : 0;
          int j = 0;
-@@ -582,6 +611,18 @@
+@@ -582,6 +614,18 @@
          g_viewport.SetViewport(g_screen);
          g_Pause.PauseDraw(ticks);
      } else {
@@ -163,7 +172,7 @@
          g_scene.Draw(g_viewport, g_screen, theRenderList, g_fog);
      }
      g_drawTime += OSGetTick();
-@@ -644,6 +685,44 @@
+@@ -644,6 +688,100 @@
          DebugProfTimerDumpAll();
  }
  
@@ -205,10 +214,66 @@
 +        g_Shell.SetPlayersFinishedLevelAmmo(mission, stage - 1, (EWeaponTypes)i, 20);
 +}
 +
++// PC: the settings overlay's cheats (pc/cheats.h), on the game thread between updates: in the menus' loop, after a
++// level's load sets g_cheats (mainloop.cpp) and after each update in a level (inLevel). Each switch on sets its
++// g_cheats flag again each time, so the game's own resets (SetGlobalCheatStructure at a level's load) don't undo it.
++// With every switch off and nothing asked for, nothing here changes the game. Not in multiplayer, which clears them.
++void PCApplyCheats(bool inLevel) {
++    const unsigned int requests = pcTakeCheatRequests(inLevel);
++    if (g_bInMultiplayerMode)
++        return;
++    if (requests & PC_CHEAT_RESTORE)
++        g_Shell.SetGlobalCheatStructure();  // what the game itself sets at a level's load (the gallery's secrets)
++    const unsigned int flags = pcCheatFlags();
++    if (flags) {
++        if (flags & PC_CHEAT_INVINCIBLE)
++            g_cheats.m_invincible = true;
++        if (flags & PC_CHEAT_INFINITE_AMMO)
++            g_cheats.m_infiniteAmmo = true;
++        if (flags & PC_CHEAT_ZOOM)
++            g_cheats.m_zoomCheat = true;
++        if (flags & PC_CHEAT_SLOWMO_ON_JUMP)
++            g_cheats.m_slowmoOnJump = true;
++        if (flags & PC_CHEAT_BULLET_SHIELD)
++            g_cheats.m_bulletShield = true;
++        if (flags & PC_CHEAT_RANDOM_STATIC_MESHES)
++            g_cheats.m_randomStaticMeshes = true;
++        if (flags & PC_CHEAT_KEEP_GRENADE_SPEED)
++            g_cheats.m_keepGrenadeSpeed = true;
++        if (flags & PC_CHEAT_NO_MUZZLE_FLASH)
++            g_cheats.m_noMuzzleFlash = true;
++        if (flags & PC_CHEAT_BIG_DAMAGE)
++            g_cheats.m_bigDamage = true;
++        if (flags & PC_CHEAT_HEAD_SHOTS_ONLY)
++            g_cheats.m_headShotsOnly = true;
++        if (flags & PC_CHEAT_ONE_HIT_KILLS)
++            g_cheats.m_oneHitKills = true;
++        if (flags & PC_CHEAT_INVISIBLE_SOLDIERS)
++            g_cheats.m_invisibleSoldiers = true;
++    }
++    CPlayerObject* player = inLevel ? g_scene.GetPlayer(0) : 0;
++    if (!player || player->m_dead)
++        return;
++    if (requests & PC_CHEAT_FULL_HEALTH)
++        player->AddHealth(0, 100000, 0);  // capped at the maximum; crc 0: no pickup's sound
++    if (requests & PC_CHEAT_GIVE_AMMO) {
++        for (int i = 0; i < 45; i++) {
++            CPlayerWeaponObject* weapon = player->m_weapons[i];
++            if (!weapon || !weapon->m_weapon || !weapon->IsSelectable())
++                continue;
++            CWeapon* w = weapon->m_weapon;
++            const bool empty = w->m_loaded + w->m_reserve == 0;
++            weapon->AddAmo(w->m_properties->maxReserve);  // as a pickup: an empty weapon reloads itself
++            if (!empty && !w->reloading && w->m_loaded < w->m_properties->clipSize)
++                w->m_loaded = w->m_properties->clipSize;
++        }
++    }
++}
++
  int main() {
      char name[40];
      InitCORE(0);
-@@ -655,7 +734,9 @@
+@@ -655,7 +793,9 @@
      g_Shell.LoadData();
      g_Shell.ShellInit(delta);
      g_inputMgr.SetKeymap(0, g_config_keymap);
@@ -219,7 +284,7 @@
          RCMP_Initialize();
          sprintf(name, "data\\Movies\\ealogo%s.mpc", g_Shell.Get_LanguageSuffix());
          RCMP_PlayMovie(name, false);
-@@ -668,6 +749,19 @@
+@@ -668,6 +808,19 @@
      g_Shell.TurnShellOn();
      g_inputMgr.SetKeymap(0, g_config_keymap);
      g_uiGameState |= 2;
@@ -239,10 +304,19 @@
      while (true) {
          float delta = GetFrameDelta();
          g_frameNum++;
-@@ -715,6 +809,23 @@
+@@ -678,6 +831,7 @@
+         unsigned int ticks = delta;
+         g_Shell.ShellUpdate(ticks);
+         g_Shell.ShellDraw(ticks);
++        PCApplyCheats(false);  // PC: the settings overlay's cheats
+         UpdateREAL();
+         SoundSync();
+         g_mainTime += OSGetTick();
+@@ -715,6 +869,24 @@
              g_ProfileBins[0].m_time += OSGetTick();
              g_ProfileBins[0].m_count++;
              PROFILE_UPDATE();
++            PCApplyCheats(true);  // PC: the settings overlay's cheats
 +            const int pcEnd = pcEndLevel();  // PC: --end-level and --retry-level, as the script's EndLevel does
 +            // PC: --kill-player waits until the player carries a weapon. Before that (the D-Day landing craft and
 +            // the first seconds on the beach) nothing in the game can hurt him, and its death code crashes there:

@@ -8,11 +8,22 @@
  #include "game/AnimFile.h"
  
  
-@@ -207,6 +208,7 @@
+@@ -206,7 +207,10 @@
+ void AmbientTrack_Select(int);
  void ResetOneShotBank();
  
++void PCApplyCheats(bool inLevel);  // PC: Moh2.cpp
++
  void Gameloop_Restart() {
 +    pcReportViewCut(PC_VIEW_CUT_RESTART);  // PC: don't blend the view across it (pc/view.h)
      SoundSetMasterVolume(0);
      g_SoundSchedule.Shutdown();
      MUSIC_Stop();
+@@ -358,6 +362,7 @@
+     if (g_bInMultiplayerMode) {
+         g_cheats.Reset();
+     }
++    PCApplyCheats(false);  // PC: the settings overlay's cheats (Moh2.cpp), before the level's objects read them
+     sprintf(name, "data/emt_%d_%d.emt", mission, stage);
+     g_pLevelEMT = (AnimFileFormat_t*)TLT_LoadFileNormal(name, 0, 256);
+     AnimFileRelocate(g_pLevelEMT, 0);

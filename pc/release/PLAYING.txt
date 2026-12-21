@@ -51,6 +51,8 @@ the other), and the master volume. Controls: mouse sensitivity, aim and scope se
 turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert mouse (the game's own
 Invert look flips the mouse too), button prompts and every key, two for each action. Game: pause when the window
 loses focus. Changes apply at once, except those marked "Restart to apply".
+Cheats: the original's cheats as switches (no codes), Give ammo, Full health and a level select. The cheats
+are off each time the game starts and stay on from one level to the next.
 
 High refresh rates: the game runs 60 updates a second, as on the GameCube, but the port draws as many frames as
 your display shows, turning the view with the newest mouse input, so turning is immediate. Smooth motion (on by

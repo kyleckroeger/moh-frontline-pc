@@ -26,6 +26,9 @@ void loadRestartState(const Options& options);
 // The counters the last process left (zero in a first process).
 RestartCounters restartCounters();
 
+// The campaign level (1-19) the last process's level select asked for, or 0 (cheats.hpp).
+int restartLevel();
+
 // supervise: a test run, where something waits for this process and reads its output. The process that
 // starts it (the first) then stays and waits for the next one, starts each one after it in turn, and ends
 // with the last one's exit code, so a harness sees one process from start to end, with all the output.
@@ -37,5 +40,9 @@ void setRestartArguments(int argc, char** argv, const char* userPath, bool super
 // reset. The process starts itself again with an empty block, so nothing is
 // carried over and --level isn't applied again.
 [[noreturn]] void resetGame();
+
+// The settings overlay's level select: the game starts again as resetGame does, and then starts campaign level n
+// (1-19) as --level does. The cheats on stay on.
+[[noreturn]] void restartIntoLevel(int n);
 
 }  // namespace pc
