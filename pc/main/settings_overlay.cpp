@@ -10,6 +10,7 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_scancode.h>
 #include <imgui.h>
+#include <imgui_internal.h>  // ImGui::ClearActiveID
 #include <imgui_internal.h>
 #include <pc/input.h>
 
@@ -65,6 +66,10 @@ bool g_pausedForIt = false;
 std::atomic_int g_listenAction{-1};
 int g_listenSlot = -1;
 std::string g_note;  // the last thing done, shown at the bottom
+// A mouse button was just bound: the overlay ignores that click (its release would press the button under the
+// cursor, which is the one just bound: it would listen again, or a right-click remove the new binding) until every
+// mouse button is up again.
+bool g_swallowMouse = false;
 
 // Tests (--ui-dump): an ImGui context of our own, drawn in software.
 ImGuiContext* g_testContext = nullptr;
@@ -82,7 +87,12 @@ struct ScriptItem {
   std::string action;
 };
 std::vector<ScriptItem> g_script;
-std::vector<std::pair<float, float>> g_clicks;  // pending scripted clicks, in picture pixels
+struct Click {
+  float x;
+  float y;
+  int button;  // ImGui's: 0 left, 1 right
+};
+std::vector<Click> g_clicks;  // pending scripted clicks, in picture pixels
 int g_clickPhase = 0;
 bool g_dumpNow = false;
 int g_dumpEvery = 60;
@@ -392,6 +402,9 @@ void bindHeard(int input) {
     g_note = "F1 opens the settings: it can't be bound.";
     return;
   }
+  if (input >= kInputMouse1 && input < kInputWheelUp) {
+    g_swallowMouse = true;
+  }
   std::vector<int> inputs = boundInputs(action);
   inputs.erase(std::remove(inputs.begin(), inputs.end(), input), inputs.end());
   if (slot < static_cast<int>(inputs.size())) {
@@ -475,7 +488,7 @@ void bindingsTable(bool play) {
       if (bound && ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Click to change, right-click to remove");
       }
-      if (bound && ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+      if (bound && ImGui::IsItemClicked(ImGuiMouseButton_Right) && !g_swallowMouse) {
         std::vector<int> kept = inputs;
         kept.erase(kept.begin() + slot);
         setBoundInputs(action, kept);
@@ -651,6 +664,9 @@ void buildUi() {
   } else {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
   }
+  if (g_swallowMouse) {
+    ImGui::ClearActiveID();  // the press began on a button: its release mustn't press it
+  }
   ImGui::PushFont(g_fonts[fontIndex(scale)]);
   if (g_open) {
     drawWindow(scale);
@@ -658,6 +674,9 @@ void buildUi() {
     drawHints(scale);
   }
   ImGui::PopFont();
+  if (g_swallowMouse && !ImGui::IsAnyMouseDown()) {
+    g_swallowMouse = false;
+  }
 }
 
 // --- tests: the script and the software drawing ---
@@ -695,10 +714,11 @@ void runScript(const std::string& item) {
         g_wantTab = i;
       }
     }
-  } else if (item.rfind("click:", 0) == 0) {
+  } else if (item.rfind("click:", 0) == 0 || item.rfind("rclick:", 0) == 0) {
+    const bool right = item[0] == 'r';
     float x = 0, y = 0;
-    if (std::sscanf(item.c_str() + 6, "%f/%f", &x, &y) == 2) {
-      g_clicks.emplace_back(x, y);
+    if (std::sscanf(item.c_str() + (right ? 7 : 6), "%f/%f", &x, &y) == 2) {
+      g_clicks.push_back({x, y, right ? 1 : 0});
     }
   } else if (item.rfind("set:", 0) == 0) {
     const size_t eq = item.find('=');
@@ -812,12 +832,12 @@ void testFrame(int frame) {
   io.DeltaTime = 1.0f / 60.0f;
   // A scripted click: move there, press, release, over three frames.
   if (!g_clicks.empty()) {
-    const auto [x, y] = g_clicks.front();
-    io.AddMousePosEvent(x, y);
+    const Click click = g_clicks.front();
+    io.AddMousePosEvent(click.x, click.y);
     if (g_clickPhase == 1) {
-      io.AddMouseButtonEvent(0, true);
+      io.AddMouseButtonEvent(click.button, true);
     } else if (g_clickPhase == 2) {
-      io.AddMouseButtonEvent(0, false);
+      io.AddMouseButtonEvent(click.button, false);
     }
     if (++g_clickPhase == 3) {
       g_clickPhase = 0;
@@ -932,6 +952,11 @@ void overlayFrame(int frame) {
   if (g_escape.exchange(false) && g_open) {
     setOpen(false);
   }
+  // A scripted click's press is heard as the real one is: by the event watch (bindings.cpp), in the same frame as
+  // the overlay sees it.
+  if (g_testContext != nullptr && !g_clicks.empty() && g_clickPhase == 1) {
+    hearInput(mouseInput(g_clicks.front().button == 1 ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT));
+  }
   if (g_listenAction >= 0) {
     const int heard = takeHeardInput();
     if (heard != kNoInput) {
@@ -957,7 +982,7 @@ void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, un
 bool overlayOpen() { return g_open; }
 
 bool addOverlayScript(int frame, const std::string& action) {
-  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "set:", "rebind:", "hear:", "clear:",
+  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "set:", "rebind:", "hear:", "clear:",
                                        "reset-keys", "reset-settings", "dump"};
   for (const char* known : kKnown) {
     if (action.rfind(known, 0) == 0) {
