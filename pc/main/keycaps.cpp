@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <atomic>
 #include <mutex>
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -174,32 +175,70 @@ void loadFont() {
   });
 }
 
+// The typewriter keys' label font (a typewriter's slab serif), loaded once; and whether labels use it now.
+std::once_flag g_typeOnce;
+std::vector<unsigned char> g_typeData;
+stbtt_fontinfo g_typeFont{};
+bool g_typeOk = false;
+thread_local bool g_typeLabels = false;
+std::atomic<Style> g_style{Style::Keycap};
+
+void loadTypeFont() {
+  std::call_once(g_typeOnce, [] {
+    const char* windir = std::getenv("WINDIR");
+    const std::string fonts = std::string(windir != nullptr ? windir : "C:\\Windows") + "\\Fonts\\";
+    for (const char* name : {"courbd.ttf", "cour.ttf"}) {
+      std::ifstream file(fonts + name, std::ios::binary);
+      if (!file) {
+        continue;
+      }
+      g_typeData.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+      const int offset = stbtt_GetFontOffsetForIndex(g_typeData.data(), 0);
+      if (offset >= 0 && stbtt_InitFont(&g_typeFont, g_typeData.data(), offset)) {
+        g_typeOk = true;
+        return;
+      }
+    }
+  });
+}
+
+const stbtt_fontinfo& activeFont() {
+  if (g_typeLabels) {
+    loadTypeFont();
+    if (g_typeOk) {
+      return g_typeFont;
+    }
+  }
+  return g_font;
+}
+
 // The label's width in pixels at a pixel height.
 float textWidth(const std::string& text, float pixels) {
-  const float scale = stbtt_ScaleForPixelHeight(&g_font, pixels);
+  const float scale = stbtt_ScaleForPixelHeight(&activeFont(), pixels);
   float width = 0.0f;
   for (size_t i = 0; i < text.size(); ++i) {
     int advance = 0, bearing = 0;
-    stbtt_GetCodepointHMetrics(&g_font, static_cast<unsigned char>(text[i]), &advance, &bearing);
+    stbtt_GetCodepointHMetrics(&activeFont(), static_cast<unsigned char>(text[i]), &advance, &bearing);
     width += advance * scale;
     if (i + 1 < text.size()) {
-      width += scale * stbtt_GetCodepointKernAdvance(&g_font, static_cast<unsigned char>(text[i]),
+      width += scale * stbtt_GetCodepointKernAdvance(&activeFont(), static_cast<unsigned char>(text[i]),
                                                      static_cast<unsigned char>(text[i + 1]));
     }
   }
   return width;
 }
 
-// Draws text centred in the box, as large as fits (capital height at most `maxCap` of the box's height).
-void drawText(Canvas& c, const std::string& text, const Rect& box, float maxCap, Color color) {
+// Draws text in the box, as large as fits (capital height at most `maxCap` of the box's height), placed across it by
+// `align` (0 at its left, 0.5 centred, 1 at its right).
+void drawText(Canvas& c, const std::string& text, const Rect& box, float maxCap, Color color, float align = 0.5f) {
   loadFont();
   if (!g_fontOk || text.empty()) {
     return;
   }
   int ascent = 0, descent = 0, gap = 0;
-  stbtt_GetFontVMetrics(&g_font, &ascent, &descent, &gap);
+  stbtt_GetFontVMetrics(&activeFont(), &ascent, &descent, &gap);
   int capX0 = 0, capY0 = 0, capX1 = 0, capY1 = 0;
-  stbtt_GetCodepointBox(&g_font, 'H', &capX0, &capY0, &capX1, &capY1);
+  stbtt_GetCodepointBox(&activeFont(), 'H', &capX0, &capY0, &capX1, &capY1);
   const float capPerPixel = static_cast<float>(capY1) / static_cast<float>(ascent - descent);  // cap height per px
   const float boxW = box.x1 - box.x0;
   const float boxH = box.y1 - box.y0;
@@ -208,27 +247,27 @@ void drawText(Canvas& c, const std::string& text, const Rect& box, float maxCap,
   if (width > boxW) {
     pixels *= boxW / width;
   }
-  const float scale = stbtt_ScaleForPixelHeight(&g_font, pixels);
+  const float scale = stbtt_ScaleForPixelHeight(&activeFont(), pixels);
   const float cap = capY1 * scale;
   const float totalW = textWidth(text, pixels);
-  float penX = box.x0 + (boxW - totalW) * 0.5f;
+  float penX = box.x0 + (boxW - totalW) * align;
   const float baseline = box.y0 + (boxH + cap) * 0.5f;
   // Thicker strokes for the light-on-dark labels at small sizes: draw twice, a third of a pixel apart.
   const float spread = pixels < 40.0f ? 0.35f : 0.0f;
   for (size_t i = 0; i < text.size(); ++i) {
     const int code = static_cast<unsigned char>(text[i]);
     int advance = 0, bearing = 0;
-    stbtt_GetCodepointHMetrics(&g_font, code, &advance, &bearing);
+    stbtt_GetCodepointHMetrics(&activeFont(), code, &advance, &bearing);
     const int passes = spread > 0.0f ? 2 : 1;
     for (int pass = 0; pass < passes; ++pass) {
       const float x = penX + pass * spread;
       const float fx = x - std::floor(x);
       int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-      stbtt_GetCodepointBitmapBoxSubpixel(&g_font, code, scale, scale, fx, 0.0f, &x0, &y0, &x1, &y1);
+      stbtt_GetCodepointBitmapBoxSubpixel(&activeFont(), code, scale, scale, fx, 0.0f, &x0, &y0, &x1, &y1);
       const int bw = x1 - x0, bh = y1 - y0;
       if (bw > 0 && bh > 0) {
         std::vector<unsigned char> bitmap(static_cast<size_t>(bw) * bh);
-        stbtt_MakeCodepointBitmapSubpixel(&g_font, bitmap.data(), bw, bh, bw, scale, scale, fx, 0.0f, code);
+        stbtt_MakeCodepointBitmapSubpixel(&activeFont(), bitmap.data(), bw, bh, bw, scale, scale, fx, 0.0f, code);
         const int ox = static_cast<int>(std::floor(x)) + x0;
         const int oy = static_cast<int>(std::lround(baseline)) + y0;
         for (int y = 0; y < bh; ++y) {
@@ -240,14 +279,51 @@ void drawText(Canvas& c, const std::string& text, const Rect& box, float maxCap,
     }
     penX += advance * scale;
     if (i + 1 < text.size()) {
-      penX += scale * stbtt_GetCodepointKernAdvance(&g_font, code, static_cast<unsigned char>(text[i + 1]));
+      penX += scale * stbtt_GetCodepointKernAdvance(&activeFont(), code, static_cast<unsigned char>(text[i + 1]));
     }
+  }
+}
+
+constexpr Color kChromeTop = rgb(226, 224, 214);
+constexpr Color kChromeBottom = rgb(122, 120, 110);
+constexpr Color kInkTop = rgb(44, 42, 38);
+constexpr Color kInkBottom = rgb(12, 12, 10);
+constexpr Color kTypeLabel = rgb(238, 232, 212);
+
+// A typewriter key, as the code entry screen's machine has them: a round (or, wide, a rounded bar) black key in a
+// chrome ring, its label in a typewriter's slab serif.
+void drawTypewriterKeyIn(Canvas& c, const Face& face, const Rect& box) {
+  const float size = std::min(box.x1 - box.x0, box.y1 - box.y0);
+  const float radius = size * 0.5f;
+  const float ring = std::max(1.5f, size * 0.09f);
+  const float outline = std::max(1.0f, size * 0.03f);
+  fillRounded(c, box, radius, kOutline, kOutline);
+  const Rect chrome{box.x0 + outline, box.y0 + outline, box.x1 - outline, box.y1 - outline};
+  fillRounded(c, chrome, radius - outline, face.lit ? kLitTop : kChromeTop, face.lit ? kLitBottom : kChromeBottom);
+  const Rect top{chrome.x0 + ring, chrome.y0 + ring, chrome.x1 - ring, chrome.y1 - ring};
+  fillRounded(c, top, radius - outline - ring, kInkTop, kInkBottom);
+  const Rect shine{top.x0 + (top.x1 - top.x0) * 0.22f, top.y0 + size * 0.06f, top.x1 - (top.x1 - top.x0) * 0.22f,
+                   top.y0 + size * 0.06f + std::max(1.0f, size * 0.05f)};
+  fillRounded(c, shine, (shine.y1 - shine.y0) * 0.5f, rgb(255, 255, 255, 50), rgb(255, 255, 255, 50));
+  const float padX = (top.x1 - top.x0) * 0.09f;
+  const Rect label{top.x0 + padX, top.y0, top.x1 - padX, top.y1};
+  if (face.arrow != kNoArrow) {
+    fillArrow(c, (label.x0 + label.x1) * 0.5f, (label.y0 + label.y1) * 0.5f, (top.y1 - top.y0) * 0.42f, face.arrow,
+              kTypeLabel);
+  } else {
+    g_typeLabels = true;
+    drawText(c, face.label, label, face.label.size() <= 2 ? 0.5f : 0.42f, kTypeLabel);
+    g_typeLabels = false;
   }
 }
 
 // One keycap in the box: an outline, the darker skirt below, the face with a rim of light along its top, and the
 // label or arrow.
 void drawKeyIn(Canvas& c, const Face& face, const Rect& box) {
+  if (g_style.load() == Style::Typewriter) {
+    drawTypewriterKeyIn(c, face, box);
+    return;
+  }
   const float size = std::min(box.x1 - box.x0, box.y1 - box.y0);
   const float radius = size * 0.16f;
   const float border = std::max(1.0f, size * 0.035f);
@@ -349,6 +425,53 @@ Image drawMouse(int button, int width, int height) {
   }
   return c.image();
 }
+
+Image drawCaption(const std::string& text, int width, int height, float align, bool outline) {
+  Canvas c(width, height);
+  const float o = outline ? std::max(1.0f, height * 0.06f) : 0.0f;
+  const Rect box{o, o, width - o, height - o};
+  if (outline) {
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dx = -1; dx <= 1; ++dx) {
+        if (dx != 0 || dy != 0) {
+          drawText(c, text, {box.x0 + dx * o, box.y0 + dy * o, box.x1 + dx * o, box.y1 + dy * o}, 0.72f,
+                   rgb(20, 18, 14, 200), align);
+        }
+      }
+    }
+  }
+  drawText(c, text, box, 0.72f, rgb(246, 244, 236), align);
+  return c.image();
+}
+
+void blit(Image& dst, const Image& src, int x, int y, float opacity) {
+  for (int sy = 0; sy < src.height; ++sy) {
+    const int dy = y + sy;
+    if (dy < 0 || dy >= dst.height) {
+      continue;
+    }
+    for (int sx = 0; sx < src.width; ++sx) {
+      const int dx = x + sx;
+      if (dx < 0 || dx >= dst.width) {
+        continue;
+      }
+      const uint8_t* s = &src.rgba[(static_cast<size_t>(sy) * src.width + sx) * 4];
+      uint8_t* d = &dst.rgba[(static_cast<size_t>(dy) * dst.width + dx) * 4];
+      const float a = s[3] / 255.0f * opacity;
+      const float da = d[3] / 255.0f;
+      const float outA = a + da * (1 - a);
+      for (int k = 0; k < 3; ++k) {
+        const float v = outA > 0 ? (s[k] * a + d[k] * da * (1 - a)) / outA : 0.0f;
+        d[k] = static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 255.0f)));
+      }
+      d[3] = static_cast<uint8_t>(std::lround(outA * 255));
+    }
+  }
+}
+
+void setStyle(Style style) { g_style = style; }
+
+Style style() { return g_style.load(); }
 
 bool haveFont() {
   loadFont();

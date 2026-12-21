@@ -41,6 +41,10 @@ bool controllerScreenShown();
 // The keycap art for each prompt sprite, as PNG files in dir (for tests and the pictures in the reports).
 void writePromptPictures(const std::string& dir);
 
+// A journal page's or controller layout's shape file (.gsh from the disc) as the keyboard and mouse prompts show it,
+// written as a PNG. False if the file isn't one of those pictures. For tests and pictures to look at.
+bool writePagePicture(const std::string& shapeFile, const std::string& png);
+
 // The text a prompt shows in place of `text`, as pcPromptText does; empty if it doesn't change. For tests.
 std::string promptTextFor(const std::string& text);
 

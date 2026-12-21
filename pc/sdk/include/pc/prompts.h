@@ -21,6 +21,10 @@ extern "C" {
 /* CSprite's constructor and destructor: which sprites are prompts. */
 void pcPromptSprite(const void* sprite, const char* name);
 void pcPromptSpriteGone(const void* sprite);
+/* CSprite's constructor, once the sprite's file is loaded: pictures that have
+ * buttons painted in them (the journal's pages, the controller layouts) are
+ * remade from it, with keys in place of the buttons (pc/main/page_prompts.hpp). */
+void pcPromptSpriteFile(const void* sprite, const void* file, int size);
 
 /* CSprite::Link, after the sprite's own texture is loaded on GX_TEXMAP0: loads
  * the keyboard or mouse picture there instead, if the sprite is a prompt. */
