@@ -34,7 +34,8 @@ u8 analogByte(const PADStatus& pad, unsigned input);
 
 // --- The bindings as data, for the settings overlay and the button prompts. ---
 
-// An input: an SDL scancode, a mouse button (kInputMouse1 + 0..4) or a wheel direction.
+// An input: an SDL scancode, a mouse button (kInputMouse1 + 0..4: left, right, middle, 4, 5, as bindings.ini's Mouse1
+// to Mouse5) or a wheel direction.
 constexpr int kNoInput = -1;
 constexpr int kInputMouse1 = 512;  // SDL_SCANCODE_COUNT
 constexpr int kInputWheelUp = kInputMouse1 + 5;
@@ -68,6 +69,8 @@ unsigned bindingsVersion();
 // bindings.ini's name for an input ("Left Ctrl", "Mouse1", "Wheel Up"), and back (kNoInput if none).
 std::string inputName(int input);
 int inputFromName(const std::string& name);
+// The input for SDL's mouse button (SDL_BUTTON_LEFT...), or kNoInput.
+int mouseInput(int sdlButton);
 // A name for people: "Enter", "Esc", "Ctrl", "Left Mouse Button", "Wheel Up".
 std::string inputLabel(int input);
 

@@ -6,6 +6,8 @@
 #include "../settings.hpp"
 #include "../user_settings.hpp"
 
+#include <SDL3/SDL_mouse.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -174,6 +176,22 @@ TEST_NAMED(bindings_round_trip, "bindings.rebinding_round_trips_through_bindings
   CHECK(pc::boundInputs(reload) == pc::defaultInputs(reload));
   CHECK_EQ(pc::inputLabel(pc::inputFromName("Return")), std::string("Enter"));
   CHECK_EQ(pc::inputLabel(pc::inputFromName("Mouse1")), std::string("Left Mouse Button"));
+}
+
+// SDL numbers the mouse buttons left, middle, right; bindings.ini, the labels and games left, right, middle. The right
+// button must be Mouse2, the default aim (found by tools/monkey.py: it was the middle button).
+TEST_NAMED(bindings_mouse_buttons, "bindings.mouse_buttons_as_named") {
+  CHECK_EQ(pc::mouseInput(SDL_BUTTON_LEFT), pc::inputFromName("Mouse1"));
+  CHECK_EQ(pc::mouseInput(SDL_BUTTON_RIGHT), pc::inputFromName("Mouse2"));
+  CHECK_EQ(pc::mouseInput(SDL_BUTTON_MIDDLE), pc::inputFromName("Mouse3"));
+  CHECK_EQ(pc::mouseInput(SDL_BUTTON_X1), pc::inputFromName("Mouse4"));
+  CHECK_EQ(pc::mouseInput(SDL_BUTTON_X2), pc::inputFromName("Mouse5"));
+  CHECK_EQ(pc::mouseInput(0), pc::kNoInput);
+  CHECK_EQ(pc::mouseInput(6), pc::kNoInput);
+  CHECK_EQ(pc::inputLabel(pc::mouseInput(SDL_BUTTON_RIGHT)), std::string("Right Mouse Button"));
+  CHECK_EQ(pc::inputLabel(pc::mouseInput(SDL_BUTTON_MIDDLE)), std::string("Middle Mouse Button"));
+  const int aim = pc::findBinding("aim", true);
+  CHECK(pc::defaultInputs(aim) == std::vector<int>{pc::mouseInput(SDL_BUTTON_RIGHT)});
 }
 
 TEST_NAMED(prompt_text, "prompts.text_names_the_bound_keys") {

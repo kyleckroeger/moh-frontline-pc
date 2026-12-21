@@ -34,7 +34,7 @@ namespace pc {
 namespace {
 
 // Inputs: SDL's scancodes, then the mouse buttons, then the wheel's two directions.
-constexpr int kMouse = kInputMouse1;  // + SDL_BUTTON_LEFT - 1 ...
+constexpr int kMouse = kInputMouse1;  // + mouseIndex(SDL's button): Mouse1 left, Mouse2 right, Mouse3 middle, 4, 5
 constexpr int kWheelUp = kInputWheelUp;
 constexpr int kWheelDown = kInputWheelDown;
 constexpr int kInputs = kWheelDown + 1;
@@ -274,6 +274,28 @@ bool heard(int input) {
   return true;
 }
 
+}  // namespace
+
+int mouseInput(int sdlButton) {
+  // Games number the buttons left, right, middle; SDL numbers them left, middle, right.
+  switch (sdlButton) {
+  case SDL_BUTTON_LEFT:
+    return kMouse;
+  case SDL_BUTTON_RIGHT:
+    return kMouse + 1;
+  case SDL_BUTTON_MIDDLE:
+    return kMouse + 2;
+  case SDL_BUTTON_X1:
+    return kMouse + 3;
+  case SDL_BUTTON_X2:
+    return kMouse + 4;
+  default:
+    return kNoInput;
+  }
+}
+
+namespace {
+
 bool SDLCALL watchEvents(void*, SDL_Event* event) {
   const bool blocked = g_blocked.load();
   switch (event->type) {
@@ -295,13 +317,14 @@ bool SDLCALL watchEvents(void*, SDL_Event* event) {
     break;
   case SDL_EVENT_MOUSE_BUTTON_DOWN:
   case SDL_EVENT_MOUSE_BUTTON_UP:
-    if (event->button.which != SDL_TOUCH_MOUSEID && event->button.button >= 1 && event->button.button <= 5) {
+    if (event->button.which != SDL_TOUCH_MOUSEID && mouseInput(event->button.button) != kNoInput) {
+      const int input = mouseInput(event->button.button);
       const bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-      if (down && heard(kMouse + event->button.button - 1)) {
+      if (down && heard(input)) {
         break;
       }
       if (!down || !blocked) {
-        hold(kMouse + event->button.button - 1, down);
+        hold(input, down);
       }
     }
     break;
