@@ -26,4 +26,9 @@ class Settings {
 // The user folder's settings.ini, loaded at start.
 Settings& settings();
 
+// A text file's lines, for settings.ini and bindings.ini: UTF-8 with or without a byte order mark (Notepad writes
+// one when asked), or UTF-16 with one (Notepad's "Unicode"), as UTF-8 without line ends. False if the file is there
+// but can't be read (a folder, no permission, locked); missing is set when it isn't there at all.
+bool readTextLines(const std::filesystem::path& file, std::vector<std::string>* lines, bool* missing = nullptr);
+
 }  // namespace pc

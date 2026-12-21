@@ -157,7 +157,8 @@ if (PC_BUILD_TESTS)
   aurora_copy_runtime_dlls(pc_main_tests)
   foreach (name IN ITEMS settings.values_are_checked settings.round_trip_through_settings_ini
       bindings.rebinding_round_trips_through_bindings_ini bindings.mouse_buttons_as_named prompts.text_names_the_bound_keys
-      keycaps.draw_and_encode)
+      keycaps.draw_and_encode
+      settings.read_any_encoding_and_never_overwrite_unreadable bindings.read_any_encoding_and_never_overwrite_unreadable)
     add_test(NAME ${name} COMMAND pc_main_tests ${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 20)
   endforeach ()

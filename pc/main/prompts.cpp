@@ -379,6 +379,14 @@ std::string substitute(const std::string& text) {
       out.replace(out.size() - ending.size(), ending.size(), "press " + key);
     }
   }
+  // "... or press the" with "A Button to continue" on the next line (the memory card messages): the key's name
+  // follows, so not "press the Enter".
+  for (const std::string_view ending : {"press the", "Press the"}) {
+    if (out.size() > ending.size() && out.compare(out.size() - ending.size(), ending.size(), ending) == 0 &&
+        out[out.size() - ending.size() - 1] == ' ') {
+      out.erase(out.size() - 4);
+    }
+  }
   return out == text ? std::string() : out;
 }
 
@@ -445,7 +453,12 @@ bool controllerScreenShown() {
 }
 
 void writePromptPictures(const std::string& dir) {
-  std::filesystem::create_directories(dir);
+  std::error_code error;
+  std::filesystem::create_directories(dir, error);
+  if (error) {
+    std::fprintf(stderr, "can't make %s: %s\n", dir.c_str(), error.message().c_str());
+    return;
+  }
   static const char* const kNames[kKinds] = {"a",     "b",      "x",    "y",         "pad", "pad_up",
                                              "pad_right", "pad_down", "pad_left", "pad_lit_arm", "l", "r"};
   for (int kind = 0; kind < kKinds; ++kind) {

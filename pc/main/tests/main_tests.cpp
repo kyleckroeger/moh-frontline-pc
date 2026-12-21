@@ -17,6 +17,8 @@
 #include <sstream>
 #include <string>
 
+#include <windows.h>
+
 // parity.cpp's, which needs the game: no route script here.
 namespace pc {
 bool parityInput() { return false; }
@@ -156,6 +158,110 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   CHECK_EQ(next.get("backend"), std::string("auto"));
 }
 
+// A file's bytes as they are (readFile reads text: line ends become \n).
+std::string readBytes(const std::filesystem::path& path) {
+  std::ifstream file{path, std::ios::binary};
+  std::stringstream bytes;
+  bytes << file.rdbuf();
+  return bytes.str();
+}
+
+// ASCII text as UTF-16.
+std::string utf16(const char* text, bool bigEndian) {
+  std::string out;
+  for (const char* c = text; *c != '\0'; ++c) {
+    out += bigEndian ? std::string{'\0', *c} : std::string{*c, '\0'};
+  }
+  return out;
+}
+
+// Files written by hand: Notepad's byte order marks and UTF-16, and a file that can't be read is never written over.
+TEST_NAMED(settings_encodings, "settings.read_any_encoding_and_never_overwrite_unreadable") {
+  const std::filesystem::path dir = freshDir("settings_encodings");
+  const auto write = [&](const std::string& bytes) {
+    std::ofstream file{dir / "settings.ini", std::ios::binary | std::ios::trunc};
+    file << bytes;
+  };
+  const auto backend = [&] {
+    pc::Settings ini;
+    ini.load(dir / "settings.ini");
+    return ini.get("backend");
+  };
+  write("\xef\xbb\xbf" "backend = vulkan\r\nfps = 144\r\n");  // UTF-8 with a byte order mark
+  CHECK_EQ(backend(), std::string("vulkan"));
+  write("\xff\xfe" + utf16("backend=d3d12\r\n", false));  // UTF-16LE
+  CHECK_EQ(backend(), std::string("d3d12"));
+  write("\xfe\xff" + utf16("backend=vulkan", true));  // UTF-16BE, no line end
+  CHECK_EQ(backend(), std::string("vulkan"));
+  write("\xff\xfe" + utf16("disc=", false) + std::string("\xe9\0\x3d\xd8\x00\xde", 6));  // e acute and an emoji
+  {
+    pc::Settings ini;
+    ini.load(dir / "settings.ini");
+    CHECK_EQ(ini.get("disc"), std::string("\xc3\xa9\xf0\x9f\x98\x80"));
+    ini.set("fps", "60");
+    CHECK(ini.save());  // written back as UTF-8
+  }
+  CHECK_EQ(readBytes(dir / "settings.ini"), std::string("disc=\xc3\xa9\xf0\x9f\x98\x80\r\nfps = 60\r\n"));
+
+  // Locked by another program: read as nothing, and not written over by a change.
+  write("backend = vulkan\r\n");
+  HANDLE lock = CreateFileW((dir / "settings.ini").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+  CHECK(lock != INVALID_HANDLE_VALUE);
+  pc::Settings ini;
+  ini.load(dir / "settings.ini");
+  pc::SettingsModel model;
+  model.load(&ini);
+  CHECK_EQ(model.get("backend"), std::string("auto"));
+  CHECK(model.set("backend", "d3d12"));
+  CHECK(!ini.save());
+  CloseHandle(lock);
+  CHECK_EQ(readBytes(dir / "settings.ini"), std::string("backend = vulkan\r\n"));
+
+  // A folder where the file should be.
+  std::filesystem::remove(dir / "settings.ini");
+  std::filesystem::create_directory(dir / "settings.ini");
+  pc::Settings folder;
+  folder.load(dir / "settings.ini");
+  folder.set("fps", "60");
+  CHECK(!folder.save());
+  CHECK(std::filesystem::is_directory(dir / "settings.ini"));
+}
+
+TEST_NAMED(bindings_encodings, "bindings.read_any_encoding_and_never_overwrite_unreadable") {
+  const std::filesystem::path dir = freshDir("bindings_encodings");
+  const int reload = pc::findBinding("reload", true);
+  {
+    std::ofstream file{dir / "bindings.ini", std::ios::binary};
+    file << "\xef\xbb\xbf[play]\r\nreload = T\r\n";
+  }
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundInputs(reload) == std::vector<int>{pc::inputFromName("T")});
+  {
+    std::ofstream file{dir / "bindings.ini", std::ios::binary | std::ios::trunc};
+    file << "\xff\xfe" + utf16("[play]\nreload=G", false);
+  }
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundInputs(reload) == std::vector<int>{pc::inputFromName("G")});
+
+  // Locked by another program: the defaults for now, and the player's keys are kept in the file.
+  const std::string mine = "[play]\r\nreload = Y\r\n";
+  {
+    std::ofstream file{dir / "bindings.ini", std::ios::binary | std::ios::trunc};
+    file << mine;
+  }
+  HANDLE lock = CreateFileW((dir / "bindings.ini").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+  CHECK(lock != INVALID_HANDLE_VALUE);
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundInputs(reload) == pc::defaultInputs(reload));
+  pc::setBoundInputs(reload, {pc::inputFromName("H")});
+  CHECK(!pc::saveBindings());
+  CloseHandle(lock);
+  CHECK_EQ(readBytes(dir / "bindings.ini"), mine);
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundInputs(reload) == std::vector<int>{pc::inputFromName("Y")});
+  pc::resetBindings();
+}
+
 TEST_NAMED(bindings_round_trip, "bindings.rebinding_round_trips_through_bindings_ini") {
   const std::filesystem::path dir = freshDir("bindings");
   pc::loadBindings(dir.string());  // writes the defaults
@@ -205,6 +311,11 @@ TEST_NAMED(prompt_text, "prompts.text_names_the_bound_keys") {
   CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string("Press Enter to continue."));
   CHECK_EQ(pc::promptTextFor("Press the B Button to manage the Memory Card"),
            std::string("Press Esc to manage the Memory Card"));
+  // A message split after "press the": the next line starts with the button, so "press Esc", not "press the Esc".
+  CHECK_EQ(pc::promptTextFor("Please insert a Memory Card or press the"),
+           std::string("Please insert a Memory Card or press"));
+  CHECK_EQ(pc::promptTextFor("A Button to continue without saving."), std::string("Enter to continue without saving."));
+  CHECK_EQ(pc::promptTextFor("B Button to delete this file."), std::string("Esc to delete this file."));
   CHECK_EQ(pc::promptTextFor("HQ: Shoot the fuel barrels"), std::string());
   // Rebinding changes them.
   pc::setBoundInputs(pc::findBinding("use", true), {pc::inputFromName("G")});

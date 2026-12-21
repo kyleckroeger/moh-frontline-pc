@@ -11,6 +11,7 @@
 
 #include "bindings.hpp"
 #include "parity.hpp"
+#include "settings.hpp"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keyboard.h>
@@ -428,22 +429,36 @@ void loadBindings(const std::string& userDir) {
   }
   const std::filesystem::path path = std::filesystem::path{userDir} / "bindings.ini";
   g_file = path;
-  std::ifstream file{path};
-  if (!file) {
-    writeFile(path);
+  std::vector<std::string> lines;
+  bool missing = false;
+  if (!readTextLines(path, &lines, &missing)) {
+    if (missing) {
+      writeFile(path);
+    } else {
+      // Not written over: the player's keys stay in the file for when it can be read again.
+      std::fprintf(stderr, "bindings: can't read %s: the keys are the defaults, and changes to them aren't saved\n",
+                   path.string().c_str());
+      g_file.clear();
+    }
     return;
   }
-  std::string line;
   int number = 0;
   int section = -1;  // 1 play, 0 menu
-  while (std::getline(file, line)) {
+  int reported = 0;
+  constexpr int kReportedMost = 20;  // a file of nothing but bad lines doesn't flood the log
+  for (std::string line : lines) {
     ++number;
     line = trim(line);
     if (line.empty() || line[0] == '#' || line[0] == ';') {
       continue;
     }
     const auto report = [&](const std::string& why) {
-      std::fprintf(stderr, "%s:%d: %s, ignored: %s\n", path.string().c_str(), number, why.c_str(), line.c_str());
+      if (++reported <= kReportedMost) {
+        std::fprintf(stderr, "%s:%d: %s, ignored: %.200s\n", path.string().c_str(), number, why.c_str(),
+                     line.c_str());
+      } else if (reported == kReportedMost + 1) {
+        std::fprintf(stderr, "%s: more lines ignored\n", path.string().c_str());
+      }
     };
     if (line.front() == '[' && line.back() == ']') {
       const std::string name = lower(trim(line.substr(1, line.size() - 2)));
