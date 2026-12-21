@@ -93,6 +93,13 @@ std::vector<SettingInfo> makeInfos() {
   add({.key = "mouse_sensitivity", .section = "Controls", .label = "Mouse sensitivity",
        .help = "0.022 degrees a count for each unit, as in Quake and Source games, so the same number turns the same.",
        .type = SettingType::Number, .min = 0.1, .max = 20, .step = 0.05, .fallback = "2.5"});
+  add({.key = "aim_sensitivity", .section = "Controls", .label = "Aim sensitivity",
+       .help = "How far the mouse turns while aiming, times its turn when not aiming: 1x turns the same. The game "
+               "slows aiming for the controller's stick, not for the mouse.",
+       .type = SettingType::Number, .min = 0.05, .max = 2, .step = 0.05, .fallback = "1", .suffix = "x"});
+  add({.key = "scope_sensitivity", .section = "Controls", .label = "Scope sensitivity",
+       .help = "The same through a sniper scope, at any zoom: 1x turns as far as when not aiming.",
+       .type = SettingType::Number, .min = 0.05, .max = 2, .step = 0.05, .fallback = "1", .suffix = "x"});
   add({.key = "invert_mouse", .section = "Controls", .label = "Invert mouse",
        .help = "Moving the mouse forward looks down. The game's own inverted look setting flips it too.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});

@@ -314,8 +314,9 @@ void settingRow(const SettingInfo& info, float labelWidth) {
   case SettingType::Number: {
     float n = static_cast<float>(model.number(info.key));
     const bool whole = info.step >= 1.0;
-    if (ImGui::SliderFloat("##v", &n, static_cast<float>(info.min), static_cast<float>(info.max),
-                           whole ? "%.0f" : "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+    const std::string format = std::string(whole ? "%.0f" : "%.2f") + info.suffix;
+    if (ImGui::SliderFloat("##v", &n, static_cast<float>(info.min), static_cast<float>(info.max), format.c_str(),
+                           ImGuiSliderFlags_AlwaysClamp)) {
       const double stepped = std::round(n / info.step) * info.step;
       char text[32];
       std::snprintf(text, sizeof text, whole ? "%.0f" : "%.2f", stepped);

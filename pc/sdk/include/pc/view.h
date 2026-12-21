@@ -49,6 +49,16 @@ void pcReportLook(const PCLook* look);
  * for every port but the first. PC-only: the GameCube had no mouse. */
 void pcTakeMouseLook(s32 port, f32* yaw, f32* pitch);
 
+/* Called by the player's update while aiming, for the mouse only: what the
+ * mouse's turn is multiplied by, in place of gameScale, the game's own
+ * slow-down for the stick (the scope's by its zoom, the sights' m_zoomTurnScale,
+ * doubled in super aim). The port's aim and scope sensitivity settings, as
+ * multiples of the turn when not aiming; with the original scaling, gameScale.
+ * PC-only: the GameCube had no mouse. */
+#define PC_AIM_SIGHTS 0 /* aiming, not through a sniper scope */
+#define PC_AIM_SCOPE 1  /* looking through a sniper scope (zoom type 3) */
+f32 pcAimMouseScale(s32 kind, f32 gameScale);
+
 /* Called by the game as it draws the scene: the world-to-eye matrix GX gets,
  * and the camera it is drawn from (CScene's m_camera), to notice a switch. */
 void pcReportView(const f32 view[3][4], const void* camera);

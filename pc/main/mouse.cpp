@@ -40,6 +40,8 @@ SDL_Window* g_window = nullptr;
 std::atomic<double> g_radiansPerCount = 0.0;
 std::atomic<float> g_pitchSign = 1.0f;
 std::atomic_bool g_freed = false;  // the settings overlay is open
+std::atomic<float> g_aimScale[2] = {1.0f, 1.0f};  // pcAimMouseScale: PC_AIM_SIGHTS, PC_AIM_SCOPE
+std::atomic_bool g_originalAimScaling = false;
 bool g_scripted = false;
 
 std::mutex g_lock;
@@ -135,6 +137,13 @@ void setMouseSensitivity(double sensitivity) {
 
 void setInvertMouse(bool invert) { g_pitchSign = invert ? -1.0f : 1.0f; }
 
+void setAimSensitivity(double sights, double scope) {
+  g_aimScale[PC_AIM_SIGHTS] = static_cast<float>(sights);
+  g_aimScale[PC_AIM_SCOPE] = static_cast<float>(scope);
+}
+
+void setOriginalAimScaling(bool original) { g_originalAimScaling = original; }
+
 void setMouseFreed(bool freed) { g_freed = freed; }
 
 void addScriptedMouseMotion(double x, double y) { add(x, y); }
@@ -188,4 +197,11 @@ extern "C" void pcTakeMouseLook(s32 port, f32* yaw, f32* pitch) {
   if (motion.x != 0.0 || motion.y != 0.0) {
     pc::mouseLookRadians(motion.x, motion.y, yaw, pitch);
   }
+}
+
+extern "C" f32 pcAimMouseScale(s32 kind, f32 gameScale) {
+  if (pc::g_originalAimScaling.load(std::memory_order_relaxed)) {
+    return gameScale;
+  }
+  return pc::g_aimScale[kind == PC_AIM_SCOPE ? PC_AIM_SCOPE : PC_AIM_SIGHTS].load(std::memory_order_relaxed);
 }

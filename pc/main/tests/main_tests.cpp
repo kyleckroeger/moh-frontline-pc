@@ -90,6 +90,11 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("mouse_sensitivity", "2.50"), std::string("2.5"));
   CHECK_EQ(norm("mouse_sensitivity", "0"), std::string());
   CHECK_EQ(norm("mouse_sensitivity", "nan"), std::string());
+  CHECK_EQ(norm("aim_sensitivity", "1.00"), std::string("1"));
+  CHECK_EQ(norm("aim_sensitivity", "0.05"), std::string("0.05"));
+  CHECK_EQ(norm("aim_sensitivity", "0"), std::string());
+  CHECK_EQ(norm("scope_sensitivity", "2.5"), std::string());
+  CHECK_EQ(std::string(SettingsModel::info("scope_sensitivity")->fallback), std::string("1"));
   CHECK_EQ(norm("master_volume", "40"), std::string("40"));
   CHECK_EQ(norm("master_volume", "101"), std::string());
   CHECK_EQ(norm("resolution", "900"), std::string("900"));

@@ -350,6 +350,9 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setMasterVolume(std::atoi(value.c_str()));
   } else if (key == "mouse_sensitivity") {
     pc::setMouseSensitivity(std::strtod(value.c_str(), nullptr));
+  } else if (key == "aim_sensitivity" || key == "scope_sensitivity") {
+    const pc::SettingsModel& model = pc::userSettings();
+    pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
   } else if (key == "invert_mouse") {
     pc::setInvertMouse(on);
   } else if (key == "button_prompts") {
@@ -636,6 +639,7 @@ int main(int argc, char** argv) {
   const bool scripted = pc::scriptedInput() || pc::parityInput();
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse == 1,
                 scripted);
+  pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
   if (!g_options.headless && !scripted) {
     pc::initBindings();
