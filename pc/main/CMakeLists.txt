@@ -58,7 +58,7 @@ set_property(SOURCE ${DECOMP_FP_CONTRACT_SOURCES} APPEND PROPERTY COMPILE_OPTION
 # The host's main() calls it.
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
-add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp parity.cpp frame_log.cpp perf_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp smooth_view.cpp
+add_executable(moh_frontline main.cpp options.cpp restart.cpp start_level.cpp parity.cpp frame_log.cpp perf_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp menu_mouse.cpp smooth_view.cpp
   object_blend.cpp vertex_blend.cpp blend_math.cpp focus_pause.cpp settings.cpp log_file.cpp disc_check.cpp window_state.cpp
   draw_tags.cpp prompts.cpp page_prompts.cpp keycaps.cpp user_settings.cpp settings_overlay.cpp cheats.cpp widescreen.cpp wide_pass.cpp
   fingerprint.cpp crash.cpp profiler.cpp console.cpp wasapi_output.cpp audio_probe.cpp vc_runtime.cpp
@@ -150,7 +150,7 @@ install(DIRECTORY "${_dist}/" DESTINATION .)
 
 # The host's own parts that need no game: settings, bindings, button prompt text and the keycap art.
 if (PC_BUILD_TESTS)
-  add_executable(pc_main_tests tests/main_tests.cpp user_settings.cpp settings.cpp bindings.cpp prompts.cpp page_prompts.cpp
+  add_executable(pc_main_tests tests/main_tests.cpp user_settings.cpp settings.cpp bindings.cpp menu_mouse.cpp prompts.cpp page_prompts.cpp
     keycaps.cpp)
   target_link_libraries(pc_main_tests PRIVATE pc_sdk imgui aurora::core aurora::gx aurora::vi aurora::pad)
   target_compile_options(pc_main_tests PRIVATE -UNDEBUG)

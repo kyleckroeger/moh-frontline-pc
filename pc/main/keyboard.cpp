@@ -2,6 +2,7 @@
 #include "keyboard.hpp"
 
 #include "bindings.hpp"
+#include "menu_mouse.hpp"
 #include "mouse.hpp"
 
 #include <dolphin/pad.h>
@@ -58,6 +59,34 @@ struct MouseMove {
 std::vector<MouseMove> g_mouseMoves;
 int g_mouseDone = -1;  // moves up to this frame have been made
 
+// Scripted pointer positions in menus, in the game's 640x448: "pointer=X/Y".
+struct PointerMove {
+  int frame;
+  float x;
+  float y;
+};
+std::vector<PointerMove> g_pointerMoves;
+
+bool parsePointer(const std::string& what, int frame) {
+  if (what.rfind("pointer=", 0) != 0) {
+    return false;
+  }
+  const char* text = what.c_str() + 8;
+  char* end = nullptr;
+  const float x = std::strtof(text, &end);
+  if (end == text || *end != '/') {
+    return false;
+  }
+  const char* second = end + 1;
+  const float y = std::strtof(second, &end);
+  if (end == second || *end != '\0') {
+    return false;
+  }
+  g_pointerMoves.push_back({frame, x, y});
+  useScriptedMenuPointer();
+  return true;
+}
+
 // "mousex=N" or "mousey=N", N a signed number of counts.
 bool parseMouseMove(const std::string& what, int frame) {
   const bool x = what.rfind("mousex=", 0) == 0;
@@ -108,6 +137,10 @@ bool setScriptedPresses(const std::string& list) {
       continue;
     }
     const std::string what = rest + 1;
+    if (parsePointer(what, static_cast<int>(frame))) {
+      g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0, 0});
+      continue;
+    }
     if (what.rfind("ui=", 0) == 0) {  // the settings overlay's, not the game's
       if (!addOverlayScript(static_cast<int>(frame), what.substr(3))) {
         return false;
@@ -143,6 +176,11 @@ void updateKeyboardPad(int frame) {
   for (const MouseMove& move : g_mouseMoves) {
     if (move.frame > g_mouseDone && move.frame <= frame) {
       addScriptedMouseMotion(move.x, move.y);
+    }
+  }
+  for (const PointerMove& move : g_pointerMoves) {
+    if (move.frame > g_mouseDone && move.frame <= frame) {
+      setScriptedMenuPointer(move.x, move.y);
     }
   }
   g_mouseDone = std::max(g_mouseDone, frame);

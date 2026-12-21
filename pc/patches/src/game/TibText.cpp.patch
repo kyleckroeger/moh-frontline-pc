@@ -1,14 +1,15 @@
 --- a/src/game/TibText.cpp
 +++ b/src/game/TibText.cpp
-@@ -25,6 +25,7 @@
+@@ -25,6 +25,8 @@
  // three line buffers), the font-making inline (which keeps the loaded name out
  // of a separate copy) and the action meanings are inferred. The rest of the
  // file is in other units.
 +#include <pc/prompts.h>  // PC
++#include <pc/menu_mouse.h>  // PC
  #include "game/CColor.h"
  
  #include "game/CFont.h"
-@@ -37,22 +38,25 @@
+@@ -37,22 +39,25 @@
  
  #include "game/UISParam_t.h"
  
@@ -44,7 +45,30 @@
  #include "game/TibLibraryObject.h"
  
  #include "game/ScreenExport.h"
-@@ -126,7 +130,7 @@
+@@ -119,6 +124,22 @@
+     }
+ }
+ 
++extern "C" void pcUISSettledColor(const float*, float*);
++
++// PC: the mouse in menus (pc/menu_mouse.h): where a text is drawn, in the game's 640x448, and its colour once its
++// control's colour animations end.
++static void PCMenuText(TibTextGraphicDataT* text, float x, float y, float width, float height) {
++    float color[4] = {text->color0[0], text->color0[1], text->color0[2], text->color0[3]};
++    float settled[4];
++    pcUISSettledColor(color, settled);
++    const char* chars = TextString(text)->chars;
++    int lines = 1;
++    for (const char* c = chars; *c; c++)
++        if (*c == 13 && c[1])
++            lines++;
++    pcMenuDrawn(PC_MENU_TEXT, x, y, x + width, y + height * lines, settled, chars);
++}
++
+ void TibTextDraw(TibTextGraphicDataT* text) {
+     if (g_Shell.m_noController && !g_Shell.m_paused)
+         return;
+@@ -126,7 +147,7 @@
      float* mul = UISGetColorMultipler();
      if (text->library < 0)
          return;
@@ -53,7 +77,7 @@
      font->SetColor(CColor(mul[0] * (text->color0[0] + add[0]), mul[1] * (text->color0[1] + add[1]),
                            mul[2] * (text->color0[2] + add[2]), 0.5f * (mul[3] * (text->color0[3] + add[3]))));
      font->SetScale(1.0f, 1.0f);
-@@ -138,37 +142,43 @@
+@@ -138,37 +159,46 @@
      g_matStack->Current().TransformPoint(screen, point);
      if (text->align == 16) {
          float left, top, width, height;
@@ -67,6 +91,7 @@
 -            DrawLines(font, ((UISString_t*)text->text)->chars, screen.d.v[0], screen.d.v[1], height);
 -        else
 -            font->DrawText(screen.d.v[0], screen.d.v[1], ((UISString_t*)text->text)->chars);
++        PCMenuText(text, screen.d.v[0], screen.d.v[1], width, height);  // PC
 +        if (IsMultiLine(TextString(text)->chars))
 +            DrawLines(font, TextString(text)->chars, screen.d.v[0], screen.d.v[1], height);
 +        else {
@@ -84,6 +109,7 @@
          screen.d.v[0] -= height;
          screen.d.v[0] *= g_screen.m_widthScale;
          screen.d.v[1] *= g_screen.m_heightScale;
++        PCMenuText(text, screen.d.v[0], screen.d.v[1], width, height);  // PC
          if (multi)
 -            DrawLines(font, ((UISString_t*)text->text)->chars, screen.d.v[0], screen.d.v[1], height);
 -        else
@@ -102,6 +128,7 @@
 +        FONT_getrecta(font->m_font, TextString(text)->chars, &left, &top, &width, &height);
          screen.d.v[0] *= g_screen.m_widthScale;
          screen.d.v[1] *= g_screen.m_heightScale;
++        PCMenuText(text, screen.d.v[0], screen.d.v[1], width, height);  // PC
          if (multi)
 -            DrawLines(font, ((UISString_t*)text->text)->chars, screen.d.v[0], screen.d.v[1], height);
 +            DrawLines(font, TextString(text)->chars, screen.d.v[0], screen.d.v[1], height);
@@ -111,7 +138,7 @@
      }
  }
  void TibTextDraw(TibTextGraphicDataT*);
-@@ -186,9 +196,9 @@
+@@ -186,9 +216,9 @@
              font->SetColor(color);
              font->SetDepth(g_screen.GetDepthBufferMax());
              font->SetHeight(text->height);
@@ -123,7 +150,7 @@
          break;
      }
      case (unsigned int)-2:
-@@ -197,10 +207,10 @@
+@@ -197,10 +227,10 @@
      case (unsigned int)-3: {
          int font = LibraryInfo[text->library].objects[text->id];
          if (font) {
@@ -136,7 +163,7 @@
          break;
      }
      case 0:
-@@ -216,24 +226,24 @@
+@@ -216,24 +246,24 @@
          text->color1[0] = params[0].value;
          break;
      case 2:

@@ -1,0 +1,29 @@
+// The mouse in the game's menus: pointing at an item moves the highlight to it, a left click accepts, the right
+// button goes back and the wheel scrolls (menu_mouse.cpp; pc/menu_mouse.h for what the game reports).
+#pragma once
+
+#include <SDL3/SDL_video.h>
+
+namespace pc {
+
+// window: the game's window (null for none). scripted: --press drives the game, and the pointer is the script's.
+void initMenuMouse(SDL_Window* window, bool scripted);
+
+// --press's FRAME:pointer=X/Y: the pointer moves there, in the game's 640x448. A script's clicks and wheel work in
+// menus only if it has such an item (useScriptedMenuPointer, as it is read), so scripts that use Mouse1 and the wheel
+// for the player alone play as before.
+void useScriptedMenuPointer();
+void setScriptedMenuPointer(float x, float y);
+
+// Once per input update, on the game thread, first: takes what the studio drew since the last one.
+void menuMouseFrame();
+
+// The mouse buttons and wheel as the bindings see them this input update (held, and not waiting to be let go).
+struct MenuMouseButtons {
+  bool left, right, back, wheelUp, wheelDown;
+  bool blocked;  // the settings overlay is open
+};
+// Then, with the bindings' context (PC_INPUT_*): the game key (pc/input.h) to press this update, or -1.
+int menuMouseUpdate(int context, const MenuMouseButtons& buttons);
+
+}  // namespace pc

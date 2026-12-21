@@ -19,7 +19,7 @@
      unsigned char r;
      unsigned char b;
      unsigned char g;
-@@ -72,13 +73,14 @@
+@@ -72,13 +73,16 @@
  };
  
  struct TibPolyData_t {
@@ -35,10 +35,34 @@
  };
  
 +#include <pc/widescreen.h>  // PC
++#include <pc/menu_mouse.h>  // PC
++extern "C" void pcUISSettledColor(const float*, float*);  // PC
  #include "game/TibLibraryObject.h"
  
  #include "game/ScreenExport.h"
-@@ -139,8 +141,14 @@
+@@ -130,6 +134,21 @@
+         out->v = poly->vertices[i].y0;
+         out++;
+     }
++    {  // PC: the mouse in menus (pc/menu_mouse.h): the polygon's bounds and its first vertex's settled colour
++        float x0 = verts[0].x, x1 = verts[0].x, y0 = verts[0].y, y1 = verts[0].y;
++        for (int i = 1; i < 4; i++) {
++            x0 = verts[i].x < x0 ? verts[i].x : x0;
++            x1 = verts[i].x > x1 ? verts[i].x : x1;
++            y0 = verts[i].y < y0 ? verts[i].y : y0;
++            y1 = verts[i].y > y1 ? verts[i].y : y1;
++        }
++        const float color[4] = {(float)poly->vertices[0].r, (float)poly->vertices[0].b, (float)poly->vertices[0].g,
++                                (float)poly->vertices[0].a};
++        float settled[4];
++        pcUISSettledColor(color, settled);
++        const char* name = (poly->flags & 2) && poly->library >= 0 ? LibraryInfo[poly->library].names[poly->id] : "";
++        pcMenuDrawn(PC_MENU_POLY, x0, y0, x1, y1, settled, name ? name : "");
++    }
+     verts[0].u = 0.0f;
+     verts[1].u = 1.0f;
+     verts[2].u = 1.0f;
+@@ -139,13 +158,41 @@
      verts[2].v = 1.0f;
      verts[3].v = 1.0f;
      if (poly->flags & 2) {
@@ -55,7 +79,34 @@
      } else {
          CSprite::DrawPolyNoTex(verts, 4, (CSprite::EPolyPrimType)5);
      }
-@@ -179,7 +187,7 @@
+ }
+ 
++// PC: the mouse in menus (pc/menu_mouse.h): a polygon's bounds through a matrix, without drawing it, and its
++// texture's name.
++extern "C" void pcUISMatrixPoint(const void*, float, float, float, float*, float*);
++extern "C" const char* pcTibPolyMeasure(void* object, const void* matrix, float* bounds) {
++    TibPolyData_t* poly = (TibPolyData_t*)object;
++    for (int i = 0; i < 4; i++) {
++        float x, y;
++        pcUISMatrixPoint(matrix, poly->vertices[i].x1, poly->vertices[i].y1, poly->vertices[i].z, &x, &y);
++        if (i == 0 || x < bounds[0])
++            bounds[0] = x;
++        if (i == 0 || y < bounds[1])
++            bounds[1] = y;
++        if (i == 0 || x > bounds[2])
++            bounds[2] = x;
++        if (i == 0 || y > bounds[3])
++            bounds[3] = y;
++    }
++    if ((poly->flags & 2) && poly->library >= 0)
++        return LibraryInfo[poly->library].names[poly->id];
++    return "";
++}
++
+ #define NAME LibraryInfo[poly->library].names[poly->id]
+ #define SPRITE(type, priority) new CSprite(NAME, (CSprite::ESpriteLoadType)type, (ERenderPriority)priority)
+ 
+@@ -179,7 +226,7 @@
                  sprite = SPRITE(2, 12);
          } else
              sprite = SPRITE(2, 12);
@@ -64,7 +115,7 @@
      }
  }
  
-@@ -204,7 +212,7 @@
+@@ -204,7 +251,7 @@
          if (data->library >= 0) {
              int library = LibraryInfo[data->library].objects[data->id];
              if (library) {
@@ -73,7 +124,7 @@
                  LibraryInfo[data->library].objects[data->id] = 0;
              }
          }
-@@ -212,16 +220,16 @@
+@@ -212,16 +259,16 @@
      }
      case 0: {
          int index = params[0].value;
@@ -94,7 +145,7 @@
          poly->vertices[index].x0 = x;
          poly->vertices[index].y0 = y;
          break;
-@@ -263,7 +271,7 @@
+@@ -263,7 +310,7 @@
      case 5:
          if (count == 1) {
              poly->id = params[0].value;

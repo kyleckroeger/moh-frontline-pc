@@ -10,6 +10,7 @@
 // runs stay reproducible.
 
 #include "bindings.hpp"
+#include "menu_mouse.hpp"
 #include "parity.hpp"
 #include "settings.hpp"
 
@@ -795,6 +796,7 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   if (parityInput()) {
     return FALSE;  // --input-script plays the controllers alone
   }
+  menuMouseFrame();
   bool now[kInputs];
   sample(now, true);
   std::memset(out, 0, sizeof(*out));
@@ -850,6 +852,17 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
         break;
       }
     }
+  }
+  // The mouse in menus (menu_mouse.cpp): pointing, clicks and the wheel as the control pad, A and B.
+  MenuMouseButtons mouse{};
+  {
+    std::lock_guard lock{g_lock};
+    const auto down = [&](int input) { return now[input] && !g_suppressed[input]; };
+    mouse = {down(kMouse), down(kMouse + 1), down(kMouse + 3), down(kWheelUp), down(kWheelDown), g_blocked.load()};
+  }
+  if (const int key = menuMouseUpdate(context, mouse); key >= 0) {
+    out->down[key] = 1;
+    any = true;
   }
   if (axes[0] != 0 || axes[1] != 0 || axes[2] != 0 || axes[3] != 0) {
     const PADStatus pad = sticks(axes);
