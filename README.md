@@ -319,6 +319,7 @@ The cursor is captured while the game window has focus and you're playing. It's 
 | `tools/proto_check.py` | Finds calls whose declaration doesn't match the function in a way that breaks on 64-bit |
 | `tools/sdk_surface.py` | Lists every GameCube SDK function and global the game uses, and what provides each one on PC |
 | `tools/level_smoke.py` | Plays every campaign level for a few thousand frames in lockstep with a simple input script and reports, per level, whether it started, crashes, hangs, warnings, CPU time per frame and memory, with frame dumps as PNG |
+| `tools/monkey.py` | Chaos and soak tests: plays the game with random but plausible input, seeded and replayable, and reports crashes, hangs, the log's errors, bad player state, leaks and sound underruns (see Chaos and soak tests). `tools/monkey_window.ps1` resizes, moves and minimises its window meanwhile |
 | `tools/trace_compare.py` | Compares two parity traces (`--trace`, or the original's in Dolphin's log), lined up at level starts: integers and events exactly, floats within tolerances, with the first difference in context. `--legacy` compares the decomp's older TRACE logs |
 | `tools/msl_math_vectors.py` | Runs the original executable's maths functions in a small Gekko interpreter and writes their results as test values for the port's (`pc/sdk/tests/msl_math_vectors.inc`) |
 | `tools/picture_check.py` | Compares the frames the player sees at chosen updates of the parity routes with the original's in Dolphin (see Pictures and sound against the original) |
@@ -447,6 +448,26 @@ When the game window loses focus (Alt+Tab, another window clicked) during play, 
 - `--crash-test N` crashes at frame N (`N,abort` through `abort()`), to check the backtrace, the crash dump and the message. `--window-test N` switches to full screen and back as Alt+Enter does, minimises and restores the window without taking focus, moves it, checks frames keep coming, and exits; the next start should open the window where it left it.
 - Float-to-integer conversions out of range give the GameCube's result only where a PC patch uses `pcFloatToInt` or `pcFloatToUnsigned` (`pc/game_prelude.h`); elsewhere C++ leaves them undefined and x86 differs. To find such places, build into another folder with `-DCMAKE_CXX_FLAGS=-fsanitize=float-cast-overflow -DCMAKE_C_FLAGS=-fsanitize=float-cast-overflow -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=float-cast-overflow -DPC_BUILD_TESTS=OFF` and play: each place is reported once, with its source line, in the run's output.
 - `FRAME:key=NAME` holds a key or mouse button through its binding (`bindings.ini`'s names: `key=R`, `key=Left Ctrl`, `key=Mouse1`, `key=Wheel Up`), for as long as a button press lasts. The script replaces the real keyboard and mouse.
+
+#### Chaos and soak tests
+
+`tools/monkey.py` plays the real game with random but plausible input and reports what broke. Each seed makes a run's whole plan (the scenario, options and input script) from Python's `random.Random(seed)`, and the plan is kept with the run, so any failure replays:
+
+```sh
+python3 tools/monkey.py run --exe /mnt/c/.../moh_frontline.exe --disc 'C:\path\to\disc image.iso' \
+    --runs /mnt/c/.../chaos-runs [--seeds 1-50] [--jobs 3] [--frames 20000] [--template DIR] \
+    [--save-template DIR] [--dump-every 500] [--window]
+python3 tools/monkey.py replay RUNS/seed-17    # the same run again into RUNS/seed-17/replay; says whether the trace is the same
+python3 tools/monkey.py show RUNS/seed-17      # what it found, and the command line to run it by hand
+python3 tools/monkey.py soak --kind deaths|retries|ends|play --cycles 60 --runs DIR [--level L] [--window]
+python3 tools/monkey.py regress --runs DIR     # the checks for what it found before
+```
+
+- Scenarios: `boot` (the movies and every menu, mashed: options, load, multiplayer, mission select, a level when one starts; with `--save-template`, a card with a save), `level` (`--level L`, then play: moving, the mouse, firing, every play key, the pause screen and its menus), `mp` (a deathmatch map alone, then play) and `transition` (`--end-level`, `--retry-level` or `--kill-player` at a random update, then the screens after it mashed). Every scenario opens the settings overlay now and then: tabs, each setting set to a good or a bad value, keys rebound (also to F1 and Escape), removed and reset, clicks anywhere. Runs also vary the picture shape, HUD, window size, prompts, smoothing, mouse settings and a lost focus.
+- Headless and in lockstep by default, so runs are reproducible. `--window` plays them in real time in a window that doesn't take focus, with a random frame limit, VSync, graphics API, MSAA, anisotropic filtering and sound output, and `tools/monkey_window.ps1` resizes, moves, minimises and restores the window meanwhile (`--no-window-chaos` turns that off). Full screen is set only briefly.
+- Findings, per run in `RUNS/seed-N/result.json` and together in `RUNS/summary.md`: a crash (backtrace, exit code, dump), a hang (lockstep's stall report, or no frame for `--hang` seconds), the log's errors (PANIC, fatal, assert and unexpected `[error]` lines), the player's position or view NaN or far outside any level in the parity trace, private memory or handles growing steadily, a run that ended early, sound underruns (`--window`), a long gap between frames (`--hitch-ms`), and with `--dump-every` magenta in the pictures.
+- `soak` makes one long run: `deaths` (the player killed every 1,500 updates, `--kill-player` with `--repeat-every`), `retries` (`--retry-level` every 1,200), `ends` (`--end-level` every 3,000: the results, the save and the next level, a new process each time, through the campaign) or `play` (`--cycles` hours of play, best with `--window`). It prints private memory, handles and GDI objects through the run.
+- The input script goes to the game as a file (`--press @FILE`).
 
 #### Golden fingerprints
 
