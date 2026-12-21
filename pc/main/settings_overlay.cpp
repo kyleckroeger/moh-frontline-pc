@@ -459,7 +459,9 @@ void bindingsTable(bool play) {
       ImGui::SetTooltip("%s", a.help);
     }
     const std::vector<int> inputs = boundInputs(action);
-    std::string shared;
+    std::string shared;  // "Left Mouse Button also Fire; ..."
+    std::string sharedShort;  // "also Fire", when one key is shared
+    int sharedKeys = 0;
     for (int slot = 0; slot < kSlots; ++slot) {
       ImGui::TableNextColumn();
       ImGui::PushID(slot);
@@ -481,12 +483,24 @@ void bindingsTable(bool play) {
         ImGui::PushStyleColor(ImGuiCol_Button, kPanel);
         ImGui::PushStyleColor(ImGuiCol_Text, kText);
       }
-      if (ImGui::Button(text.c_str(), {unit * 8.5f, 0}) && !listening) {
+      // A name too long for the button loses its "Button": "Middle Mouse", "Mouse 4". The tooltip has it whole.
+      const float width = unit * 8.5f;
+      const bool shortened = bound && ImGui::CalcTextSize(text.c_str()).x > width - ImGui::GetStyle().FramePadding.x * 2;
+      if (shortened) {
+        for (const char* word : {" Button", "Button "}) {
+          const size_t at = text.find(word);
+          if (at != std::string::npos) {
+            text.erase(at, std::strlen(word));
+          }
+        }
+      }
+      if (ImGui::Button(text.c_str(), {width, 0}) && !listening) {
         startListening(action, slot);
       }
       ImGui::PopStyleColor(2);
       if (bound && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Click to change, right-click to remove");
+        ImGui::SetTooltip("%s%sClick to change, right-click to remove", shortened ? inputLabel(inputs[slot]).c_str() : "",
+                          shortened ? "\n" : "");
       }
       if (bound && ImGui::IsItemClicked(ImGuiMouseButton_Right) && !g_swallowMouse) {
         std::vector<int> kept = inputs;
@@ -498,6 +512,8 @@ void bindingsTable(bool play) {
         const std::string with = sharedWith(action, inputs[slot]);
         if (!with.empty()) {
           shared += (shared.empty() ? "" : "; ") + inputLabel(inputs[slot]) + " also " + with;
+          sharedShort = "also " + with;
+          ++sharedKeys;
         }
       }
       ImGui::PopID();
@@ -511,8 +527,15 @@ void bindingsTable(bool play) {
       ImGui::SameLine();
     }
     if (!shared.empty()) {
+      // The column is what's left of the window: one shared key says only "also Fire" (the tooltip says which key),
+      // and a longer note wraps.
       ImGui::AlignTextToFramePadding();
-      ImGui::TextColored(kTextDim, "%s", shared.c_str());
+      ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+      ImGui::TextWrapped("%s", sharedKeys == 1 ? sharedShort.c_str() : shared.c_str());
+      ImGui::PopStyleColor();
+      if (sharedKeys == 1 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetTooltip("%s", shared.c_str());
+      }
     }
     ImGui::PopID();
   }
