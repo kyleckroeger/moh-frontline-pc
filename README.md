@@ -130,7 +130,7 @@ The game's menus work with the mouse alone, through the same presses the keys gi
 - The right button, or the mouse's back button (Mouse4), goes back (Esc).
 - The wheel moves up and down a list; in a row of choices (the pause screen's CONTINUE and QUIT), on a setting with a value beside it, and on the main menu's desk, it moves left and right.
 
-The cursor shows in the menus and on the pause screen, and is captured while you play. The port finds the items from what each screen draws (its texts and which one is highlighted), not from a list made for each screen, so a screen that shows its highlight some other way may not follow the pointer: the arrow keys, the wheel and a click still work there. Keys work as before alongside the mouse: the highlight only follows the pointer when the mouse moves.
+The cursor shows in the menus and on the pause screen, and is captured while you play. The port finds the items from what each screen draws, not from a list made for each screen: texts in columns or rows (the highlighted one is the one animated, or in another colour), and pictures of one size beside a highlight picture (the Audio options' knobs). A screen that shows its highlight some other way may not follow the pointer: the arrow keys, the wheel and a click still work there. On the main menu's desk and the Options desk only the object in use is drawn as an item, so the wheel turns from one object to the next and a click opens it. Keys work as before alongside the mouse: the highlight only follows the pointer when the mouse moves.
 
 ### Controls
 
