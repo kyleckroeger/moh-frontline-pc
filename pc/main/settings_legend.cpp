@@ -20,8 +20,8 @@ constexpr const char* kFontFile = "popupdisplay.gfn";  // in shell.viv: the lege
 constexpr const char* kText = "SETTINGS";
 constexpr float kGameWidth = 640.0f, kGameHeight = 448.0f;
 
-// A screen without legends (the movies): the main menu's bottom row, as the desk draws "Enter SELECT" (its key
-// picture 24 square at 22,408, the text 4 right of it at 50,412), 20 from the left (its BROWSE picture's edge).
+// Defaults for a row whose legends have no text: the main menu's bottom row, as the desk draws "Enter SELECT" (its
+// key picture 24 square at 22,408, the text 4 right of it at 50,412), 20 from the left (its BROWSE picture's edge).
 constexpr MenuRect kDefaultKey{22.0f, 408.0f, 46.0f, 432.0f};
 constexpr float kDefaultMargin = 20.0f;
 constexpr float kDefaultGap = 4.0f;          // from the key picture's right edge to the text's pen
@@ -71,10 +71,11 @@ SettingsLegendPlace placeSettingsLegend(const MenuLayout& layout, float textWidt
       row = &legend;
     }
   }
-  if (row == nullptr && (!layout.legends.empty() || !layout.texts.empty())) {
-    return place;  // legends elsewhere (the Mission Log's along its top, the password keyboard's in its plate), or
-                   // none on a screen of text (the save screens' messages on their cards): laid out round them, with
-                   // no row at the bottom to join
+  if (row == nullptr) {
+    return place;  // only beside a row of the game's own legends at the bottom: not during the start-up movies and
+                   // title (no legends, the user's choice), nor where the legends are elsewhere (the Mission Log's
+                   // along its top, the password keyboard's in its plate) or on a screen of text (the save screens'
+                   // messages on their cards)
   }
   MenuRect key = kDefaultKey;
   float gap = kDefaultGap, textOffset = kDefaultTextOffset;
