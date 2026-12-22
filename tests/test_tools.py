@@ -459,7 +459,8 @@ class Release(unittest.TestCase):
 class Docs(unittest.TestCase):
     """The player and release docs: links to files and headings that exist, and PLAYING.txt fit for Notepad."""
 
-    DOCS = ("README.md", "KNOWN_ISSUES.md", "RELEASE_CHECKLIST.md", "THIRD_PARTY_NOTICES.md")
+    DOCS = ("README.md", "RELEASE_CHECKLIST.md", "THIRD_PARTY_NOTICES.md", "docs/BUILDING.md", "docs/SETTINGS.md",
+            "docs/TECHNICAL.md", "docs/TESTING.md")
     REPO = "https://github.com/kyleckroeger/moh-frontline-pc/blob/main/"
 
     @staticmethod

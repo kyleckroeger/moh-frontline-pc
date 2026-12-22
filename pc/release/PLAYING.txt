@@ -4,8 +4,7 @@ Medal of Honor: Frontline PC Port @VERSION@
 An unofficial native Windows port of Medal of Honor: Frontline (GameCube, 2002). It contains no game data: it plays
 your own copy of the game, from a disc image of your US GameCube disc.
 
-The project: https://github.com/kyleckroeger/moh-frontline-pc (the README there is the full guide).
-Known issues: https://github.com/kyleckroeger/moh-frontline-pc/blob/main/KNOWN_ISSUES.md
+The project: https://github.com/kyleckroeger/moh-frontline-pc (the README and docs there have the details).
 
 What you need
 -------------
@@ -109,9 +108,8 @@ Where your files are
 Problems
 --------
 
-This is an early build: expect problems. Check the known issues (link above), then report them at
-https://github.com/kyleckroeger/moh-frontline-pc/issues with logs\moh_frontline.log from that folder, and the
-crash dump (zipped) if the game crashed; the message it shows names it.
+Report problems at https://github.com/kyleckroeger/moh-frontline-pc/issues with logs\moh_frontline.log from
+that folder, and the crash dump (zipped) if the game crashed; the message it shows names it.
 
 From a terminal, moh_frontline.exe --help lists the options and --version prints the version. In PowerShell add
 | Out-Host to wait for the output (.\moh_frontline.exe --help | Out-Host), since a terminal doesn't wait for a

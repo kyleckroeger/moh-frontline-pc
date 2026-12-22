@@ -1,4 +1,4 @@
-# Builds the Windows .exe on every push and pull request, as the README's Building section does in WSL: cross-compiled
+# Builds the Windows .exe on every push and pull request, as docs/BUILDING.md does in WSL: cross-compiled
 # with llvm-mingw on Linux. The tests the build makes are Windows programs, so they run on a Windows runner. A version
 # tag (v*), or starting the workflow by hand, also builds the release zips (tools/package.py); a tag then makes a
 # draft GitHub release with them. Nothing here needs or touches game data.
