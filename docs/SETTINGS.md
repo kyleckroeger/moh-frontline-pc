@@ -1,0 +1,214 @@
+# Settings, keys and the command line
+
+The details behind the README's short guide: the settings (F1), `settings.ini`, the keys and `bindings.ini`, and the command-line options a player may want. The options for test runs are in [TESTING.md](TESTING.md).
+
+## The first start, F1 and quitting
+
+**The first start** asks CHOOSE HOW TO PLAY before anything else: **MODERN** (the Modern picture preset, the HUD at the screen's edges, hold to crouch, no lean, the crosshair always) or **CLASSIC** (as on the GameCube: the GameCube preset, 4:3, the HUD as in 4:3, toggle crouch, lean, the crosshair as the game shows it), with the keys or the mouse (a click chooses only on a choice). It is drawn into the game's picture, as the game's own text is. Esc leaves it for the next start, keeping the defaults; without the legends' font from the disc it isn't asked. The choice is kept in `settings.ini` (`experience`) and is asked once; F1 changes each of its settings later. If the choice needs MSAA, filtering or smooth motion changed, the game starts again at once to apply them, before the intro movies (the window stays). Runs with `--press`, `--lockstep` or `--headless` aren't asked (`PC_FIRST_START=1` asks them) and keep the defaults: Modern's picture with toggle crouch and lean.
+
+F1 opens the settings over the game, in any menu or while playing (a level pauses behind them). The menus say so as one of their own legends: **F1 SETTINGS** at the bottom right of the picture, the F1 key drawn as the legends' keys are, the word in their font and colour, on their bottom row (it shows only beside the game's own legends at the bottom, so not during the start-up movies and title, and it stays off screens that have something there, such as the Mission Log and the save screens' cards; it never shows in a level, where F1 still opens the settings). A click on it opens the settings too, as a click on the game's legends presses their buttons. The pause screen has them too: **SETTINGS**, between CONTINUE and QUIT in a thin white box (the box marks it as the port's, not the original game's), opens them with Enter or a click (moving onto or off it, and choosing it, play the pause screen's own move and choose sounds, as CONTINUE and QUIT do), and closing them goes back to the pause screen with SETTINGS still selected. Each change is saved and applied at once, except those marked *Restart to apply*; the settings are listed under [Settings](#settings).
+
+**Quitting**: Esc on the main menu asks QUIT THE GAME? (YES or NO, with the keys or the mouse; Esc again is NO), and **Quit game** at the bottom right of the settings, beside Close, asks the same (in a level: progress since your last save is lost). YES quits as closing the window does: settings and keys are saved as they change, and a memory card save still being written is waited for.
+
+## Starting the game
+
+Unzip the release into a folder of its own, anywhere, and run `moh_frontline.exe` (`PLAYING.txt` in the zip is a short version of this section). The first time, it asks for your disc image in a file dialog and remembers it in `settings.ini`. It then checks the image: the game ID and revision, and a hash of the game's files against a good dump's (a few seconds, once per image; the result is kept with the image's size and date). A wrong game, region or revision is named in a message, with what the port expects. A damaged or modified image gets a message with the expected and actual hashes, and you can choose another or play anyway. `moh_frontline.exe --verify-disc IMAGE` runs the same check and prints the result.
+
+You can also give the image on the command line, which overrides the remembered one:
+
+```powershell
+.\moh_frontline.exe "C:\path\to\disc image.iso"
+```
+
+The `.exe` isn't signed yet, so Windows' Smart App Control may block it.
+
+If the Microsoft Visual C++ Redistributable is missing or older than 14.51, the game says so when it starts and offers to install it. Install downloads Microsoft's installer from Microsoft's permanent link ([aka.ms/vc14/vc_redist.x64.exe](https://aka.ms/vc14/vc_redist.x64.exe), about 20 MB) with its progress shown, checks that it carries a valid Authenticode signature by Microsoft, and runs it (`/install /passive /norestart`) after Windows' permission prompt; once it has finished, the game checks again and starts. Nothing is installed without your click. If the download, the signature or the installation fails, the message says why and offers the same download in your browser: run `VC_redist.x64.exe`, then start the game again. Test runs and runs with output redirected (`--headless`, `--lockstep`, `--press`, `--input-script`, `--window-test`, `--help`, `--version`, `--verify-disc`, a pipe or a file) print that one line instead and exit with code 3.
+
+
+The game is a Windows program, not a console one, so no console window opens with it; what it reports goes to the log (see [Where files are kept](#where-files-are-kept)). Started from a terminal, it writes there too, and with its output redirected (`> out.txt`, a pipe), there. A terminal doesn't wait for a Windows program, so the prompt comes back at once and the output appears after it; in PowerShell, `| Out-Host` waits for it and sets `$LASTEXITCODE`:
+
+```powershell
+.\moh_frontline.exe --verify-disc "C:\path\to\disc image.iso" | Out-Host
+```
+
+A mistake on the command line (an unknown option, say) with nowhere to print it, as from a shortcut, is shown in a message. `--version` prints the version and the commit the `.exe` was built from, which the log's first line names too.
+
+## Keyboard and mouse
+
+See [Controls](#controls) below for the default keys. **F1** opens the settings, where the keys can be changed too. Alt+Enter switches between a window and full screen.
+
+The menus and hints show the keys you use, drawn as the game's own typewriter keys: at start-up the port cuts a key from the name-entry screen's keyboard on your disc (`Save_master.gsh` and the lit `I_HL.gsh` in `data/shell/shell.viv`, read through the game's disc access, about 15 ms), so it ships no art; the mouse buttons are drawn to match (a black mouse with the keys' metal rim, the button meant filled in the keys' label colour). If the pictures can't be read, the log says why and the port's own keycaps show instead. while you play with the keyboard and mouse, the game's GameCube buttons are drawn as the keys they're bound to (Enter in place of A, Esc in place of B, the arrow keys in place of the control pad, and "Press E to Open Door" in place of "Press ACTION to Open Door"), and they follow your key changes. This includes the buttons painted into the mission journal's pages ("A Next Page", "B Exit Journal"). Once you use a controller, the GameCube buttons come back. On the game's controller layout screen (Options, Controller), each layout's picture of the GameCube controller gives way to a card in the same style for your keyboard layout ([Lean](#lean)): its name, how it leans, and your keys for the jobs the layout names, under the game layout's title. Cycling the screen's layouts doesn't change the keyboard layout (the screen's script picks among the game's own five); the card says where to change it; the controller comes back once you use a controller. The controller panel itself and the custom layouts show a controller, with a note that the keys are in the settings. Starting a new game with the keyboard and mouse goes straight past the game's "Choose Controller Configuration": the port picks the layout the screen highlights, MOH Sharpshooter, through the screen itself (it presses Enter twice for you), so the game sets and saves it as if you had; the layout doesn't change what the keys do. You never see the screen: from the moment it loads until the next screen is current, the port keeps the picture before it (the difficulty pick) on screen instead of presenting new frames, and the game goes on to its loading screen as usual (`--screen-skip` does the same in test runs). With a controller, the screen asks as before.
+
+## Menus with the mouse
+
+The game's menus work with the mouse alone, through the same presses the keys give, so they behave exactly as with the keyboard:
+
+- Each item has one hover area: a text's box with a few pixels round it, a desk object's own shape, a knob's picture, a typewriter key's rim. Moving the pointer into an item's area selects it at once, with one press's sound (see below). The item stays selected when the pointer drifts off it into empty space; only entering another item's area selects that one. Moving inside an area, or not moving the mouse, never moves the highlight.
+- A left click on an item goes to it and accepts it (Enter). A click in empty space does nothing; on a screen with nothing to point at (the title, briefings, results, and screens the port doesn't describe), a click anywhere accepts.
+- A click on a legend at the bottom or top of a screen ("Enter SELECT", "Esc GO BACK") presses that key.
+- The right button, or the mouse's back button (Mouse4), goes back (Esc).
+- The wheel moves up and down a list; in a row of choices (the pause screen's CONTINUE and QUIT), on a setting with a value beside it, and on the main menu's desk, it moves left and right.
+
+The cursor shows in the menus and on the pause screen, and is captured while you play.
+
+## Controls
+
+Keys and mouse buttons drive the game's own actions (reload, jump, next weapon...), not GameCube buttons, so they mean the same whichever controller layout is picked in the game's options. A controller works alongside them, through that layout. Each key gives the game what the controller input mapped to that action would: the same dead zone and response for movement, and one press for actions that happen once per press.
+
+| Action | Keys | |
+|---|---|---|
+| Move | W A S D | full stick; diagonals as the stick's |
+| Look | Mouse, arrow keys | arrows turn as the C stick does |
+| Fire | Left mouse button | also throws a grenade in hand |
+| Aim / scope | Right mouse button | while held |
+| Use (open, pick up, activate) | E | the game's ACTION |
+| Reload | R | |
+| Melee | Q | hits with the weapon in hand; not with grenades |
+| Crouch | Ctrl, C | toggles, as on the GameCube, or crouches while held (the Crouch setting) |
+| Jump | Space | |
+| Next / previous weapon | Mouse wheel down / up | |
+| Main weapon | 1 | the rifle, submachine gun or machine gun (Garand, Thompson, BAR, STG44...) |
+| Pistol | 2 | |
+| Heavy / special | 3 | the sniper rifle, shotgun, bazooka, Panzerfaust or Panzerschreck |
+| Grenades | 4 | a grenade in hand, to throw with fire |
+| Zoom the sniper scope | Mouse wheel up / down | while looking through it |
+| Level the view | V | the game's CENTER VIEW |
+| Call HQ for a hint | Tab | |
+| Pause | Escape | Escape again resumes |
+
+In the menus and on the pause screen the keys stand for the controller's buttons the screens name:
+
+| Button | Keys |
+|---|---|
+| Control pad | Arrow keys, W A S D |
+| A (accept) | Enter, Space |
+| B (back) | Escape, Backspace |
+| START | P |
+| X, Y, Z, L, R | X, Y, Z, Q, E |
+
+On the name screens (CHOOSE CODENAME before saving, and the password screen in Options), type the name: each letter key (the letter printed on it, as your keyboard's layout gives it: T types T on AZERTY and QWERTZ too) moves the screen's highlight to that letter's key and presses it, as the arrow keys and Enter would (the screen's own script takes the letter, so its ten-letter limit and its 26 letters hold), Backspace deletes, and Enter after typing goes to SEND. There the letter keys, Backspace and Enter only type; the arrow keys, Space, Esc and the legends work as on any menu, and Enter before typing (or after moving the highlight yourself) presses the highlighted key. With the mouse, pointing at a key moves the highlight to it and a click types it (the delete key deletes, SEND sends); the keys are painted in the screens' backdrop, so their places were measured once from `Save_master.gsh` and `Password_master.gsh` (the same keyboard), and each key's area is the circle of its rim and a few pixels round it. A click beside the keys does nothing.
+
+A key held when play pauses or resumes does nothing until it is let go, so the Escape that pauses doesn't also resume.
+
+The GameCube game has no weapon number keys, and no grenade button: a grenade is a weapon you switch to (4, or the mouse wheel) and throw with fire, as in the original. The number keys do what a player would, each to a kind of weapon (the game's weapon types: its pistols, its rifles and automatic weapons, its scoped rifles and launchers, its grenades): from another kind to the one of that kind you last held, and pressed again to the next of that kind you carry. Mounted guns, the knife and the wrench are only on the mouse wheel. Each switch is the game's own: the key presses next or previous weapon once, and the switch the player's script then makes goes straight to the weapon wanted (as its own `PlayerForceToWeapon` does), with its put-away and draw animations, so it takes as long as one switch by hand. They do nothing while you can't switch weapons (on a ladder, on a mounted gun, aiming or zoomed, with the weapon put away). An earlier version had a grenade key (F) that switched to a grenade, threw it and switched back; a `grenade` line in `bindings.ini` is dropped, and F is free.
+
+### Changing the keys
+
+The settings (F1, Controls) change them: click a key, then press the new one. They are kept in `bindings.ini` in the user folder (`--user`, or Aurora's default folder), written with the defaults on the first run:
+
+```ini
+[play]
+reload = R
+crouch = Ctrl, C
+melee = Q, Mouse4
+
+[menu]
+accept = Enter, Space
+```
+
+Each line is an action and its keys, up to two, separated by commas; an empty right side leaves the action without a key. Keys use SDL's names (`A`, `1`, `Space`, `Escape`, `Tab`, `Up`, `F1`, `Keypad 1`, see [SDL_Scancode](https://wiki.libsdl.org/SDL3/SDL_Scancode)). `Ctrl`, `Shift` and `Alt` are either key of the pair, and `Enter` either Enter key (the main one or the keypad's): the left and right keys are one key, shown once, and `Left Ctrl` or `Right Ctrl` in the file means `Ctrl`. An older file with three keys for an action keeps the first two (the log says which was left out). Mouse buttons are `Mouse1` (left) to `Mouse5`, `Wheel Up` and `Wheel Down`. Actions the file leaves out keep their defaults, so new actions get keys after an update. Lines the port can't read are reported when it starts and ignored. Delete the file to get the defaults back. F1 opens the settings and can't be bound.
+
+### Lean
+
+The GameCube game holds the player still while aiming: strafing leans round corners (the player stays where aiming began and the strafe peeks left or right, springing back when let go), and forward and back rise from a crouch or duck. The Lean setting (F1, Controls, beside Crouch, or `keyboard_layout` in `settings.ini`) picks what the keyboard does there:
+
+| Lean | Moving while aiming |
+|---|---|
+| Lean (classic) (`classic`, the default) | strafing leans and forward and back rise or duck, as on the GameCube |
+| No lean (`nolean`) | walks forward, back and to the sides at the game's walking speeds (a quarter of them crouched), as when not aiming; nothing leans, rises or ducks |
+
+Classic changes nothing in the game. No lean changes only the player's movement while aiming on foot (the game has no speed of its own for moving while aiming, so it is the walking one). The keys are the same in both. The game's own controller layout (Options, Controller) is a separate setting and stays as it is. An earlier version had a third layout, Lean keys (`lean`: Q and E leaned, use on F, melee on V, the removed grenade key on G); a `settings.ini` with it starts as Classic, and the keys it moved that are still where it put them go back to the defaults (keys you chose yourself stay).
+
+### Crosshair
+
+The GameCube game shows the weapon's crosshair while aiming. Choosing **Easy** for a new game also shows it when not aiming, and the game's own Options, Controller, can turn that on or off (the choice made first sticks: once a mission has started, a different difficulty doesn't change it, and saves keep it). It is hidden while reloading. The Crosshair setting (F1, Controls, or `crosshair` in `settings.ini`) keeps that (**Classic**, `original`, the default, which changes nothing in the game) or shows it `always`, when not aiming too, on any difficulty, still hidden while reloading; game memory isn't changed. A level started with `--level` or the cheats' level select is on Easy, the game's default difficulty, with what choosing Easy does (its crosshair), as the menus always ask for a difficulty before a mission's first level; a level select after playing keeps the difficulty and crosshair played with. A save made before this change, from a level started those ways, keeps the crosshair off: Always, or the game's Options, Controller, shows it.
+
+### Crouch
+
+The GameCube game's crouch toggles: a press crouches, the next stands. The Crouch setting (F1, Controls, or `crouch_mode` in `settings.ini`) keeps that (`toggle`, the default, which changes nothing in the game) or makes it `hold`: crouched while the crouch key is held, standing when it's let go. Hold goes through the game's own crouch: whenever the key and the player differ, the player's update gets the press it would toggle with, under the game's rules (only on the ground and while the player can move; under a low ceiling the player stays crouched and stands as soon as there's room). Menus, the pause screen, the settings and the window losing focus count as the key let go. Hold is for the keyboard; a level that starts the player crouched stands the player up unless the key is held.
+
+Not yet: the arrow keys looking up and down while aiming with the game's controller layout 2, which pitches the aimed view with the left stick's Y (the mouse works there).
+
+## Settings
+
+**F1** opens the settings over the game, in any menu or while playing (in a level the game's pause screen opens behind them). They work with the mouse and the keyboard; F1, Esc or Close puts them away. Each change is saved at once and applies at once, except where it says *Restart to apply*. While they are open the game gets no key or mouse input. F1 is kept for them: it can't be bound to an action.
+
+- **Video**: pausing when the window loses focus (see [Pausing when you switch away](TECHNICAL.md#pausing-when-you-switch-away)), the preset (see [Presets and looks](TECHNICAL.md#presets-and-looks)), resolution (Native, the window's or screen's own, is recommended; the sizes listed have the picture's shape: the screen's with Widescreen, 4:3 with Original), full screen, VSync, frame limit, smooth motion, motion blur, the frame rate counter, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), the picture's shape and HUD placement (see Resolution), and the deflicker filter, sharpening, brightness, the look and its strength (see Presets and looks).
+- **Sound**: the game's own settings, the same ones as its Options screen (sound effects volume, music volume, and stereo, surround or mono): the overlay reads and changes the game's values as that screen does, so a change in either shows in the other, and the game saves them with its options on its memory card. Then the master volume, the port's own, which turns down all of the sound after the game's mix.
+- **Controls**: mouse sensitivity, aim and scope sensitivity (how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), inverted mouse, which button prompts the menus show, Lean (see Lean), the Crouch setting (toggle or hold, see Crouch), the Crosshair setting (see Crosshair), and every key, two for each action: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults. Inverted mouse is the port's, for the mouse alone; the game's own Invert look (its Options) turns the controller's look and the mouse over too, from the next level it loads, so with both on they cancel out.
+- **Cheats**: switches for the game's own cheat flags (`g_cheats`): invincible, infinite ammunition (in the game's code, though nothing in the original turns it on), sniper zoom on every weapon, slow motion on jump, bullet shield, random objects (at a level's load), bouncy grenades, no muzzle flash, big damage, head shots only, one-hit deaths and invisible soldiers. A switch takes effect at the next game update and is set again after each, so a level's start (which sets the flags from the gallery's secrets) doesn't undo it; turning one off gives the game its own value back. **Give ammo** fills every weapon the player carries (its reserve to the most it holds, and its clip) and **Full health** fills the health bar, in a level. The **level select** starts a campaign level as `--level` does (later stages of a mission with full health and 20 rounds for each weapon): the game starts again, as at a reset, and the game in progress is left. It lists the levels under their missions in the order they're played ("Mission 1: D-Day", "1. Your Finest Hour"), named as the game's mission log names them: the port reads them at start-up from that screen's text (`missionlog.scr` in `data/shell/shell.viv`) and shows the level codes (`6_1`) if it can't. **Start** takes a second click, and forgets the first when the overlay closes, another tab is opened or 5 seconds pass. It waits while the game is saving to the memory card: Aurora's card calls finish at once, but a save is several of them, so the port's wrappers of the calls that change the card (`pcCARDBusy`, pc/card.h) count the card busy for 2 seconds after each, and Start stays greyed with a note until then. The cheats aren't saved in `settings.ini`: they are off when the game starts, and carried over the restarts at each level's end. With all of them off the game runs exactly as without them.
+
+They are kept in `settings.ini` in the user folder, one `key = value` per line, which can be edited by hand too:
+
+| Key | Values | |
+|---|---|---|
+| `disc` | a path | the disc image, set when you choose one |
+| `resolution` | `original`, `896`, `1344`, `1792` (2x to 4x the original), `720`, `1080`, `1440`, `2160`, a height, or `window` | how sharp the picture is drawn (see [Resolution](TECHNICAL.md#resolution)) |
+| `fullscreen` | `on`, `off` | kept from the last run: Alt+Enter changes it (on the first time) |
+| `vsync` | `on`, `off` | wait for the display (on by default) |
+| `fps` | `display`, a number from 30 to 1000, or `max` | the frame limit (the display's refresh rate by default) |
+| `smooth_motion` | `on`, `off` | `--smooth-motion`, `--no-smooth-motion` (on by default) |
+| `motion_blur` | `off`, `low`, `high` | the view blurred as it turns or moves (off by default; see [Presets and looks](TECHNICAL.md#presets-and-looks)) |
+| `fps_counter` | `on`, `off` | the frame rate in the top right corner (on by default; the GameCube preset turns it off) |
+| `msaa` | `1`, `4` | anti-aliasing samples (4 by default) |
+| `aniso` | `1`, `2`, `4`, `8`, `16` | anisotropic filtering (16 by default) |
+| `backend` | `auto`, `d3d12`, `vulkan` | the graphics API |
+| `deflicker` | `on`, `off` | the GameCube's deflicker filter (off by default; see Presets and looks) |
+| `sharpen` | 0 to 1 | contrast-adaptive sharpening (0, off, by default) |
+| `brightness` | 0.5 to 2 | a gamma: above 1 lifts the dark and middle tones (1 by default: the game's own) |
+| `look` | `off`, `newsreel`, `sepia`, `warfilm`, `vivid`, `tv` | a look over the whole picture (off by default) |
+| `look_strength` | 0 to 100 | how strongly the look shows, in percent (100 by default) |
+| `master_volume` | 0 to 100 | all of the sound, after the game's mix (25 by default) |
+| `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see [Sound](TECHNICAL.md#sound); `shared` by default) |
+| `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (1.5 by default) |
+| `aim_sensitivity` | 0.05 to 2 | how far the mouse turns while aiming, times its turn when not aiming (0.75 by default) |
+| `scope_sensitivity` | 0.05 to 2 | the same through a sniper scope, at any zoom (0.75 by default) |
+| `invert_mouse` | `on`, `off` | the mouse alone; the game's own Invert look flips it too |
+| `keyboard_layout` | `classic`, `nolean` | Lean: while aiming, strafing leans, as on the GameCube (the default), or the player walks (`nolean`) |
+| `crouch_mode` | `toggle`, `hold` | the crouch key toggles, as on the GameCube (the default), or crouches while held |
+| `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
+| `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
+| `aspect` | `fill`, `original` | Picture shape: Widescreen (`fill`, the default) or Original (4:3) |
+| `hud` | `edges`, `center` | HUD placement on a wider screen: at its edges (the default) or as in 4:3 |
+| `crosshair` | `original`, `always` | Crosshair: Classic (`original`, the default) or Always |
+| `experience` | `modern`, `classic` | the first start's choice; the game writes it, and asks again if it is missing |
+| `window_x`, `window_y`, `window_width`, `window_height` | pixels | the window's place and size, kept from the last run. A window that was on a monitor that isn't there any more opens on the main one |
+
+A value the port can't use is reported when it starts and the default is used. Command-line options (`--help` lists them) override the file for that run. The port writes `disc_check` and `disc_accepted` itself: they remember the disc check.
+
+Full screen is borderless, on the monitor the window is on. The window is DPI-aware per monitor, so Windows doesn't scale it up and blur it on high-DPI screens.
+
+## Multiplayer maps alone
+
+The game's eight deathmatch maps can be played alone. Choose Multiplayer on the main menu, press START (P) in Player 1's window to join, choose PLAY on the dossier, set up the match (map, weapon set, time and kill limits) and choose PLAY. The original needs two to four players on one screen and waits for a second; the port lets one player start, and draws the match on the whole screen like the campaign, with the HUD at the screen's edges and the wide pass. The match is the game's own: the original has no computer players, so a lone player has the map to himself and scores only by losing points to his own grenades and rockets. It ends at its time limit (TIME), or with QUIT on the pause screen, which goes to the battle report and from there to the match settings or the main menu. With two or more controllers, split screen is the original's and unchanged, but it isn't a port feature and isn't tested.
+
+## Where files are kept
+
+Everything is in the user folder, `%APPDATA%\Medal of Honor Frontline` (or the folder given with `--user DIR`):
+
+| File | |
+|---|---|
+| `USA\Card A` | the memory card: your saved games |
+| `USA\Card A\_deleted` | saves the game deleted or saved over, kept in case one is wanted back |
+| `settings.ini` | settings (above) |
+| `bindings.ini` | keys and mouse buttons |
+| `logs\moh_frontline.log` | the log of the last run; `moh_frontline.1.log` to `.4.log` are the runs before it |
+| `logs\crash-DATE-TIME.dmp` | a crash dump, written when the game crashes; the newest five are kept |
+
+The memory card is a folder of GCI files, as Dolphin keeps one (`69-GMFE-MOHFLx000.gci` is a saved game, `69-GMFE-MOHFLprefs.gci` says which one to load at start), and the saves are written as the original writes them, in the GameCube's byte order: the save of a scripted run is byte for byte the original's in Dolphin, but for the file's date and a few header bytes. To move saves between the port and Dolphin, copy both files to or from Dolphin's `GC\USA\Card A` folder in its user folder (with Slot A set to a GCI folder, the default in recent versions). The port still reads the saves it wrote before, in its own byte order, and writes them the GameCube's way the next time the game saves.
+
+---
+
+## Command-line options
+
+`moh_frontline.exe --help` lists every option, and `--version` prints the version. Most are for test runs (see [TESTING.md](TESTING.md)); those a player may want:
+
+- `DISC_IMAGE` (or the environment variable `MOH_FRONTLINE_DISC`): the disc image to play, instead of the remembered one. `--verify-disc IMAGE` checks it and exits.
+- `--user DIR`: keep the saves, settings and keys in DIR instead of `%APPDATA%\Medal of Honor Frontline`.
+- `--fullscreen`, `--window-size WxH`, `--resolution R`, `--aspect fill|original`, `--hud edges|center`: the window and the picture.
+- `--backend auto|d3d12|vulkan`, `--msaa 1|4`, `--aniso N`, `--no-vsync`, `--fps N|display|max`, `--smooth-motion`, `--no-smooth-motion`: graphics and frame rate.
+- `--mouse-sensitivity N`, `--aim-sensitivity N`, `--scope-sensitivity N`, `--invert-mouse`, `--prompts auto|keyboard|gamecube`: the mouse and the button prompts.
+- `--audio-output shared|exclusive|sdl`, `--audio-buffer MS`, `--audio-stats`: the sound output.
+- `--no-pause-on-focus-loss`: keep playing when the window loses focus.
+
+An option overrides `settings.ini` for that run only.

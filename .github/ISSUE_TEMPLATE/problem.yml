@@ -61,4 +61,4 @@ body:
     id: anything
     attributes:
       label: Anything else
-      description: Screenshots, settings you changed (F1, settings.ini or bindings.ini), a controller, more than one monitor, and so on. Check the [known issues](https://github.com/kyleckroeger/moh-frontline-pc/blob/main/KNOWN_ISSUES.md) too.
+      description: Screenshots, settings you changed (F1, settings.ini or bindings.ini), a controller, more than one monitor, and so on.

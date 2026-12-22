@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Parity check: play the decomp's route scripts on the port and compare its parity trace with the
-original's, recorded in Dolphin (README "Parity runs"), so that a change is checked against the
+original's, recorded in Dolphin (docs/TESTING.md, "Parity runs"), so that a change is checked against the
 original without starting Dolphin.
 
   tools/parity_check.py import --logs DIR [--ref REF] [--routes ...]

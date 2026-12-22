@@ -9,6 +9,9 @@ research_notes/
 *.ciso
 *.gcz
 *.wbfs
+*.wia
+*.tgc
+*.nfs
 *.7z
 *.dol
 *.elf
@@ -19,7 +22,8 @@ research_notes/
 orig/
 extracted/
 
-# Build output and caches
+# Build output, caches, logs and crash dumps
+*.dmp
 build/
 .cache/
 __pycache__/

@@ -33,7 +33,7 @@ folder), or asks for one. The first time it plays a disc image it checks the gam
 good dump, which takes a few seconds.
 
 Keys and mouse buttons are set in bindings.ini in the user folder, written with the defaults on the
-first run (README: Controls).
+first run (docs/SETTINGS.md in the project).
 
   --version          print the version and the commit it was built from, and exit
   --user DIR         keep saves, settings and bindings.ini in DIR
