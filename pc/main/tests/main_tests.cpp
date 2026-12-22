@@ -383,6 +383,22 @@ TEST_NAMED(name_entry_keys, "name_entry.every_key_reached_as_the_script_moves") 
   }
 }
 
+// The typewriter keys the mouse points at: in rows left to right as the scripts index them, no two areas touching.
+TEST_NAMED(name_entry_caps, "name_entry.key_caps_in_rows_apart") {
+  for (int key = 0; key < pc::kNameKeys; ++key) {
+    const pc::NameKeyCap a = pc::nameKeyCap(key);
+    CHECK(a.r >= 15.0f && a.x > 0.0f && a.x < 640.0f && a.y > 0.0f && a.y < 448.0f);
+    if (key != 9 && key != 18 && key > 0) {
+      CHECK(pc::nameKeyCap(key - 1).x < a.x);
+      CHECK_EQ(pc::nameKeyCap(key - 1).y, a.y);
+    }
+    for (int other = key + 1; other < pc::kNameKeys; ++other) {
+      const pc::NameKeyCap b = pc::nameKeyCap(other);
+      CHECK(std::hypot(a.x - b.x, a.y - b.y) > a.r + b.r + 6.0f);  // the areas' 3-pixel margins included
+    }
+  }
+}
+
 // Two keys an action; left and right Ctrl (Shift, Alt) are one key, as are Enter and the keypad's Enter.
 TEST_NAMED(bindings_two_keys, "bindings.two_keys_and_one_ctrl") {
   const std::filesystem::path dir = freshDir("bindings_two_keys");

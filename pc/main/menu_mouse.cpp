@@ -26,6 +26,8 @@
 
 #include "menu_mouse.hpp"
 
+#include "name_entry.hpp"
+
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
@@ -1263,6 +1265,62 @@ int findItem(const Screen& screen, const std::string& text, float cx, float cy) 
   return -1;
 }
 
+// The name screens' typewriter (name_entry.cpp): its keys are painted in the backdrop, not drawn as items, so they
+// are placed from where the backdrop is drawn. A key's area is its rim's circle and a few pixels round it.
+struct Typewriter {
+  bool on = false;
+  float x0 = 0, y0 = 0, sx = 1, sy = 1;  // the backdrop: the game's x is x0 + the picture's x * sx
+};
+
+Typewriter typewriter(const Frame& frame) {
+  Typewriter t;
+  if (!nameEntryScreen()) {
+    return t;
+  }
+  const auto endsWith = [](const std::string& text, const char* tail) {
+    const size_t n = std::strlen(tail);
+    if (text.size() < n) {
+      return false;
+    }
+    for (size_t i = 0; i < n; ++i) {
+      const char c = text[text.size() - n + i];
+      if ((c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c) != tail[i]) {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (const Draw& d : frame.draws) {
+    if (d.kind == PC_MENU_POLY && d.x1 > d.x0 && d.y1 > d.y0 &&
+        (endsWith(d.text, "\\save_master.gsh") || endsWith(d.text, "\\password_master.gsh"))) {
+      t = {true, d.x0, d.y0, (d.x1 - d.x0) / kGameWidth, (d.y1 - d.y0) / kGameHeight};
+      break;
+    }
+  }
+  return t;
+}
+
+// A key's circle on the screen: centre and radius, its area's margin included.
+void keyCircle(const Typewriter& t, int key, float* cx, float* cy, float* r) {
+  const NameKeyCap cap = nameKeyCap(key);
+  *cx = t.x0 + cap.x * t.sx;
+  *cy = t.y0 + cap.y * t.sy;
+  *r = cap.r * std::min(t.sx, t.sy) + kTextMargin;
+}
+
+int keyAt(const Typewriter& t, float x, float y) {
+  for (int key = 0; t.on && key < kNameKeys; ++key) {
+    float cx, cy, r;
+    keyCircle(t, key, &cx, &cy, &r);
+    if (std::hypot(x - cx, y - cy) <= r) {
+      return key;
+    }
+  }
+  return -1;
+}
+
+int g_keyUnder = -1;  // the typewriter key the pointer is in, as g_under
+
 // Whether an item has a value beside it: another visible text on its row, in another list.
 bool hasValue(const Screen& screen, int item) {
   const Item& a = screen.items[item];
@@ -1534,6 +1592,7 @@ struct Outline {
   float x0, y0, x1, y1;
   int kind;  // 0 an item, 1 the item the pointer is in, 2 a legend button, 3 the pointer
   Area area{};  // an item's area: a desk object's is drawn round its shape
+  float radius = 0.0f;  // a typewriter key: a circle round the box's centre
 };
 static std::mutex g_outlineLock;
 static std::vector<Outline> g_outlines;
@@ -1546,6 +1605,14 @@ static void keepOutlines(const Screen& screen, float x, float y) {
   }
   for (const Button& b : screen.buttons) {
     outlines.push_back({b.x0 - 2.0f, b.y0 - 2.0f, b.x1 + 2.0f, b.y1 + 2.0f, 2});
+  }
+  if (const Typewriter board = typewriter(g_frame); board.on) {
+    const int keyUnder = keyAt(board, x, y);
+    for (int key = 0; key < kNameKeys; ++key) {
+      float cx, cy, r;
+      keyCircle(board, key, &cx, &cy, &r);
+      outlines.push_back({cx - r, cy - r, cx + r, cy + r, key == keyUnder ? 1 : 0, {}, r});
+    }
   }
   if (x >= 0.0f && y >= 0.0f) {
     outlines.push_back({x - 4.0f, y - 4.0f, x + 4.0f, y + 4.0f, 3});
@@ -1576,6 +1643,18 @@ void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height)
     }
   };
   for (const Outline& o : outlines) {
+    if (o.radius > 0.0f) {
+      const float cx = left + 0.5f * (o.x0 + o.x1) * scale, cy = top + 0.5f * (o.y0 + o.y1) * scale;
+      const float r = o.radius * scale;
+      const int steps = static_cast<int>(r * 8.0f) + 16;
+      for (int t = 0; t < (o.kind == 1 ? 2 : 1); ++t) {
+        for (int i = 0; i < steps; ++i) {
+          const float a = 6.2831853f * i / steps;
+          dot(static_cast<int>(cx + (r - t) * std::cos(a)), static_cast<int>(cy + (r - t) * std::sin(a)), kColors[o.kind]);
+        }
+      }
+      continue;
+    }
     if (o.area.shape.mask) {
       // The shape's edge: the game's pixels in it with one beside them that isn't, drawn as blocks of the dump's.
       const unsigned char* c = kColors[o.kind];
@@ -1728,13 +1807,27 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
   g_padUpDown = screen.padUpDown ? 60 : std::max(g_padUpDown - 1, 0);
   g_padLeftRight = screen.padLeftRight ? 60 : std::max(g_padLeftRight - 1, 0);
   const bool inside = x >= 0.0f && y >= 0.0f && x < kGameWidth && y < kGameHeight;
+  // The name screens' keys: entering one moves the highlight to it (name_entry.cpp's moves), a click types it.
+  const Typewriter board = typewriter(g_frame);
+  const int keyUnder = inside ? keyAt(board, x, y) : -1;
+  if (!board.on) {
+    g_keyUnder = -1;
+  } else if (moved) {
+    if (keyUnder >= 0 && keyUnder != g_keyUnder) {
+      if (g_log) {
+        std::fprintf(stderr, "menu mouse: pointer %.0f,%.0f in key %d (entered)\n", x, y, keyUnder);
+      }
+      nameEntryPoint(keyUnder);
+    }
+    g_keyUnder = keyUnder;
+  }
   // Only a moving pointer selects: entering an item's area makes it the target, once; the highlight is moved there
   // and then left alone. Moving inside the area, leaving it for empty space, or not moving at all does nothing.
   const int under = inside ? itemAt(screen, x, y) : -1;
   if (moved) {
     const bool entered =
         under >= 0 && !(g_under.on && findItem(screen, g_under.text, g_under.cx, g_under.cy) == under);
-    if (g_log) {
+    if (g_log && keyUnder < 0) {
       std::fprintf(stderr, "menu mouse: pointer %.0f,%.0f in %s%s\n", x, y,
                    under >= 0 ? screen.items[under].text.c_str() : "nothing", entered ? " (entered)" : "");
     }
@@ -1759,6 +1852,16 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
         press(b.key, "legend");
         return g_pressKey;
       }
+    }
+    if (board.on) {  // only a key takes a click there
+      if (keyUnder >= 0) {
+        if (g_log) {
+          std::fprintf(stderr, "menu mouse: click types key %d\n", keyUnder);
+        }
+        stopSeek("key");
+        nameEntryClick(keyUnder);
+      }
+      return g_pressKey;
     }
     if (under >= 0) {
       startSeek(screen, under, true);  // to it, then A
