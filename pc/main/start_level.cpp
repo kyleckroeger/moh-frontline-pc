@@ -2,6 +2,7 @@
 
 #include <pc/level.h>
 
+#include "mission_names.hpp"
 #include "restart.hpp"
 
 #include <cstdio>
@@ -30,7 +31,13 @@ int g_killAfter = 0;   // --kill-player
 int g_repeatEvery = 0; // --repeat-every
 int g_updates = 0;
 bool g_started = false;  // --level started this process's level
-std::string g_names[19];  // the game's level names, copied when it has loaded its text (pcStartLevel)
+
+// "D-Day: Your Finest Hour" for the log, or "" without the game's names.
+std::string logName(int mission, int stage) {
+  const std::string& title = pc::missionName(mission);
+  const std::string& name = pc::stageName(mission, stage);
+  return title.empty() || name.empty() ? std::string() : title + ": " + name;
+}
 
 }  // namespace
 
@@ -86,31 +93,53 @@ void initStartLevel(const Options& options) {
 
 int levelUpdates() { return g_updates; }
 
-std::string campaignLevelLabel(int n) {
+int campaignMission(int n) {
+  if (n < 1 || n > kCampaignLevels) {
+    return 0;
+  }
+  const int mission = kCampaign[n - 1].mission;
+  return mission == 6 ? 1 : mission + 1;  // D-Day, the game's mission 6, is played first
+}
+
+std::string campaignMissionLabel(int n) {
+  if (n < 1 || n > kCampaignLevels) {
+    return {};
+  }
+  const std::string& title = missionName(kCampaign[n - 1].mission);
+  return "Mission " + std::to_string(campaignMission(n)) + (title.empty() ? "" : ": " + title);
+}
+
+std::string campaignStageLabel(int n) {
   if (n < 1 || n > kCampaignLevels) {
     return {};
   }
   const Level& l = kCampaign[n - 1];
-  char text[48];
-  std::snprintf(text, sizeof text, "%2d.  %d_%d   ", n, l.mission, l.stage);
-  return text + g_names[n - 1];
+  const std::string& name = stageName(l.mission, l.stage);
+  char code[8];
+  std::snprintf(code, sizeof code, "%d_%d", l.mission, l.stage);
+  return std::to_string(l.stage) + ". " + (name.empty() ? std::string(code) : name);
+}
+
+std::string campaignLevelLabel(int n) {
+  if (n < 1 || n > kCampaignLevels) {
+    return {};
+  }
+  return campaignMissionLabel(n) + " \u2014 " + campaignStageLabel(n);  // an em dash
 }
 
 }  // namespace pc
 
 extern "C" {
 
-BOOL pcStartLevel(PCLevelNameFn name, int* mission, int* stage) {
-  for (int i = 0; i < 19; ++i) {
-    const char* text = name(kCampaign[i].mission, kCampaign[i].stage);
-    g_names[i] = text != nullptr ? text : "";
-  }
+BOOL pcStartLevel(PCLevelNameFn landmark, int* mission, int* stage) {
   if (g_mission == 0) {
     for (int i = 0; i < 19; ++i) {
       const Level& l = kCampaign[i];
-      const char* text = name(l.mission, l.stage);
-      std::printf("%2d  %d_%d  data/%d/%d_%d/level.viv  %s\n", i + 1, l.mission, l.stage, l.mission, l.mission,
-                  l.stage, text != nullptr ? text : "");
+      const char* place = landmark(l.mission, l.stage);
+      const bool hasPlace = place != nullptr && place[0] != '\0' && place[0] != ' ';
+      std::printf("%2d  %d_%d  data/%d/%d_%d/level.viv  %s%s%s%s\n", i + 1, l.mission, l.stage, l.mission, l.mission,
+                  l.stage, logName(l.mission, l.stage).c_str(), hasPlace ? " (" : "", hasPlace ? place : "",
+                  hasPlace ? ")" : "");
     }
     std::fflush(nullptr);
     std::_Exit(0);
@@ -118,8 +147,7 @@ BOOL pcStartLevel(PCLevelNameFn name, int* mission, int* stage) {
   if (g_mission < 0) {
     return FALSE;
   }
-  const char* text = name(g_mission, g_stage);
-  std::fprintf(stderr, "--level: starting %d_%d %s\n", g_mission, g_stage, text != nullptr ? text : "");
+  std::fprintf(stderr, "--level: starting %d_%d %s\n", g_mission, g_stage, logName(g_mission, g_stage).c_str());
   *mission = g_mission;
   *stage = g_stage;
   g_started = true;

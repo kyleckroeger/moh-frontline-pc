@@ -6,10 +6,12 @@
 #include "start_level.hpp"
 
 #include <imgui.h>
+#include <pc/card.h>
 #include <pc/cheats.h>
 #include <pc/input.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -47,8 +49,13 @@ std::atomic<unsigned> g_flags{0};
 std::atomic<unsigned> g_requests{0};
 std::atomic<int> g_levelWanted{0};  // 1-19: the level select's level, started at the game's next safe point
 
+using Clock = std::chrono::steady_clock;
+constexpr auto kConfirmFor = std::chrono::seconds(5);  // how long Start's first click waits for the second
+
 int g_levelPicked = 1;    // the level select's choice
 bool g_confirm = false;   // Start was clicked once: the next click starts the level
+Clock::time_point g_confirmAt;  // when it was
+int g_drawnFrame = -1;    // the overlay's (ImGui's) frame the page was last drawn in
 std::string g_status;     // what the page last did
 
 constexpr ImVec4 kDim = pc::theme::kInkDim;
@@ -77,8 +84,16 @@ void restoreCheatFlags(unsigned flags) {
   }
 }
 
+void cheatsPageHidden() { g_confirm = false; }
+
 void drawCheatsPage() {
   const bool inLevel = bindingsContext() == PC_INPUT_PLAY;
+  // Start's first click is forgotten once the page was away (another tab, or the overlay closed) or after a while.
+  const int frame = ImGui::GetFrameCount();
+  if (g_drawnFrame != frame - 1 || Clock::now() - g_confirmAt > kConfirmFor) {
+    g_confirm = false;
+  }
+  g_drawnFrame = frame;
   ImGui::PushStyleColor(ImGuiCol_Text, kDim);
   ImGui::TextWrapped("The original's cheats, on and off at once. Off when the game starts; they stay as set from one "
                      "level to the next.");
@@ -127,15 +142,23 @@ void drawCheatsPage() {
   ImGui::TextWrapped("Starts a campaign level as the --level option does: later stages of a mission start with full "
                      "health and 20 rounds for each weapon. The game in progress is left.");
   ImGui::PopStyleColor();
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 24);
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 26);
   const std::string current = campaignLevelLabel(g_levelPicked);
-  if (ImGui::BeginCombo("##level", current.c_str())) {
+  if (ImGui::BeginCombo("##level", current.c_str(), ImGuiComboFlags_HeightLargest)) {
+    // The levels under their missions, in the order they're played.
     for (int n = 1; n <= kCampaignLevels; ++n) {
+      if (n == 1 || campaignMission(n) != campaignMission(n - 1)) {
+        ImGui::SeparatorText(campaignMissionLabel(n).c_str());
+      }
       const bool selected = n == g_levelPicked;
-      if (ImGui::Selectable(campaignLevelLabel(n).c_str(), selected)) {
+      ImGui::PushID(n);
+      ImGui::Indent();
+      if (ImGui::Selectable(campaignStageLabel(n).c_str(), selected)) {
         g_levelPicked = n;
         g_confirm = false;
       }
+      ImGui::Unindent();
+      ImGui::PopID();
       if (selected) {
         ImGui::SetItemDefaultFocus();
       }
@@ -143,13 +166,24 @@ void drawCheatsPage() {
     ImGui::EndCombo();
   }
   ImGui::SameLine();
+  // Not while the game is saving to the memory card: starting again would leave the save half done.
+  const bool cardBusy = pcCARDBusy();
   if (g_levelWanted.load() != 0) {
-    ImGui::TextDisabled("Starting...");
-  } else if (ImGui::Button(g_confirm ? "Leave this game and start it" : "Start")) {
-    if (g_confirm) {
-      g_levelWanted = g_levelPicked;
+    ImGui::TextDisabled(cardBusy ? "Starting after the save..." : "Starting...");
+  } else {
+    ImGui::BeginDisabled(cardBusy);
+    if (ImGui::Button(g_confirm ? "Leave this game and start it" : "Start")) {
+      if (g_confirm) {
+        g_levelWanted = g_levelPicked;
+      }
+      g_confirm = !g_confirm;
+      g_confirmAt = Clock::now();
     }
-    g_confirm = !g_confirm;
+    ImGui::EndDisabled();
+    if (cardBusy) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("Saving to the memory card");
+    }
   }
   if (!g_status.empty()) {
     ImGui::Spacing();
@@ -164,7 +198,8 @@ extern "C" {
 unsigned int pcCheatFlags(void) { return g_flags.load(); }
 
 unsigned int pcTakeCheatRequests(BOOL inLevel) {
-  if (const int level = g_levelWanted.exchange(0); level != 0) {
+  // The level select's level, once the game isn't saving to the memory card.
+  if (const int level = pcCARDBusy() ? 0 : g_levelWanted.exchange(0); level != 0) {
     std::fprintf(stderr, "cheats: level select starting level %d\n", level);
     pc::restartIntoLevel(level);
   }

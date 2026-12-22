@@ -16,13 +16,14 @@
 extern "C" {
 #endif
 
-/* The level's name in the game's own text (its landmark line), or 0. */
+/* The place a level's opening line names, in the game's own text (its
+ * landmark line: "St. Mathieu, France"; blank for D-Day), or 0. */
 typedef const char* (*PCLevelNameFn)(int mission, int stage);
 
 /* After the shell has loaded its text: whether --level asked for a level, and
  * which. With --level list it prints the campaign's levels and exits. False in
  * a process the game restarted itself (a level ended). */
-BOOL pcStartLevel(PCLevelNameFn name, int* mission, int* stage);
+BOOL pcStartLevel(PCLevelNameFn landmark, int* mission, int* stage);
 
 /* Called once per game update in a level: 1 to end the level as completed, 0
  * to play it again, 2 to kill the player (--kill-player), -1 to go on. */

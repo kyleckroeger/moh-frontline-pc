@@ -21,10 +21,10 @@ AXSetVoiceState	func	ax	3	pc	pc/sdk/ax/ax.cpp
 PPCSync	func	base	3	pc	pc/sdk/os/system.cpp
 CARDCheckAsync	func	card	2	aurora	lib/dolphin/card.cpp
 CARDClose	func	card	12	aurora	lib/dolphin/card.cpp
-CARDCreateAsync	func	card	3	aurora	lib/dolphin/card.cpp
-CARDDelete	func	card	3	aurora	lib/dolphin/card.cpp
+CARDCreateAsync	func	card	3	pc-wrapped	pc/sdk/card/card.cpp over lib/dolphin/card.cpp
+CARDDelete	func	card	3	pc-wrapped	pc/sdk/card/card.cpp over lib/dolphin/card.cpp
 CARDFastOpen	func	card	3	aurora	lib/dolphin/card.cpp
-CARDFormatAsync	func	card	1	aurora	lib/dolphin/card.cpp
+CARDFormatAsync	func	card	1	pc-wrapped	pc/sdk/card/card.cpp over lib/dolphin/card.cpp
 CARDFreeBlocks	func	card	2	aurora	lib/dolphin/card.cpp
 CARDGetResultCode	func	card	16	aurora	lib/dolphin/card.cpp
 CARDGetSectorSize	func	card	8	aurora	lib/dolphin/card.cpp
@@ -35,11 +35,11 @@ CARDOpen	func	card	4	aurora	lib/dolphin/card.cpp
 CARDProbe	func	card	4	aurora	lib/dolphin/card.cpp
 CARDProbeEx	func	card	5	aurora	lib/dolphin/card.cpp
 CARDReadAsync	func	card	4	aurora	lib/dolphin/card.cpp
-CARDSetAttributes	func	card	2	aurora	lib/dolphin/card.cpp
-CARDSetStatus	func	card	2	aurora	lib/dolphin/card.cpp
+CARDSetAttributes	func	card	2	pc-wrapped	pc/sdk/card/card.cpp over lib/dolphin/card.cpp
+CARDSetStatus	func	card	2	pc-wrapped	pc/sdk/card/card.cpp over lib/dolphin/card.cpp
 CARDUnmount	func	card	32	aurora	lib/dolphin/card.cpp
-CARDWrite	func	card	1	aurora	lib/dolphin/card.cpp
-CARDWriteAsync	func	card	3	aurora	lib/dolphin/card.cpp
+CARDWrite	func	card	1	pc-wrapped	pc/sdk/card/card.cpp over lib/dolphin/card.cpp
+CARDWriteAsync	func	card	3	pc-wrapped	pc/sdk/card/card.cpp over lib/dolphin/card.cpp
 DVDCancel	func	dvd	2	pc-wrapped	pc/sdk/dvd/dvd.cpp over lib/dolphin/dvd/dvd.cpp
 DVDClose	func	dvd	4	aurora	lib/dolphin/dvd/dvd.cpp
 DVDConvertPathToEntrynum	func	dvd	2	aurora	lib/dolphin/dvd/dvd.cpp

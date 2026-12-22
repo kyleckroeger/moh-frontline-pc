@@ -100,6 +100,26 @@ const char* load(keycaps::GameKeyArt* art) {
 
 }  // namespace
 
+bool readShellFile(const char* name, std::vector<uint8_t>* out) {
+  DVDFileInfo file{};
+  if (!DVDOpen(kShellViv, &file)) {
+    return false;
+  }
+  std::vector<uint8_t> head;
+  std::vector<VivEntry> entries;
+  const uint32_t headSize = std::min<uint32_t>(file.length, kDirectoryBytes);
+  bool ok = readAt(&file, &head, 0, headSize) && readVivDirectory(head.data(), head.size(), &entries);
+  const VivEntry* found = nullptr;
+  for (const VivEntry& entry : entries) {
+    if (entry.name == name) {
+      found = &entry;
+    }
+  }
+  ok = ok && found != nullptr && readAt(&file, out, found->offset, found->size);
+  DVDClose(&file);
+  return ok;
+}
+
 bool loadGameKeys() {
   const uint64_t start = SDL_GetTicksNS();
   keycaps::GameKeyArt art;

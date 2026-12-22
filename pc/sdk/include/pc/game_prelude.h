@@ -27,6 +27,15 @@
 extern "C" void pcCARDInit(void);
 #endif
 #define CARDInit(...) pcCARDInit()
+/* The calls that change the card, so pcCARDBusy knows (pc/card.h). As with
+ * the DVD names, Aurora's declarations become the wrappers'. */
+#define CARDCreateAsync pcCARDCreateAsync
+#define CARDDelete pcCARDDelete
+#define CARDFormatAsync pcCARDFormatAsync
+#define CARDSetAttributes pcCARDSetAttributes
+#define CARDSetStatus pcCARDSetStatus
+#define CARDWrite pcCARDWrite
+#define CARDWriteAsync pcCARDWriteAsync
 
 /* ARQ: requests filled in, and completed by an interrupt (pc/sdk/ar/ar.cpp). */
 #define ARQPostRequest pcARQPostRequest
