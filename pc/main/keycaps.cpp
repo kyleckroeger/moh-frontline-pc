@@ -284,27 +284,25 @@ void drawText(Canvas& c, const std::string& text, const Rect& box, float maxCap,
   }
 }
 
-constexpr Color kChromeTop = rgb(226, 224, 214);
-constexpr Color kChromeBottom = rgb(122, 120, 110);
-constexpr Color kInkTop = rgb(44, 42, 38);
-constexpr Color kInkBottom = rgb(12, 12, 10);
-constexpr Color kTypeLabel = rgb(238, 232, 212);
+// Flat, worn colours: an old machine's keys are dull black with a plain nickel rim, not polished.
+constexpr Color kRimTop = rgb(150, 146, 134);
+constexpr Color kRimBottom = rgb(132, 128, 117);
+constexpr Color kInkTop = rgb(30, 29, 27);
+constexpr Color kInkBottom = rgb(24, 23, 21);
+constexpr Color kTypeLabel = rgb(222, 214, 192);
 
-// A typewriter key, as the code entry screen's machine has them: a round (or, wide, a rounded bar) black key in a
-// chrome ring, its label in a typewriter's slab serif.
+// A typewriter key, as an old machine has them: a round (or, wide, a rounded bar) matte black key in a thin, dull
+// metal rim, its label in a typewriter's slab serif. No gloss or shine.
 void drawTypewriterKeyIn(Canvas& c, const Face& face, const Rect& box) {
   const float size = std::min(box.x1 - box.x0, box.y1 - box.y0);
   const float radius = size * 0.5f;
-  const float ring = std::max(1.5f, size * 0.09f);
+  const float ring = std::max(1.0f, size * 0.055f);
   const float outline = std::max(1.0f, size * 0.03f);
   fillRounded(c, box, radius, kOutline, kOutline);
   const Rect chrome{box.x0 + outline, box.y0 + outline, box.x1 - outline, box.y1 - outline};
-  fillRounded(c, chrome, radius - outline, face.lit ? kLitTop : kChromeTop, face.lit ? kLitBottom : kChromeBottom);
+  fillRounded(c, chrome, radius - outline, face.lit ? kLitTop : kRimTop, face.lit ? kLitBottom : kRimBottom);
   const Rect top{chrome.x0 + ring, chrome.y0 + ring, chrome.x1 - ring, chrome.y1 - ring};
   fillRounded(c, top, radius - outline - ring, kInkTop, kInkBottom);
-  const Rect shine{top.x0 + (top.x1 - top.x0) * 0.22f, top.y0 + size * 0.06f, top.x1 - (top.x1 - top.x0) * 0.22f,
-                   top.y0 + size * 0.06f + std::max(1.0f, size * 0.05f)};
-  fillRounded(c, shine, (shine.y1 - shine.y0) * 0.5f, rgb(255, 255, 255, 50), rgb(255, 255, 255, 50));
   const float padX = (top.x1 - top.x0) * 0.09f;
   const Rect label{top.x0 + padX, top.y0, top.x1 - padX, top.y1};
   if (face.arrow != kNoArrow) {
