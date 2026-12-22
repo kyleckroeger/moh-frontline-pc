@@ -39,6 +39,8 @@ bool parityInput() { return false; }
 bool readShellFile(const char*, std::vector<uint8_t>*) { return false; }
 bool clickSettingsLegend(float, float, int) { return false; }
 }  // namespace pc
+// IStudio.cpp's, which needs the game: no studio here.
+extern "C" const void* pcMenuStudioControl(const void*, unsigned int) { return nullptr; }
 
 namespace {
 

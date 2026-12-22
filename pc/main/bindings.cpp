@@ -831,6 +831,11 @@ void setBindingsFrame(int frame) {
   g_frame = frame;
 }
 
+int bindingsFrame() {
+  std::lock_guard lock{g_lock};
+  return g_frame;
+}
+
 bool keyboardLook(PADStatus* pad) {
   bool now[kInputs];
   sample(now, false);

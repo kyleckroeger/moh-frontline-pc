@@ -59,11 +59,12 @@
  void* TLT_LoadFileFromShellBigFile(const char*, int*);
  void TLT_CloseFile(void*);
  
-@@ -104,8 +143,25 @@
+@@ -104,8 +143,27 @@
          TLT_CloseFile(data);
  }
  
 +#include <string.h>  // PC
++#include <pc/menu_mouse.h>  // PC
 +
 +// PC: one player may start a multiplayer match alone, on a full screen (Moh2.cpp's GameLoop). The player-join
 +// screen starts the match when every window is decided and `ready >= 2`: its byte code there is
@@ -82,6 +83,7 @@
  void* ResLoadScreen(unsigned short screen, unsigned short resolution) {
      void* data = TLT_LoadFileFromShellBigFile(ScreenInfo[screen].names[resolution], 0);
 +    PCAllowSoloMatch(ScreenInfo[screen].names[resolution], (unsigned char*)data);  // PC
++    pcMenuScreenFile(ScreenInfo[screen].names[resolution], data);           // PC: the mouse in menus
      if (data)
          return data;
      return 0;

@@ -27,6 +27,8 @@ bool addScriptedKey(int frame, int frames, const std::string& name);
 
 // Once per game frame, with the frame number: scripted keys are held by it.
 void setBindingsFrame(int frame);
+// That frame (for logs).
+int bindingsFrame();
 
 // The keyboard's turning and looking in play, now, as a C stick (substickX and substickY, clamped as the game
 // clamps a controller's): for frames drawn between updates. False if no look key is held.
