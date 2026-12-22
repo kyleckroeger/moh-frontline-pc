@@ -488,7 +488,98 @@ Image drawCluster(const Face keys[4], int width, int height) {
   return c.image();
 }
 
+// A pixel of the game key's art, at a share of its size from its centre (straight colour).
+Color artAt(const Image& art, float dx, float dy) {
+  const int x = std::clamp(static_cast<int>(art.width * (0.5f + dx)), 0, art.width - 1);
+  const int y = std::clamp(static_cast<int>(art.height * (0.5f + dy)), 0, art.height - 1);
+  const uint8_t* p = &art.rgba[(static_cast<size_t>(y) * art.width + x) * 4];
+  return rgb(p[0], p[1], p[2]);
+}
+
+// The mouse beside the game's keys: the port's own mouse shape, in their colours. A metal rim, lit from above and
+// darker below as the keys' rims are, round a black face; the button meant (or the wheel) is filled in the keys'
+// label colour, and the side buttons' number and the wheel's direction are written in it.
+Image drawGameMouse(int button, int width, int height) {
+  const GameKeyArt& art = g_art;
+  const float face = art.face;
+  const float rimAt = std::min(0.48f, face + (0.5f - face) * 0.45f);
+  // The rim's lightest and darkest metal, round the ring.
+  Color rimTop = artAt(art.key, 0.0f, -rimAt), rimBottom = rimTop;
+  const auto lum = [](Color c) { return c.r + c.g + c.b; };
+  for (int i = 0; i < 32; ++i) {
+    const float angle = i * 6.2831853f / 32.0f;
+    const Color at = artAt(art.key, std::cos(angle) * rimAt, std::sin(angle) * rimAt);
+    if (lum(at) > lum(rimTop)) {
+      rimTop = at;
+    }
+    if (lum(at) < lum(rimBottom)) {
+      rimBottom = at;
+    }
+  }
+  rimBottom = mix(rimBottom, rimTop, 0.35f);
+  const Color faceTop = artAt(art.key, -face * 0.55f, -face * 0.55f);
+  const Color faceBottom = artAt(art.key, face * 0.55f, face * 0.55f);
+  const Color ink = rgb(art.label[0], art.label[1], art.label[2]);
+  const Color dark = rgb(8, 8, 8);
+  Canvas c(width, height);
+  const float h = height * 0.94f;
+  const float w = std::min(width * 0.92f, h * 0.7f);
+  const Rect body{(width - w) * 0.5f, (height - h) * 0.5f, (width + w) * 0.5f, (height + h) * 0.5f};
+  const float radius = w * 0.5f;
+  const float edge = std::max(1.0f, height * 0.025f);
+  fillRounded(c, body, radius, dark, dark);
+  const Rect rim{body.x0 + edge, body.y0 + edge, body.x1 - edge, body.y1 - edge};
+  fillRounded(c, rim, radius - edge, rimTop, rimBottom);
+  const float rimW = std::max(2.0f, w * 0.12f);
+  const Rect inner{rim.x0 + rimW, rim.y0 + rimW, rim.x1 - rimW, rim.y1 - rimW};
+  const float innerR = radius - edge - rimW;
+  fillRounded(c, {inner.x0 - edge, inner.y0 - edge, inner.x1 + edge, inner.y1 + edge}, innerR + edge, dark, dark);
+  fillRounded(c, inner, innerR, faceTop, faceBottom);
+  // The buttons: the top 42% of the face, split down the middle.
+  const float split = inner.y0 + (inner.y1 - inner.y0) * 0.42f;
+  const float midX = (inner.x0 + inner.x1) * 0.5f;
+  const float line = std::max(1.0f, height * 0.03f);
+  const auto fill = [&](float x0, float x1) {
+    for (int y = static_cast<int>(inner.y0); y < static_cast<int>(std::ceil(split)); ++y) {
+      for (int x = static_cast<int>(x0); x < static_cast<int>(std::ceil(x1)); ++x) {
+        const float d = roundedDistance(inner, innerR, x + 0.5f, y + 0.5f);
+        const float cover = std::clamp(0.5f - d, 0.0f, 1.0f) * std::clamp(split - y, 0.0f, 1.0f) *
+                            std::clamp(std::min(x + 1.0f - x0, x1 - x), 0.0f, 1.0f);
+        c.blend(x, y, ink, cover);
+      }
+    }
+  };
+  if (button == 1) {
+    fill(inner.x0, midX - line * 0.5f);
+  } else if (button == 2) {
+    fill(midX + line * 0.5f, inner.x1);
+  }
+  fillRounded(c, {inner.x0, split - line * 0.5f, inner.x1, split + line * 0.5f}, 0.0f, rimBottom, rimBottom);
+  fillRounded(c, {midX - line * 0.5f, inner.y0, midX + line * 0.5f, split}, 0.0f, rimBottom, rimBottom);
+  // The wheel: a slot of the rim's metal down the split, filled in the ink when it's meant.
+  const float wheelW = w * 0.26f;
+  const Rect wheel{midX - wheelW * 0.5f, inner.y0 + (split - inner.y0) * 0.18f, midX + wheelW * 0.5f,
+                   split - (split - inner.y0) * 0.12f};
+  const bool wheelMeant = button == 3 || button == 6 || button == 7;
+  fillRounded(c, wheel, wheelW * 0.5f, rimTop, rimBottom);
+  const Rect wheelFace{wheel.x0 + line, wheel.y0 + line, wheel.x1 - line, wheel.y1 - line};
+  fillRounded(c, wheelFace, wheelW * 0.5f - line, wheelMeant ? ink : dark, wheelMeant ? ink : dark);
+  // Below the buttons: the side button's number, or the wheel's direction.
+  const Rect lower{inner.x0, split + (inner.y1 - split) * 0.14f, inner.x1, inner.y1 - (inner.y1 - split) * 0.2f};
+  if (button == 4 || button == 5) {
+    g_gameLabels = true;
+    drawText(c, button == 4 ? "4" : "5", lower, 0.55f, ink);
+    g_gameLabels = false;
+  } else if (button == 6 || button == 7) {
+    fillArrow(c, midX, (lower.y0 + lower.y1) * 0.5f, (lower.y1 - lower.y0) * 0.6f, button == 6 ? kUp : kDown, ink);
+  }
+  return c.image();
+}
+
 Image drawMouse(int button, int width, int height) {
+  if (g_style.load() == Style::GameKey && !g_art.key.rgba.empty()) {
+    return drawGameMouse(button, width, height);
+  }
   Canvas c(width, height);
   const float h = height * 0.94f;
   const float w = std::min(width * 0.9f, h * 0.62f);

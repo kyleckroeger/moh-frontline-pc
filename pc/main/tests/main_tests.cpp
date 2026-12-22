@@ -591,6 +591,63 @@ int main(int argc, char** argv) {
     --argc;
     ++argv;
   }
+  if (argc == 3 && std::string(argv[1]) == "--key-sheet") {  // FILE.png: keys and mouse buttons on the menus' paper
+    using namespace pc::keycaps;
+    const int size = 64, gap = 10, wide = 132;
+    struct Item {
+      Image picture;
+    };
+    std::vector<Image> row1, row2;
+    for (const char* label : {"W", "A", "S", "D", "E", "R", "Q", "F", "G", "V", "1", "4"}) {
+      row1.push_back(drawKey({label}, size, size));
+    }
+    row1.push_back(drawKey({"W", kNoArrow, true}, size, size));
+    for (const char* label : {"SPACE", "CTRL", "ENTER"}) {
+      row2.push_back(drawKey({label}, wide, size));
+    }
+    for (const char* label : {"ESC", "TAB"}) {
+      row2.push_back(drawKey({label}, size, size));
+    }
+    for (int arrow : {kUp, kLeft, kDown, kRight}) {
+      row2.push_back(drawKey({"", arrow}, size, size));
+    }
+    std::vector<Image> row3;
+    for (int button = 0; button <= 7; ++button) {
+      row3.push_back(drawMouse(button, size, size));
+    }
+    Face cluster[4] = {{"W"}, {"A"}, {"S"}, {"D"}};
+    row3.push_back(drawCluster(cluster, size * 3 / 2, size));
+    const auto rowWidth = [&](const std::vector<Image>& row) {
+      int w = gap;
+      for (const Image& i : row) {
+        w += i.width + gap;
+      }
+      return w;
+    };
+    Image sheet;
+    sheet.width = std::max({rowWidth(row1), rowWidth(row2), rowWidth(row3)});
+    sheet.height = gap + 3 * (size + gap);
+    sheet.rgba.resize(static_cast<size_t>(sheet.width) * sheet.height * 4);
+    for (size_t i = 0; i < sheet.rgba.size(); i += 4) {  // the menus' paper
+      sheet.rgba[i] = 150;
+      sheet.rgba[i + 1] = 146;
+      sheet.rgba[i + 2] = 136;
+      sheet.rgba[i + 3] = 255;
+    }
+    int y = gap;
+    for (const auto* row : {&row1, &row2, &row3}) {
+      int x = gap;
+      for (const Image& i : *row) {
+        blit(sheet, i, x, y);
+        x += i.width + gap;
+      }
+      y += size + gap;
+    }
+    const std::vector<uint8_t> bytes = encodePng(sheet);
+    std::ofstream file(argv[2], std::ios::binary);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return file ? 0 : 1;
+  }
   if (argc == 3 && std::string(argv[1]) == "--pictures") {
     pc::loadBindings("");
     pc::writePromptPictures(argv[2]);
