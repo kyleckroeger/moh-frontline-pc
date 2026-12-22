@@ -172,7 +172,8 @@ first run (README: Controls).
                      clear:play.reload:1, reset-keys, reset-settings, dump; see settings_overlay.hpp).
                      @FILE reads the list from FILE, items on lines or separated by commas
   --ui-dump DIR      for tests: draw the settings overlay (F1) in software over the frames --dump-frames
-                     writes, into DIR as ui_FRAME.png at 1920x1080, so it can be tested with --headless
+                     writes, into DIR as ui_FRAME.png at 1920x1080 (or --window-size's size), so it can
+                     be tested with --headless
   --level L          for tests: skip the intro movies and menus and start campaign level L: 1 to 19 in
                      the order the campaign is played, or MISSION_STAGE as the game numbers them (6_1,
                      D-Day, is first). --level list prints them and exits. A level the game goes on to

@@ -8,11 +8,13 @@
 #include "overlay_theme.hpp"
 #include "pause_settings.hpp"
 #include "prompts.hpp"
+#include "settings_legend.hpp"
 #include "user_settings.hpp"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_scancode.h>
 #include <aurora/gfx.h>  // aurora_get_fps
+#include <aurora/imgui.h>  // aurora_imgui_add_texture
 #include <imgui.h>
 #include <imgui_internal.h>  // ImGui::ClearActiveID
 #include <pc/game_options.h>
@@ -68,6 +70,11 @@ bool g_swallowMouse = false;
 ImGuiContext* g_testContext = nullptr;
 std::vector<unsigned char> g_atlas;  // RGBA
 int g_atlasW = 0, g_atlasH = 0;
+struct TestTexture {
+  int width = 0, height = 0;
+  std::vector<unsigned char> rgba;
+};
+std::vector<TestTexture> g_testTextures;  // overlayTexture's, from ImTextureID 2 on (1 is the font atlas)
 struct Picture {
   int width = 0, height = 0;
   std::vector<float> rgba;  // premultiplied
@@ -789,23 +796,8 @@ void drawHints(float scale) {
   const int context = bindingsContext();
   // (Not on the pause screen while it shows its SETTINGS item: pause_settings.cpp.)
   if ((context == PC_INPUT_PAUSE && !pauseSettingsShown()) || context == PC_INPUT_MENU) {
-    ImGui::SetNextWindowPos({io.DisplaySize.x - 14 * scale, io.DisplaySize.y - 12 * scale}, ImGuiCond_Always,
-                            {1.0f, 1.0f});
-    ImGui::SetNextWindowBgAlpha(0.6f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * scale, 5 * scale});
-    if (ImGui::Begin("##settingshint", nullptr, flags)) {
-      // F1 as one of the prompts' keys, then the word typed.
-      const float h = ImGui::GetFrameHeight() * 0.9f;
-      ImGui::Dummy({h * 1.5f, h});
-      drawKey(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), "F1", false, false);
-      ImGui::SameLine();
-      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (h - ImGui::GetTextLineHeight()) * 0.5f);
-      ImGui::PushFont(typeFont());
-      ImGui::TextColored(kInk, "Settings");
-      ImGui::PopFont();
-    }
-    ImGui::End();
-    ImGui::PopStyleVar();
+    // F1 SETTINGS as one of the game's own legends, in the picture's bottom right (settings_legend.hpp).
+    drawSettingsLegend(ImGui::GetBackgroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
   }
 }
 
@@ -965,6 +957,11 @@ void rasterize(const ImDrawData* data, Picture& pic) {
       if (cmd.UserCallback != nullptr) {
         continue;
       }
+      // The font atlas (nearest) or one of overlayTexture's pictures (bilinear, as the GPU draws them).
+      const TestTexture* picture = nullptr;
+      if (const auto id = static_cast<size_t>(cmd.GetTexID()); id >= 2 && id - 2 < g_testTextures.size()) {
+        picture = &g_testTextures[id - 2];
+      }
       const int cx0 = std::max(0, static_cast<int>(cmd.ClipRect.x));
       const int cy0 = std::max(0, static_cast<int>(cmd.ClipRect.y));
       const int cx1 = std::min(pic.width, static_cast<int>(std::ceil(cmd.ClipRect.z)));
@@ -1006,11 +1003,28 @@ void rasterize(const ImDrawData* data, Picture& pic) {
               u += w[k] * v[k]->uv.x;
               t += w[k] * v[k]->uv.y;
             }
-            const int tx = std::clamp(static_cast<int>(u * g_atlasW), 0, g_atlasW - 1);
-            const int ty = std::clamp(static_cast<int>(t * g_atlasH), 0, g_atlasH - 1);
-            const unsigned char* texel = &g_atlas[(static_cast<size_t>(ty) * g_atlasW + tx) * 4];
-            for (int c = 0; c < 4; ++c) {
-              color[c] *= texel[c] / 255.0f;
+            if (picture != nullptr) {
+              const float fu = u * picture->width - 0.5f, fv = t * picture->height - 0.5f;
+              const int iu = static_cast<int>(std::floor(fu)), iv = static_cast<int>(std::floor(fv));
+              float texel[4]{};
+              for (int k = 0; k < 4; ++k) {
+                const int tu = std::clamp(iu + (k & 1), 0, picture->width - 1);
+                const int tv = std::clamp(iv + (k >> 1), 0, picture->height - 1);
+                const float w = (k & 1 ? fu - iu : 1.0f - (fu - iu)) * (k >> 1 ? fv - iv : 1.0f - (fv - iv));
+                for (int c = 0; c < 4; ++c) {
+                  texel[c] += w * picture->rgba[(static_cast<size_t>(tv) * picture->width + tu) * 4 + c];
+                }
+              }
+              for (int c = 0; c < 4; ++c) {
+                color[c] *= texel[c] / 255.0f;
+              }
+            } else {
+              const int tx = std::clamp(static_cast<int>(u * g_atlasW), 0, g_atlasW - 1);
+              const int ty = std::clamp(static_cast<int>(t * g_atlasH), 0, g_atlasH - 1);
+              const unsigned char* texel = &g_atlas[(static_cast<size_t>(ty) * g_atlasW + tx) * 4];
+              for (int c = 0; c < 4; ++c) {
+                color[c] *= texel[c] / 255.0f;
+              }
             }
             float* p = &pic.rgba[(static_cast<size_t>(y) * pic.width + x) * 4];
             const float a = color[3];
@@ -1181,6 +1195,14 @@ void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, un
 }
 
 bool overlayOpen() { return g_open; }
+
+ImTextureID overlayTexture(int width, int height, const unsigned char* rgba) {
+  if (g_testContext != nullptr && ImGui::GetCurrentContext() == g_testContext) {
+    g_testTextures.push_back({width, height, std::vector<unsigned char>(rgba, rgba + static_cast<size_t>(width) * height * 4)});
+    return static_cast<ImTextureID>(g_testTextures.size() + 1);
+  }
+  return aurora_imgui_add_texture(static_cast<uint32_t>(width), static_cast<uint32_t>(height), rgba);
+}
 
 void openOverlay() {
   if (!g_open) {
