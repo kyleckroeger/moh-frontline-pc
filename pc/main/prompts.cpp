@@ -566,13 +566,18 @@ void initPrompts(PromptStyle style, bool watch) {
   }
 }
 
+// After an in-place restart every GX texture object the prompts made is stale: aurora_reboot_gx starts the texture
+// object ids again and clears Aurora's texture caches, so an old object's id now names one of the new program's
+// textures (a prompt then shows bark, or a key covers a menu picture). Every picture is dropped and made again, with
+// new ids, the next time a sprite asks; the sprites, their files and the texts are the old program's too.
 void rebootPrompts() {
   g_sprites.clear();
   g_files.clear();
-  for (auto& [sprite, page] : g_pages) {
-    retire(std::move(page.texture));
-  }
   g_pages.clear();
+  g_retired.clear();
+  g_textures.fill(nullptr);
+  g_madeTextures.clear();
+  g_texturesVersion = ~0u;  // the next lookup starts again, whatever version() says
   g_texts.clear();
   g_runs.clear();
   g_align = 0.0f;
