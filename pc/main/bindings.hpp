@@ -3,6 +3,8 @@
 // folder (written with the defaults when missing).
 #pragma once
 
+#include "quit_game.hpp"  // QuitConfirmKeys
+
 #include <dolphin/pad.h>
 
 #include <string>
@@ -84,6 +86,11 @@ void setKeyboardLayout(int layout);
 void migrateLeanKeys();
 // The crouch setting (crouch_mode): hold, or toggle as the game does (pcCrouchHold, pc/input.h).
 void setCrouchHold(bool hold);
+
+// Outside the game's input (the first start's question, first_start.hpp): samples the keys and mouse buttons now and
+// gives the menu actions newly pressed. resuppressBindings: keys held now wait to be let go before the game gets them.
+void takeMenuPresses(QuitConfirmKeys* keys);
+void resuppressBindings();
 
 // Changes whenever a binding does.
 unsigned bindingsVersion();

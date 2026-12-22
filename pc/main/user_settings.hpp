@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pc {
@@ -90,6 +91,15 @@ class SettingsModel {
 
 // The game's settings.
 SettingsModel& userSettings();
+
+// The first start's choice (first_start.hpp), kept as settings.ini's experience (modern or classic): asked while it's
+// missing. Modern: the Modern picture preset, the HUD at the screen's edges, hold to crouch, no lean. Classic: the
+// GameCube preset, the HUD as in 4:3, toggle crouch, lean as on the GameCube.
+enum class Experience { Modern, Classic };
+bool experienceChosen(const Settings& ini);
+const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience);
+// Sets its settings (written and applied as the overlay's changes are) and keeps the choice.
+void chooseExperience(SettingsModel& model, Settings& ini, Experience experience);
 
 // The resolution setting's value as people read it: "Native (recommended)", "640x448 (original)", "1920x1080". The
 // width is the picture's: the window's shape (displayAspect, its width over its height) with Picture shape Widescreen

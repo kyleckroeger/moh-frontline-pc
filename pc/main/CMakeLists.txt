@@ -62,7 +62,7 @@ set_property(SOURCE ${DECOMP_FP_CONTRACT_SOURCES} APPEND PROPERTY COMPILE_OPTION
 # The host's main() calls it.
 set_source_files_properties("${PC_GAME_DIR}/src/game/Moh2.cpp" PROPERTIES COMPILE_DEFINITIONS main=pcGameMain)
 
-add_executable(moh_frontline main.cpp options.cpp restart.cpp inplace_restart.cpp process_usage.cpp start_level.cpp parity.cpp frame_log.cpp perf_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp menu_mouse.cpp pause_settings.cpp quit_game.cpp screen_skip.cpp name_entry.cpp game_keys.cpp mission_names.cpp smooth_view.cpp loading_text.cpp settings_legend.cpp
+add_executable(moh_frontline main.cpp options.cpp restart.cpp inplace_restart.cpp process_usage.cpp start_level.cpp parity.cpp frame_log.cpp perf_log.cpp frame_dump.cpp audio_output.cpp bindings.cpp keyboard.cpp mouse.cpp menu_mouse.cpp pause_settings.cpp quit_game.cpp first_start.cpp screen_skip.cpp name_entry.cpp game_keys.cpp mission_names.cpp smooth_view.cpp loading_text.cpp settings_legend.cpp
   object_blend.cpp vertex_blend.cpp blend_math.cpp focus_pause.cpp settings.cpp log_file.cpp disc_check.cpp window_state.cpp
   draw_tags.cpp prompts.cpp page_prompts.cpp keycaps.cpp user_settings.cpp settings_overlay.cpp cheats.cpp widescreen.cpp wide_pass.cpp present_filter.cpp
   fingerprint.cpp crash.cpp profiler.cpp console.cpp wasapi_output.cpp audio_probe.cpp vc_runtime.cpp
@@ -160,7 +160,7 @@ if (PC_BUILD_TESTS)
   target_compile_options(pc_main_tests PRIVATE -UNDEBUG)
   set_target_properties(pc_main_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/pc_main_tests")
   aurora_copy_runtime_dlls(pc_main_tests)
-  foreach (name IN ITEMS settings.values_are_checked settings.round_trip_through_settings_ini settings.presets_set_and_show
+  foreach (name IN ITEMS settings.values_are_checked settings.round_trip_through_settings_ini settings.presets_set_and_show settings.first_start_asks_once_and_sets_the_choice
       bindings.rebinding_round_trips_through_bindings_ini bindings.mouse_buttons_as_named bindings.two_keys_and_one_ctrl bindings.lean_keys_layout_migrates_to_classic name_entry.every_key_reached_as_the_script_moves
       name_entry.key_caps_in_rows_apart loading_text.reads_and_lays_out_a_game_font
       prompts.text_names_the_bound_keys

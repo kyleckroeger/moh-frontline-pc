@@ -403,6 +403,27 @@ bool SettingsModel::anyRestartNeeded() const {
   return false;
 }
 
+bool experienceChosen(const Settings& ini) {
+  const std::string value = ini.get("experience");
+  return value == "modern" || value == "classic";
+}
+
+const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience) {
+  static const std::vector<std::pair<const char*, const char*>> modern = {
+      {"preset", "modern"}, {"hud", "edges"}, {"crouch_mode", "hold"}, {"keyboard_layout", "nolean"}};
+  static const std::vector<std::pair<const char*, const char*>> classic = {
+      {"preset", "gamecube"}, {"hud", "center"}, {"crouch_mode", "toggle"}, {"keyboard_layout", "classic"}};
+  return experience == Experience::Modern ? modern : classic;
+}
+
+void chooseExperience(SettingsModel& model, Settings& ini, Experience experience) {
+  for (const auto& [key, value] : experienceSettings(experience)) {
+    model.set(key, value);
+  }
+  ini.set("experience", experience == Experience::Modern ? "modern" : "classic");
+  ini.save();
+}
+
 SettingsModel& userSettings() {
   static SettingsModel model;
   return model;

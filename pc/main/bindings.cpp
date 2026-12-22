@@ -873,6 +873,50 @@ void setCrouchHold(bool hold) { g_crouchHold = hold; }
 
 extern "C" int pcCrouchHold(void) { return pc::g_crouchHold.load() ? 1 : 0; }
 
+namespace pc {
+namespace {
+// The menu actions newly pressed (their keys held and not waiting to be let go), and the left mouse button, for the
+// port's own questions (quit_game.hpp, first_start.hpp). g_lock held.
+void menuPresses(const bool now[kInputs], QuitConfirmKeys* keys) {
+  static bool before[6]{};
+  static bool clickBefore = false;
+  static constexpr int kActions6[6] = {findAction("up", false),    findAction("down", false),
+                                       findAction("left", false),  findAction("right", false),
+                                       findAction("accept", false), findAction("back", false)};
+  bool* const pressed[6] = {&keys->up, &keys->down, &keys->left, &keys->right, &keys->accept, &keys->back};
+  for (int i = 0; i < 6; ++i) {
+    bool down = false;
+    for (int input : g_bound[kActions6[i]]) {
+      down |= now[input] && !g_suppressed[input];
+    }
+    *pressed[i] = down && !before[i];
+    before[i] = down;
+  }
+  const bool click = now[kMouse] && !g_suppressed[kMouse];
+  keys->click = click && !clickBefore;
+  clickBefore = click;
+}
+}  // namespace
+
+void takeMenuPresses(QuitConfirmKeys* keys) {
+  bool now[kInputs];
+  sample(now, true);
+  *keys = {};
+  std::lock_guard lock{g_lock};
+  for (int i = 0; i < kInputs; ++i) {
+    if (!now[i]) {
+      g_suppressed[i] = false;
+    }
+  }
+  menuPresses(now, keys);
+}
+
+void resuppressBindings() {
+  std::lock_guard lock{g_lock};
+  g_resuppress = true;
+}
+}  // namespace pc
+
 extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   using namespace pc;
   if (parityInput()) {
@@ -892,23 +936,7 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
     QuitConfirmKeys keys{};
     {
       std::lock_guard lock{g_lock};
-      static bool before[6]{};
-      static bool clickBefore = false;
-      static constexpr int kQuitActions[6] = {findAction("up", false),    findAction("down", false),
-                                              findAction("left", false),  findAction("right", false),
-                                              findAction("accept", false), findAction("back", false)};
-      bool* const pressed[6] = {&keys.up, &keys.down, &keys.left, &keys.right, &keys.accept, &keys.back};
-      for (int i = 0; i < 6; ++i) {
-        bool down = false;
-        for (int input : g_bound[kQuitActions[i]]) {
-          down |= now[input] && !g_suppressed[input];
-        }
-        *pressed[i] = down && !before[i];
-        before[i] = down;
-      }
-      const bool click = now[kMouse] && !g_suppressed[kMouse];
-      keys.click = click && !clickBefore;
-      clickBefore = click;
+      menuPresses(now, &keys);
     }
     const bool wasOpen = quitConfirmOpen();
     const bool taken = quitConfirmInput(context, keys);
