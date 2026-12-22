@@ -4,6 +4,8 @@
 
 #include <SDL3/SDL_video.h>
 
+#include <vector>
+
 namespace pc {
 
 // window: the game's window (null for none). scripted: --press drives the game, and the pointer is the script's.
@@ -21,6 +23,23 @@ void setScriptedMenuPointer(float x, float y);
 
 // Once per input update, on the game thread, first: takes what the studio drew since the last one.
 void menuMouseFrame();
+
+// What the menu screen in use drew last, in the game's 640x448 (empty when no menu draws): its legends (a button's
+// picture and the text right of it: "Enter SELECT") and every visible text. Any thread (the settings hint reads it).
+struct MenuRect {
+  float x0, y0, x1, y1;  // a text's: its pen's place (left, top) and its extent
+};
+struct MenuLegend {
+  MenuRect key;
+  MenuRect text;
+  bool hasText;
+  float color[4];  // the text's, once its colour animations end, as the studio has it (0-255; font.cpp doubles it)
+};
+struct MenuLayout {
+  std::vector<MenuLegend> legends;
+  std::vector<MenuRect> texts;
+};
+MenuLayout menuLayout();
 
 // The mouse buttons and wheel as the bindings see them this input update (held, and not waiting to be let go).
 struct MenuMouseButtons {

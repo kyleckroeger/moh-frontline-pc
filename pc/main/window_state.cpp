@@ -148,12 +148,30 @@ void describe(const char* what, bool console) {
   SDL_Rect bounds{};
   SDL_GetDisplayBounds(display, &bounds);
   const char* name = SDL_GetDisplayName(display);
-  char line[512];
-  std::snprintf(line, sizeof line, "window %s: %s%s%sat %d,%d, %dx%d (%dx%d pixels), on display \"%s\" %dx%d at %d,%d, scale %.2f",
+  // The display's refresh rate now, and the highest it offers at this size: borderless full screen runs at the
+  // desktop's rate, so a 165 Hz screen set to 120 in Windows caps VSync at 120.
+  const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display);
+  const float hz = mode != nullptr ? mode->refresh_rate : 0.0f;
+  float maxHz = hz;
+  int count = 0;
+  if (SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(display, &count)) {
+    for (int i = 0; i < count; ++i) {
+      if (mode != nullptr && modes[i]->w == mode->w && modes[i]->h == mode->h && modes[i]->refresh_rate > maxHz) {
+        maxHz = modes[i]->refresh_rate;
+      }
+    }
+    SDL_free(modes);
+  }
+  char rate[64] = "";
+  if (hz > 0.0f) {
+    std::snprintf(rate, sizeof rate, maxHz > hz + 0.5f ? " at %.0f Hz (up to %.0f Hz)" : " at %.0f Hz", hz, maxHz);
+  }
+  char line[640];
+  std::snprintf(line, sizeof line, "window %s: %s%s%sat %d,%d, %dx%d (%dx%d pixels), on display \"%s\" %dx%d%s at %d,%d, scale %.2f",
                what, (flags & SDL_WINDOW_FULLSCREEN) != 0 ? "full screen, " : "",
                (flags & SDL_WINDOW_MINIMIZED) != 0 ? "minimised, " : "",
                (flags & SDL_WINDOW_MAXIMIZED) != 0 ? "maximised, " : "", x, y, w, h, pw, ph,
-               name != nullptr ? name : "?", bounds.w, bounds.h, bounds.x, bounds.y, SDL_GetWindowDisplayScale(g_window));
+               name != nullptr ? name : "?", bounds.w, bounds.h, rate, bounds.x, bounds.y, SDL_GetWindowDisplayScale(g_window));
   if (console) {
     std::fprintf(stderr, "%s\n", line);
   } else {
