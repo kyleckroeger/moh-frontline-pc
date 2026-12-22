@@ -104,6 +104,9 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("aim_sensitivity", "1.00"), std::string("1"));
   CHECK_EQ(norm("aim_sensitivity", "0.05"), std::string("0.05"));
   CHECK_EQ(norm("aim_sensitivity", "0"), std::string());
+  CHECK_EQ(norm("crouch_mode", "hold"), std::string("hold"));
+  CHECK_EQ(norm("crouch_mode", "press"), std::string());
+  CHECK_EQ(std::string(SettingsModel::info("crouch_mode")->fallback), std::string("toggle"));
   CHECK_EQ(norm("scope_sensitivity", "2.5"), std::string());
   CHECK_EQ(std::string(SettingsModel::info("scope_sensitivity")->fallback), std::string("1"));
   CHECK_EQ(norm("master_volume", "40"), std::string("40"));

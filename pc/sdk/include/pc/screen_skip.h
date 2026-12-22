@@ -16,6 +16,10 @@ extern "C" {
  * after its activation handlers ran. */
 void pcScreenActivated(u32 group, u32 id);
 
+/* UISInternalLoadScreen: a studio loaded screen `id` of `group`, before it
+ * draws anything (its transition in runs before it becomes current). */
+void pcScreenLoaded(u32 group, u32 id);
+
 /* IStudio::iSirenEventProcessFnc, before a studio's pad events each update:
  * its current screen (0xffff for none), the screen's first control (its
  * script's variables follow it: the name entry screens keep the selected

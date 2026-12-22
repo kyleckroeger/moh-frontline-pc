@@ -39,6 +39,7 @@ Number keys: 1 rifle, submachine gun or machine gun, 2 pistol, 3 sniper rifle, s
 Keyboard layout (F1, Controls): Classic leans round corners when you strafe while aiming, as on the GameCube.
 Lean keys: strafing while aiming steps, and Q and E lean instead; use moves to F, melee to V, grenade to G.
 No lean: strafing while aiming steps, and nothing leans. Keys you changed yourself stay when you switch.
+Crouch (F1, Controls): Toggle (original), a press crouches and the next stands; or Hold, crouched while held.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
 Or the mouse: point at an item, left-click to accept, right-click to go back, the wheel to scroll.
@@ -56,8 +57,9 @@ anti-aliasing, anisotropic filtering, graphics API, picture shape, HUD placement
 effects and music volumes and sound mode (the same settings as its Options screen: a change in either shows in
 the other), and the master volume. Controls: mouse sensitivity, aim and scope sensitivity (how far the mouse
 turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert mouse (the game's own
-Invert look flips the mouse too), button prompts and every key, two for each action. Game: pause when the window
-loses focus. Changes apply at once, except those marked "Restart to apply".
+Invert look flips the mouse too), button prompts, keyboard layout, crouch (toggle or hold) and every key, two for
+each action. Game: pause when the window loses focus. Changes apply at once, except those marked "Restart to
+apply".
 Cheats: the original's cheats as switches (no codes), Give ammo, Full health and a level select. The cheats
 are off each time the game starts and stay on from one level to the next.
 

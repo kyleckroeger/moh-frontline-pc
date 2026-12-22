@@ -12,6 +12,11 @@ namespace pc {
 // Real play only: runs with scripted input (--press) see the screen as the GameCube does.
 void setScreenSkip(bool on);
 
+// Each frame shown: true while the screen being gone past would be on screen, from the update it became current until
+// another screen does (its own transition out included), so the frame isn't presented and the one before it stays.
+// Only while its presses go on: if the screen hasn't moved on by then, it shows.
+bool screenSkipHolding();
+
 // Once per input update, in the front end: the game key to press for the player now (the menus' A), or -1.
 int screenSkipKey(int context);
 

@@ -38,6 +38,14 @@ extern "C" {
 #define PC_LAYOUT_NO_LEAN 2
 int pcKeyboardLayout(void);
 
+/* The crouch setting: 0 toggle (the game's own: a press crouches or stands),
+ * 1 hold (crouched while the keyboard's crouch key is held, CPlayerObject::
+ * BeginUpdate). Toggle changes nothing in the game. */
+int pcCrouchHold(void);
+/* The keyboard's crouch key (the game's key 12) held at the last input update,
+ * in play; 0 otherwise (menus, pause, the settings open). */
+int PCCrouchHeld(void);
+
 typedef struct PCInputKeys {
   u8 down[PC_INPUT_KEYS];   /* digital keys: 1 while held */
   u8 analog[PC_INPUT_KEYS]; /* analog keys: the device's analog byte, as a GameCube stick held there gives

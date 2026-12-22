@@ -872,6 +872,15 @@ u8 analogByte(const PADStatus& pad, unsigned input) {
 
 extern "C" int pcKeyboardLayout(void) { return pc::g_layout.load(); }
 
+namespace pc {
+namespace {
+std::atomic_bool g_crouchHold{false};
+}  // namespace
+void setCrouchHold(bool hold) { g_crouchHold = hold; }
+}  // namespace pc
+
+extern "C" int pcCrouchHold(void) { return pc::g_crouchHold.load() ? 1 : 0; }
+
 extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   using namespace pc;
   if (parityInput()) {

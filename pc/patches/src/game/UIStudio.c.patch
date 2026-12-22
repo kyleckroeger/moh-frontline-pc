@@ -349,7 +349,15 @@
      info->stack.start = info->stack.base = info->stack.sp = (UISParam_t*)((char*)info + offset);
      offset += stack1 * 4;
      info->stack.end = info->stack.base + stack1;
-@@ -952,6 +1082,7 @@
+@@ -623,6 +753,7 @@
+     UISScrData_t* data = info->load(group, id);
+     if (!data)
+         return 0;
++    pcScreenLoaded(group, id);  // PC: before it's ever drawn (pc/screen_skip.h)
+     info->screenCount++;
+     UISScreen_t* screen = &info->screens[index];
+     screen->group = group;
+@@ -952,6 +1083,7 @@
      UISSetColorMultipler(1.0f, 1.0f, 1.0f, 1.0f);
      UISSetColorAdditive(0.0f, 0.0f, 0.0f, 0.0f);
      _ParseRateFncs(info, ticks);
@@ -357,7 +365,7 @@
      unsigned int i;
      unsigned int count = info->screenCount;
      for (i = 0; i < count; i++)
-@@ -1066,6 +1197,7 @@
+@@ -1066,6 +1198,7 @@
              info->flags |= 2;
              UISProcessInternalEvents(info, &info->stack, 0, -4, 0, 0, 0);
              info->flags &= ~2;

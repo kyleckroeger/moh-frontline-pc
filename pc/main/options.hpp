@@ -69,6 +69,7 @@ struct Options {
   std::string prompts;           // button prompts: auto, keyboard or gamecube; empty: settings.ini, else auto
   std::string uiDump;            // for tests: draw the settings overlay in software, pictures here
   int pauseOnFocusLoss = -1;      // open the pause screen when the window loses focus; -1: settings.ini, else on
+  bool screenSkip = false;        // for tests: go past the screens a keyboard player skips, as in real play
   int focusLossAt = 0;            // for tests: act as if the window lost focus at this frame
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output
   std::string fingerprint;  // write a hash of game state here every frame

@@ -113,6 +113,11 @@ std::vector<SettingInfo> makeInfos() {
                "the grenade to G; keys you changed yourself stay). No lean: it steps, and nothing leans.",
        .type = SettingType::Choice,
        .choices = {{"classic", "Classic"}, {"lean", "Lean keys"}, {"nolean", "No lean"}}, .fallback = "classic"});
+  add({.key = "crouch_mode", .section = "Layout", .label = "Crouch",
+       .help = "Toggle: as on the GameCube, a press crouches and the next stands. Hold: crouched while the key is "
+               "held; let go and you stand as soon as there's room.",
+       .type = SettingType::Choice, .choices = {{"toggle", "Toggle (original)"}, {"hold", "Hold"}},
+       .fallback = "toggle"});
   // Game
   add({.key = "pause_on_focus_loss", .section = "Game", .label = "Pause when the window loses focus",
        .help = "Alt+Tab or a click on another window opens the game's pause screen.", .type = SettingType::Toggle,
