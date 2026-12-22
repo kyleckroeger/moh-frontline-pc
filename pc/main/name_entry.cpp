@@ -35,6 +35,7 @@ const uint8_t* g_control = nullptr;  // the name screen's first control, null if
 unsigned g_offset = 0;
 
 std::deque<int> g_queue;  // keys to press A on, in order
+int g_point = -1;         // the key the mouse points at: the highlight goes there, without A (-1 for none)
 int g_wait = 0;           // input updates before the next press
 int g_moveAge = -1;       // input updates since a control pad press, -1 for none
 int g_moveFrom = -1;      // the highlight then
@@ -54,6 +55,7 @@ int selection() {
 
 void reset() {
   g_queue.clear();
+  g_point = -1;
   g_wait = 0;
   g_moveAge = -1;
   g_tries = 0;
@@ -175,6 +177,37 @@ int nameKeyStep(int from, int to) {
   return -1;
 }
 
+bool nameEntryScreen() { return selection() >= 0; }
+
+void nameEntryPoint(int key) {
+  if (key >= 0 && key < kNameKeys && g_queue.empty()) {
+    g_point = key;
+  }
+}
+
+void nameEntryClick(int key) {
+  if (key >= 0 && key < kNameKeys) {
+    g_point = -1;
+    g_queue.push_back(key);
+  }
+}
+
+// Measured once from the backdrop pictures (their keys' rims): three rows, at the screens' key indices.
+NameKeyCap nameKeyCap(int key) {
+  static constexpr float kRowY[3] = {276.5f, 350.5f, 416.5f};
+  static constexpr float kX[kNameKeys] = {
+      107.0f, 161.0f, 212.5f, 263.5f, 316.0f, 369.0f, 425.5f, 480.0f, 537.0f,          // Q W E R T Z U I O
+      117.5f, 167.5f, 216.0f, 267.0f, 316.5f, 366.0f, 424.0f, 476.5f, 531.5f,          // A S D F G H J K L
+      97.0f,  149.0f, 200.0f, 249.0f, 297.0f, 347.5f, 397.0f, 446.5f, 504.5f, 554.0f,  // delete P Y X C V B N M SEND
+  };
+  if (key < 0 || key >= kNameKeys) {
+    return {0.0f, 0.0f, 0.0f};
+  }
+  const int row = key < 9 ? 0 : key < 18 ? 1 : 2;
+  const bool wide = key == kNameDelete || key == kNameSend;
+  return {kX[key], kRowY[row], wide ? 18.0f : 15.0f};
+}
+
 int nameEntryKey(int context, const bool* now, bool* consumed) {
   const int at = context == PC_INPUT_MENU ? selection() : -1;
   const Inputs& in = inputs();
@@ -226,6 +259,7 @@ int nameEntryKey(int context, const bool* now, bool* consumed) {
       g_moveAge = -1;
       if (++g_tries >= kTriesMost) {
         g_queue.clear();  // the screen isn't taking the presses: leave it to the player
+        g_point = -1;
         g_tries = 0;
       }
     }
@@ -234,8 +268,20 @@ int nameEntryKey(int context, const bool* now, bool* consumed) {
     --g_wait;
     return -1;
   }
-  if (g_queue.empty() || g_moveAge >= 0) {
+  if (g_moveAge >= 0) {
     return -1;
+  }
+  if (g_queue.empty()) {
+    // The mouse's key: control pad presses to it, and nothing once there.
+    const int key = g_point >= 0 ? nameKeyStep(at, g_point) : -1;
+    if (key < 0 || key == kAccept) {
+      g_point = -1;
+      return -1;
+    }
+    g_wait = kGap - 1;
+    g_moveAge = 0;
+    g_moveFrom = at;
+    return key;
   }
   const int key = nameKeyStep(at, g_queue.front());
   if (key < 0) {
