@@ -119,8 +119,11 @@ first run (README: Controls).
                      settings.ini in the user folder
   --screen-skip      for tests: go past the new game's controller layout pick as real play does (with
                      keyboard prompts), with --press or --lockstep
-  --restart-every N[:LEVEL]  for tests: every N frames, start campaign level LEVEL (default 1) as the
-                     settings' level select does: the game's program starts again (tools/restart_soak.py)
+  --check-disc-reads  for tests: keep each disc read's bytes and check that game memory still holds them when the
+                     game sees the read end; a read whose bytes changed is logged ("dvd: a read's bytes changed")
+  --restart-every N[:LEVEL,...]  for tests: every N frames, start campaign level LEVEL (default 1), or the
+                     next of several in turn, as the settings' level select does: the game's program starts
+                     again (tools/restart_soak.py)
   --focus-loss-at N  for tests: at frame N, act as if the window lost focus (even with --lockstep or --press)
   --crash-test N[,abort]  for tests: crash at frame N (an access violation, or abort()), to check the
                      log, the crash dump and the message
@@ -591,13 +594,24 @@ Options parseOptions(int argc, char** argv) {
       o.windowTest = number();
     } else if (arg == "--screen-skip") {
       o.screenSkip = true;
+    } else if (arg == "--check-disc-reads") {
+      o.checkDiscReads = true;
     } else if (arg == "--restart-every") {
       const std::string text = value();
       char* end = nullptr;
       o.restartEvery = static_cast<int>(std::strtol(text.c_str(), &end, 10));
-      o.restartLevelPick = *end == ':' ? static_cast<int>(std::strtol(end + 1, &end, 10)) : 1;
-      if (o.restartEvery <= 0 || *end != '\0' || o.restartLevelPick < 1 || o.restartLevelPick > 19) {
-        fail("--restart-every is N or N:LEVEL (1-19), not %s", text.c_str());
+      o.restartLevels = {1};
+      bool ok = o.restartEvery > 0;
+      if (*end == ':') {
+        o.restartLevels.clear();
+        do {
+          const int level = static_cast<int>(std::strtol(end + 1, &end, 10));
+          ok = ok && level >= 1 && level <= 19;
+          o.restartLevels.push_back(level);
+        } while (*end == ',');
+      }
+      if (!ok || *end != '\0') {
+        fail("--restart-every is N or N:LEVEL[,LEVEL...] (1-19), not %s", text.c_str());
       }
     } else if (arg == "--focus-loss-at") {
       o.focusLossAt = number();

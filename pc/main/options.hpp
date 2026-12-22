@@ -71,8 +71,9 @@ struct Options {
   std::string uiDump;            // for tests: draw the settings overlay in software, pictures here
   int pauseOnFocusLoss = -1;      // open the pause screen when the window loses focus; -1: settings.ini, else on
   bool screenSkip = false;        // for tests: go past the screens a keyboard player skips, as in real play
-  int restartEvery = 0;           // for tests: every N frames, the level select starts restartLevelPick
-  int restartLevelPick = 1;
+  bool checkDiscReads = false;    // for tests: a read's bytes must be unchanged when the game sees it end
+  int restartEvery = 0;           // for tests: every N frames, the level select starts the next of restartLevels
+  std::vector<int> restartLevels{1};
   int focusLossAt = 0;            // for tests: act as if the window lost focus at this frame
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output
   std::string fingerprint;  // write a hash of game state here every frame

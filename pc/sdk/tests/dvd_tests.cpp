@@ -6,6 +6,7 @@
 
 #include <dolphin/dvd.h>
 #include <dolphin/os.h>
+#include <pc/dvd.h>
 #include <pc/os.h>
 
 #include "fake_dvd.hpp"
@@ -14,6 +15,8 @@
 #include <chrono>
 #include <cstring>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using test::logIs;
 using test::note;
@@ -121,6 +124,53 @@ TEST(dvd, callback_issues_next_read) {
   OSSleepThread(&g_wait);
   CHECK(logIs({"part 0", "part 1", "part 2"}));
   CHECK(filled(g_buf, 0, 48));
+}
+
+extern "C" void pcDVDReadsUnderWay(void (*range)(void* context, void* addr, s32 length), void* context);
+
+static std::vector<std::pair<void*, s32>> readsUnderWay() {
+  std::vector<std::pair<void*, s32>> out;
+  pcDVDReadsUnderWay([](void* context, void* addr, s32 length) {
+    static_cast<std::vector<std::pair<void*, s32>>*>(context)->emplace_back(addr, length);
+  }, &out);
+  return out;
+}
+
+TEST(dvd, finished_read_still_under_way_until_callback) {
+  // The wide pass leaves these bytes alone. A read Aurora has finished but whose interrupt hasn't run is one of
+  // them: it may have ended while the pass took the pages it wrote (a streamed compartment came out half old).
+  const BOOL enabled = OSDisableInterrupts();
+  const int before = fake_dvd::completed();
+  DVDReadAsync(&g_file, g_buf, 32, 0, [](s32, DVDFileInfo*) { note("callback"); });
+  CHECK(readsUnderWay() == (std::vector<std::pair<void*, s32>>{{g_buf, 32}}));
+  while (fake_dvd::completed() == before) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  CHECK(readsUnderWay() == (std::vector<std::pair<void*, s32>>{{g_buf, 32}}));
+  OSRestoreInterrupts(enabled);
+  CHECK(logIs({"callback"}));
+  CHECK(readsUnderWay().empty());
+}
+
+TEST(dvd, check_finds_bytes_changed_before_the_callback) {
+  // --check-disc-reads: what changes a read's bytes between Aurora's end and the game's callback is caught.
+  pcDVDSetCheckReads(TRUE);
+  const u32 before = pcDVDChangedReads();
+  for (const bool change : {false, true}) {
+    const BOOL enabled = OSDisableInterrupts();
+    const int done = fake_dvd::completed();
+    DVDReadAsync(&g_file, g_buf, 32, 0, [](s32, DVDFileInfo*) { note("callback"); });
+    while (fake_dvd::completed() == done) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (change) {
+      g_buf[20] ^= 0xff;  // as the wide pass once put back a page taken before the read's last bytes came
+    }
+    OSRestoreInterrupts(enabled);
+    CHECK(test::log.back() == "callback");
+    CHECK(pcDVDChangedReads() == before + (change ? 1 : 0));
+  }
+  pcDVDSetCheckReads(FALSE);
 }
 
 TEST(dvd, lockstep_read_is_done_on_return) {

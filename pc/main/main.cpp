@@ -223,7 +223,8 @@ void onFrame(void*, BOOL black) {
     *static_cast<volatile int*>(nullptr) = 1;
   }
   if (g_options.restartEvery > 0 && g_frames % g_options.restartEvery == 0) {
-    pc::requestLevelSelect(g_options.restartLevelPick);
+    const auto& levels = g_options.restartLevels;
+    pc::requestLevelSelect(levels[static_cast<size_t>(g_frames / g_options.restartEvery - 1) % levels.size()]);
   }
   if (g_frames == g_focusCheckAt) {
     std::fprintf(stderr, "frame %d: the keyboard is with %s\n", g_frames, foreground().c_str());
@@ -361,6 +362,7 @@ void openDisc(const std::string& path) {
   }
   DVDInit();
   pcDVDSetReadFailedHook(discReadFailed);
+  pcDVDSetCheckReads(g_options.checkDiscReads ? TRUE : FALSE);
   const DVDDiskID* id = DVDGetCurrentDiskID();
   if (std::memcmp(id->gameName, "GMFE", 4) != 0 || std::memcmp(id->company, "69", 2) != 0) {
     std::fprintf(stderr, "this disc is %.4s%.2s; the game needs Medal of Honor: Frontline (USA), GMFE69\n",
