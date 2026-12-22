@@ -1,6 +1,7 @@
 #include "prompts.hpp"
 
 #include "bindings.hpp"
+#include "boot_count.hpp"
 #include "keycaps.hpp"
 #include "page_prompts.hpp"
 
@@ -98,7 +99,25 @@ std::unordered_map<const void*, int> g_sprites;  // game thread
 struct Texture {
   std::vector<uint8_t> data;  // GX_TF_RGBA8 tiles, all mip levels
   GXTexObj obj{};
+  int boot = bootCount();  // the program it was made for: its id means nothing to another (boot_count.hpp)
 };
+
+// Hands a prompt's picture to GX, if it was made for this program. One made before an in-place restart would carry
+// a texture id that now names one of the new program's textures: it is refused, and the log says so once, so a
+// mistake shows as a log line and the game's own picture, not a wrong one.
+bool bindTexture(Texture* texture) {
+  if (texture->boot != bootCount()) {
+    static bool logged = false;
+    if (!logged) {
+      logged = true;
+      std::fprintf(stderr, "prompts: a picture made before restart %d was handed to GX in restart %d; not used\n",
+                   texture->boot, bootCount());
+    }
+    return false;
+  }
+  GXLoadTexObj(&texture->obj, GX_TEXMAP0);
+  return true;
+}
 std::vector<std::unique_ptr<Texture>> g_madeTextures;
 std::array<Texture*, kKinds> g_textures{};
 unsigned g_texturesVersion = 0;
@@ -731,7 +750,7 @@ extern "C" void pcPromptSpriteLoad(const void* sprite) {
       if (found->second == kLayoutPage) {
         g_layoutPageMs = std::max<uint64_t>(1, SDL_GetTicks());
       }
-      GXLoadTexObj(&page.texture->obj, GX_TEXMAP0);
+      bindTexture(page.texture.get());
     }
     return;
   }
@@ -743,7 +762,7 @@ extern "C" void pcPromptSpriteLoad(const void* sprite) {
   if (texture == nullptr) {
     texture = makeTexture(found->second);
   }
-  GXLoadTexObj(&texture->obj, GX_TEXMAP0);
+  bindTexture(texture);
 }
 
 extern "C" void pcPromptSetAlign(float align) { g_align = align; }

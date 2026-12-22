@@ -6,6 +6,8 @@
 #include <pc/game_types.h>
 #include <pc/os.h>
 #include <pc/reboot.h>
+
+#include "boot_count.hpp"
 #include <pc/script_ptr.h>
 
 #include <cfenv>
@@ -153,6 +155,7 @@ void reboot() {
     g_rebootHost();
   }
   ++g_restarts;
+  pc::g_bootCount.fetch_add(1);  // before the new program makes anything (boot_count.hpp)
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
   std::fprintf(stderr, "restart in place %d: the game's program starts again (%.1f ms)\n", g_restarts, ms);
   logUsage(g_restarts);
