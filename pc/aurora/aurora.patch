@@ -3480,7 +3480,7 @@ index 05a4a99..21345de 100644
      migration.emplace();
      detail::migrate_legacy(path, migrated, *migration);
 diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
-index 97f886f..d361944 100644
+index 97f886f..6e845fb 100644
 --- a/lib/webgpu/gpu.cpp
 +++ b/lib/webgpu/gpu.cpp
 @@ -3,8 +3,11 @@
@@ -3557,7 +3557,7 @@ index 97f886f..d361944 100644
  
  namespace {
  
-@@ -85,11 +110,113 @@ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
+@@ -85,11 +110,116 @@ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
    Log.report(wgpu_log_level(type), "WebGPU message: {}", message);
  }
  
@@ -3668,10 +3668,13 @@ index 97f886f..d361944 100644
 +    sharpen_step: vec4<f32>,
 +    effects: vec4<f32>,
 +    effects2: vec4<f32>,
++    film: vec4<f32>,
++    scratch0: vec4<f32>,
++    scratch1: vec4<f32>,
  };
  
  struct VertexOutput {
-@@ -120,6 +247,10 @@ fn vs_main(@builtin(vertex_index) vtxIdx: u32) -> VertexOutput {
+@@ -120,6 +250,10 @@ fn vs_main(@builtin(vertex_index) vtxIdx: u32) -> VertexOutput {
      return out;
  }
  
@@ -3682,7 +3685,7 @@ index 97f886f..d361944 100644
  // BEGIN AREA SAMPLER REGION
  
  fn sample_by_pixel(pixel: vec2<i32>) -> vec4<f32> {
-@@ -129,13 +260,14 @@ fn sample_by_pixel(pixel: vec2<i32>) -> vec4<f32> {
+@@ -129,13 +263,14 @@ fn sample_by_pixel(pixel: vec2<i32>) -> vec4<f32> {
      return textureLoad(t, coord, 0);
  }
  
@@ -3701,7 +3704,7 @@ index 97f886f..d361944 100644
                             vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0)) * source_size;
  
      let first_pixel = vec2<i32>(floor(source_min));
-@@ -169,13 +301,152 @@ fn sample_area(frag_position: vec4<f32>) -> vec4<f32> {
+@@ -169,13 +304,151 @@ fn sample_area(frag_position: vec4<f32>) -> vec4<f32> {
  
  // END AREA SAMPLER REGION
  
@@ -3769,12 +3772,22 @@ index 97f886f..d361944 100644
 +    return hash12(vec2<f32>(x, x * 1.618 + 7.0));
 +}
 +
++// A scratch (x and width in destination pixels, where it starts and ends down the picture), or none (width 0).
++fn scratch_mark(scratch: vec4<f32>, p: vec2<f32>, uv: vec2<f32>) -> f32 {
++    let d = abs(p.x - scratch.x);
++    if (scratch.y <= 0.0 || d >= scratch.y) {
++        return 0.0;
++    }
++    let along = smoothstep(0.0, 0.2, uv.y - scratch.z) * (1.0 - smoothstep(0.8, 1.0, uv.y + scratch.w));
++    return (1.0 - d / scratch.y) * along * 0.5;
++}
++
 +// Film and TV effects on a graded colour at destination position p. Film effects change 24 times a second.
 +fn effects_at(color_in: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
 +    var color = color_in;
 +    let size = target_size();
 +    let uv = p / size;
-+    let film_frame = floor(uniforms.effects2.w * 24.0);
++    let film_frame = uniforms.film.y;
 +    let line = max(uniforms.sharpen_step.z, 1.0);
 +    // Scan lines: each of the game's lines brightest in its middle, darker towards its edges.
 +    if (uniforms.effects2.x > 0.0) {
@@ -3784,22 +3797,12 @@ index 97f886f..d361944 100644
 +    }
 +    // The exposure's flicker, a few percent.
 +    if (uniforms.effects.z > 0.0) {
-+        color *= 1.0 + uniforms.effects.z * 0.06 * (hash11(film_frame) - 0.5);
++        color *= uniforms.film.x;
 +    }
 +    // Scratches (thin vertical lines that last a few frames) and dust (specks for a frame).
 +    if (uniforms.effects.w > 0.0) {
 +        let px = max(size.y / 1080.0, 0.5);
-+        var mark = 0.0;
-+        for (var i: i32 = 0; i < 2; i = i + 1) {
-+            let seed = floor(film_frame / 6.0) * 2.0 + f32(i);
-+            if (hash11(seed + 0.3) < 0.6) {
-+                let x = hash11(seed + 0.7) * size.x;
-+                let width = (0.6 + hash11(seed + 0.9)) * px;
-+                let along = smoothstep(0.0, 0.2, uv.y - hash11(seed + 1.1) * 0.4) *
-+                            (1.0 - smoothstep(0.8, 1.0, uv.y + hash11(seed + 1.3) * 0.3));
-+                mark = max(mark, (1.0 - smoothstep(0.0, width, abs(p.x - x))) * along * 0.5);
-+            }
-+        }
++        var mark = max(scratch_mark(uniforms.scratch0, p, uv), scratch_mark(uniforms.scratch1, p, uv));
 +        let cell = floor(p / (24.0 * px));
 +        let h = hash12(cell + vec2<f32>(film_frame * 13.0, film_frame * 7.0));
 +        if (h > 0.9975) {
@@ -3812,8 +3815,7 @@ index 97f886f..d361944 100644
 +    // Grain: noise in clumps of about two pixels at 1080 lines, strongest in the middle tones.
 +    if (uniforms.effects.x > 0.0) {
 +        let grain_cell = floor(p / max(size.y / 540.0, 1.0));
-+        let n = hash12(grain_cell + vec2<f32>(film_frame * 17.0, film_frame * 29.0)) +
-+                hash12(grain_cell * 1.37 + vec2<f32>(film_frame * 3.0, 11.0)) - 1.0;
++        let n = 2.0 * hash12(grain_cell + vec2<f32>(film_frame * 17.0, film_frame * 29.0)) - 1.0;
 +        let luma = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
 +        color += vec3<f32>(n * uniforms.effects.x * 0.07 * (0.35 + 2.6 * luma * (1.0 - luma)));
 +    }
@@ -3833,10 +3835,10 @@ index 97f886f..d361944 100644
 +    let p = in.position.xy;
 +    var color = sharpened_at(p);
 +    let original = color;
-+    // A TV's blur, across half a line each side.
++    // A TV's blur, across half a line each side (the neighbours as scaled, without the vertical filter: two taps).
 +    if ((uniforms.flags & 16u) != 0u && uniforms.effects2.y > 0.0) {
 +        let dx = vec2<f32>(0.5 * max(uniforms.sharpen_step.z, 1.0), 0.0);
-+        color = mix(color, 0.25 * sharpened_at(p - dx) + 0.5 * color + 0.25 * sharpened_at(p + dx), uniforms.effects2.y);
++        color = mix(color, 0.25 * source_at(p - dx) + 0.5 * color + 0.25 * source_at(p + dx), uniforms.effects2.y);
      }
 -    return vec4(color.rgb, 1.0);
 +    if ((uniforms.flags & 4u) != 0u) {
@@ -3858,7 +3860,7 @@ index 97f886f..d361944 100644
  }
  )"sv;
  
-@@ -210,6 +481,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
+@@ -210,6 +483,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
        return wgpu::PresentMode::FifoRelaxed;
      }
    } else {
@@ -3868,7 +3870,7 @@ index 97f886f..d361944 100644
      // Dawn only disables CAMetalLayer displaySyncEnabled for Immediate on Metal
      if (g_backendType != wgpu::BackendType::Metal && supports(wgpu::PresentMode::Mailbox)) {
        return wgpu::PresentMode::Mailbox;
-@@ -627,12 +901,103 @@ wgpu::BindGroup create_copy_bind_group(const TextureWithSampler& source) {
+@@ -627,12 +903,126 @@ wgpu::BindGroup create_copy_bind_group(const TextureWithSampler& source) {
    return g_device.CreateBindGroup(&bindGroupDescriptor);
  }
  
@@ -3936,9 +3938,32 @@ index 97f886f..d361944 100644
 +    block.effects[3] = f.scratches;
 +    block.effects2[0] = f.scanlines;
 +    block.effects2[1] = f.blur;
++    // Film effects change 24 times a second; what is the same for the whole frame is worked out here.
 +    static const auto start = std::chrono::steady_clock::now();
-+    block.effects2[3] = static_cast<float>(
-+        std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), 3600.0));
++    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
++    const auto filmFrame = static_cast<uint64_t>(std::fmod(seconds, 3600.0) * 24.0);
++    const auto random = [](uint64_t x) {  // splitmix64, to 0..1
++      x += 0x9e3779b97f4a7c15ull;
++      x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
++      x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
++      return static_cast<float>((x ^ (x >> 31)) >> 40) / static_cast<float>(1ull << 24);
++    };
++    block.effects2[3] = static_cast<float>(seconds);
++    block.film[0] = 1.f + f.flicker * 0.06f * (random(filmFrame * 4 + 1) - 0.5f);
++    block.film[1] = static_cast<float>(filmFrame % 10000);
++    if (f.scratches > 0.f) {
++      const float px = std::max(static_cast<float>(height) / 1080.f, 0.5f);
++      float* scratches[2] = {block.scratch0, block.scratch1};
++      for (uint64_t i = 0; i < 2; ++i) {
++        const uint64_t seed = (filmFrame / 6) * 16 + i * 8;  // each lasts six film frames
++        if (random(seed) < 0.6f) {
++          scratches[i][0] = random(seed + 1) * static_cast<float>(width);
++          scratches[i][1] = (0.6f + random(seed + 2)) * px;
++          scratches[i][2] = random(seed + 3) * 0.4f;
++          scratches[i][3] = random(seed + 4) * 0.3f;
++        }
++      }
++    }
 +  }
 +  block.effects2[2] = f.intensity > 0.f ? std::min(f.intensity, 1.f) : 1.f;
 +  if (std::isfinite(f.gamma) && f.gamma > 0.f && f.gamma != 1.f) {
@@ -3974,7 +3999,7 @@ index 97f886f..d361944 100644
  }
  
  void resample(const wgpu::CommandEncoder& encoder, const TextureWithSampler& source,
-@@ -736,6 +1101,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -736,6 +1126,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
  #else
      dawnInstanceDescriptor.backendValidationLevel = dawn::native::BackendValidationLevel::Disabled;
  #endif
@@ -3990,7 +4015,7 @@ index 97f886f..d361944 100644
      dawnInstanceDescriptor.SetLoggingCallback(wgpu_log);
  #ifdef TRACY_ENABLE
      dawnInstanceDescriptor.platform = tracy_dawn_platform();
-@@ -766,12 +1140,32 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -766,12 +1165,32 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      return false;
    }
    {
@@ -4024,7 +4049,7 @@ index 97f886f..d361944 100644
      Log.info("Requesting adapter\n  Feature level: {}\n  Power preference: {}\n  Backend: {}\n  Compatible surface: {}",
               magic_enum::enum_name(options.featureLevel), magic_enum::enum_name(options.powerPreference),
               magic_enum::enum_name(options.backendType), static_cast<bool>(options.compatibleSurface));
-@@ -876,6 +1270,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -876,6 +1295,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      g_astcTexturesSupported = false;
      g_textureComponentSwizzleSupported = false;
      g_dualSourceBlendingSupported = false;
@@ -4032,7 +4057,7 @@ index 97f886f..d361944 100644
      wgpu::SupportedFeatures supportedFeatures;
      g_adapter.GetFeatures(&supportedFeatures);
      for (size_t i = 0; i < supportedFeatures.featureCount; ++i) {
-@@ -896,11 +1291,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -896,11 +1316,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
          }
          requiredFeatures.push_back(feature);
        }
@@ -4051,7 +4076,7 @@ index 97f886f..d361944 100644
      }
      std::string featureList;
      for (auto featureName : requiredFeatures) {
-@@ -919,7 +1318,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -919,7 +1343,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
            store_to_cache(key.data(), key.size(), value.data(), value.size(), nullptr);
          });
  
@@ -4060,7 +4085,7 @@ index 97f886f..d361944 100644
  #if _WIN32
          "use_dxc",
  #ifndef NDEBUG
-@@ -927,7 +1326,6 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -927,7 +1351,6 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
  #endif
  #endif
  #ifdef NDEBUG
@@ -4068,7 +4093,7 @@ index 97f886f..d361944 100644
          "disable_robustness",
  #endif
  #ifndef ANDROID
-@@ -937,6 +1335,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -937,6 +1360,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
          "enable_immediate_error_handling",
          "gl_allow_context_on_multi_threads",
      };
@@ -4080,7 +4105,7 @@ index 97f886f..d361944 100644
      constexpr std::array disableToggles{
          "timestamp_quantization",
          // Adreno strikes again!
-@@ -961,7 +1364,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -961,7 +1389,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      });
      deviceDescriptor.SetUncapturedErrorCallback(
          [](const wgpu::Device& device, wgpu::ErrorType type, wgpu::StringView message) {
@@ -4091,7 +4116,7 @@ index 97f886f..d361944 100644
              FATAL("WebGPU error {}: {}", underlying(type), message);
            } else {
              Log.warn("WebGPU error {}: {}", underlying(type), message);
-@@ -1075,3 +1480,8 @@ void aurora_enable_vsync(const bool enabled) {
+@@ -1075,3 +1505,8 @@ void aurora_enable_vsync(const bool enabled) {
    aurora::webgpu::g_vsyncEnabled.store(enabled, std::memory_order_release);
    aurora::gfx::present::set_vsync(enabled);
  }
@@ -4101,7 +4126,7 @@ index 97f886f..d361944 100644
 +  aurora::gfx::present::reselect_present_mode();
 +}
 diff --git a/lib/webgpu/gpu.hpp b/lib/webgpu/gpu.hpp
-index 62d4040..9497c1a 100644
+index 62d4040..71bd20f 100644
 --- a/lib/webgpu/gpu.hpp
 +++ b/lib/webgpu/gpu.hpp
 @@ -59,6 +59,7 @@ extern bool g_bcTexturesSupported;
@@ -4112,7 +4137,7 @@ index 62d4040..9497c1a 100644
  
  bool initialize(AuroraBackend backend, bool allowCpu);
  void shutdown();
-@@ -71,12 +72,27 @@ AuroraSampler get_resampler() noexcept;
+@@ -71,12 +72,30 @@ AuroraSampler get_resampler() noexcept;
  Viewport calculate_present_viewport(uint32_t surface_width, uint32_t surface_height, uint32_t content_width,
                                      uint32_t content_height) noexcept;
  struct ResampleUniformBlock {
@@ -4129,6 +4154,9 @@ index 62d4040..9497c1a 100644
 +  float sharpenStep[4]{};           // the sharpening's step in destination pixels (x, y); destination pixels a line
 +  float effects[4]{};               // grain, vignette, flicker, scratches
 +  float effects2[4]{};              // scan lines, blur, intensity, seconds
++  float film[4]{};                  // the flicker's multiplier, the film frame
++  float scratch0[4]{};              // x and width (destination pixels), start and end down the picture
++  float scratch1[4]{};
  };
 -ResampleUniformBlock resample_uniform(uint32_t width, uint32_t height) noexcept;
 +// The resample from a source of sourceWidth x sourceHeight to a destination of width x height.
