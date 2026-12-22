@@ -202,6 +202,14 @@ extern "C" void pcPauseSettingsKeys(int* left, int* right, int* accept) {
     g_selected = false;
     return;
   }
+  // The mouse (menu_mouse.cpp): the pointer onto SETTINGS selects it; onto CONTINUE or QUIT leaves it, with the move
+  // sound when the screen's own selection is already there (else the screen's move plays its own).
+  if (bool select = false, sound = false; takeMenuExtraPoint("SETTINGS", &select, &sound)) {
+    if (select != g_selected) {
+      g_selected = select;
+      g_sound = sound ? kMoveSound : -1;
+    }
+  }
   const int lit = g_last.lit();
   if (!g_selected) {
     if ((*right != 0 && lit == 0) || (*left != 0 && lit == 1)) {

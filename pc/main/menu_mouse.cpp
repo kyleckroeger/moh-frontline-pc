@@ -1,31 +1,27 @@
 // The mouse in the game's menus (pc/menu_mouse.h).
 //
-// The menus are UI Studio screens whose scripts move a highlight when the control pad is pressed; nothing in the
-// screen data says which item is highlighted or where it is. So the port watches the studio draw: each frame it
-// reports every active control of the screen that gets the control pad and what the control draws (texts and
-// polygons, their bounds in the game's 640x448 and their colour once running colour animations end).
+// The menus are UI Studio screens whose scripts keep the selected item in their variables and move it when the
+// control pad is pressed. The screens the mouse knows are described in menu_screens.inc (tools/menu_screens.py,
+// from the screens' scripts): their items, the variable that holds the selection and the pad events that move it,
+// and for screens with two panels, which has the pad and how it moves there. Which items there are, and which is
+// selected, come from those descriptions and the variables in game memory; where an item is, from what its control
+// draws (the studio reports each active control and its texts and polygons as it draws them).
 //
-// Items: the screen's visible texts, in lists. Texts drawn under the same top control, aligned in a column (left
-// edges, centres or right edges), make a list; texts left alone make a row list with others in their row (the pause
-// screen's CONTINUE and QUIT). A legend (a button's picture and the text beside it: "Enter SELECT", "Esc GO BACK")
-// is not an item: a click on it presses that button.
+// Pointing at an item makes it the selected one in that update: the studio sends the screen's own presses one after
+// another (IStudio's PCMenuJump) until the variable holds the item's value, so nothing between is drawn and only the
+// last press's sound plays. Only a pointer entering an item does that; moving inside it, leaving it for empty space
+// or not moving changes nothing. A left click on an item selects it and presses A; on a screen with nothing to point
+// at (the title, a briefing, a screen not described) it presses A. A legend (a button's picture and its text: "Enter
+// SELECT", "Esc GO BACK") presses its button. The right button and the back button (Mouse4) press B. The wheel
+// presses the selection's previous and next events (up and down where nothing is described).
 //
-// The highlighted item of a list: the one whose controls are animated (the highlight's pulse or fade) when the
-// others' aren't; else the one under an enabled control when the others aren't; else the one whose colour differs
-// from all the others'. The list the control pad moves in is the one whose highlighted item lies under the deepest
-// enabled control.
-//
-// Pointing at an item moves the highlight to it with the control pad's presses, one every few updates, checking
-// after each that the highlight moved: up and down in a column, left and right in a row, and between lists the way
-// from one to the other (never sideways within a row, where left and right change values). A left click on an
-// item goes there and presses A; on a screen without a list to point at (a title, a briefing, a results screen) it
-// presses A. The right button and the back button (Mouse4) press B. The wheel presses up and down, or left and
-// right in a row list and on an item with a value beside it.
-//
-// Debug: PC_MENU_MOUSE_LOG=1 prints the current screen's controls, draws, lists and moves.
+// Debug: PC_MENU_MOUSE_LOG=1 prints the screen, its items, the selection and the pointer as they change ("menu
+// check:" lines, which tools/menu_mouse_check.py reads), PC_MENU_VARS=1 the script variables a press changes.
 
 #include "menu_mouse.hpp"
 
+#include "bindings.hpp"
+#include "menu_screens.hpp"
 #include "name_entry.hpp"
 
 #include <SDL3/SDL_events.h>
@@ -40,6 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -66,13 +63,11 @@ constexpr int kKeyR = 134;
 constexpr float kGameWidth = 640.0f;
 constexpr float kGameHeight = 448.0f;
 
-// Input updates from one press to the next while moving the highlight: pressed, released, then the screen drawn
-// with the result.
-constexpr int kStepUpdates = 3;
-// Presses to give up after.
-constexpr int kMaxSteps = 16;
-// Input updates to wait for a highlight that can't be told before giving up on the item pointed at.
-constexpr int kUnknownUpdates = 30;
+// Pixels round a text, and round a desk object's shape, that still count as in it.
+constexpr float kTextMargin = 3.0f;
+constexpr float kShapeMargin = 3.0f;
+// A legend's button picture is about 24 pixels square (in the game's 640x448).
+constexpr float kLegendMost = 64.0f;
 
 struct Node {
   const void* studio;
@@ -123,7 +118,6 @@ struct Frame {
   std::vector<Draw> draws;
   std::vector<Measured> measured;
   int backdrop = -1;  // the draw that is the screen's backdrop, if its picture is known
-  int extraLitParent = -1;  // addMenuExtraText: a lit extra item's parent, whose other controls don't count as lit
 };
 
 const bool g_log = std::getenv("PC_MENU_MOUSE_LOG") != nullptr;
@@ -196,32 +190,9 @@ std::shared_ptr<const Picture> pictureOf(const std::string& name, const void* fi
   return picture;
 }
 
-struct Item {
-  float x0, y0, x1, y1;
-  float rgb[3];
-  int node;
-  int top;  // the node under the screen's first control that it's drawn in (or the first control)
-  int list = -1;
-  std::string text;
-  bool animated = false;  // controls between it and its list's common control
-  bool picture = false;   // a picture, not a text
-  int order = -1;         // on a desk: its control's index, the order the desk turns in
-  int enabled = -1;       // the depth of the deepest enabled control above it, -1 for none (the screen's own excluded)
-  Shape shape;            // a desk object: its highlight picture's shape
-  bool boxText = false;   // a line of a message box's text (boxTexts), not a choice
-  float cx() const { return 0.5f * (x0 + x1); }
-  float cy() const { return 0.5f * (y0 + y1); }
-};
 
-struct List {
-  std::vector<int> items;
-  bool row = false;  // laid out in a row: left and right move in it
-  bool pictures = false;  // of pictures: the control pad moves the way the legend lights it
-  bool separate = false;  // drawn by more than one control (not one control's lines)
-  bool ring = false;      // a desk: right (or down) turns to the next control, and the last to the first
-  int focus = -1;    // the highlighted item, or -1 if that can't be told
-  float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-};
+// The screen descriptions (tools/menu_screens.py).
+#include "menu_screens.inc"
 
 // A click target that presses a button: a legend.
 struct Button {
@@ -229,21 +200,10 @@ struct Button {
   int key;
 };
 
-struct Screen {
-  bool padUpDown = false;     // the legend's control pad shows up or down lit
-  bool padLeftRight = false;  // or left or right
-  std::vector<Item> items;
-  std::vector<List> lists;
-  std::vector<Button> buttons;
-  int active = -1;  // the list the control pad moves in
-  int focus() const { return active >= 0 ? lists[active].focus : -1; }
-};
-
 Frame g_building;
 Frame g_frame;            // the last frame drawn
 int g_frameAge = 0;       // input updates since it was drawn
 std::vector<int> g_open;  // the controls being drawn, innermost last
-std::string g_logged;
 
 // The pointer, in the game's 640x448, from the event watch (any thread) or a script.
 std::mutex g_lock;
@@ -252,33 +212,34 @@ unsigned g_moves = 0;  // changes with each motion
 bool g_scripted = false;
 std::atomic_bool g_scriptPoints{false};  // a --press script that points (pointer=X/Y): only then do its clicks count
 SDL_Window* g_window = nullptr;
-std::atomic_bool g_captured{false};
 
 // The game thread's state.
 unsigned g_seenMoves = 0;
 bool g_previous[5]{};  // left, right, back, wheel up, wheel down at the last update
-struct Seek {
-  bool on = false;
-  std::string text;  // the target item, by its text and place
-  float cx = 0, cy = 0;
-  bool accept = false;  // press A when there
-  int steps = 0;
-  int wait = 0;          // updates until the next look
-  int stalls = 0;        // presses that moved nothing
-  std::string lastFocus;  // the highlighted item's text before the last press
-  std::vector<std::string> visited;  // the items the highlight has been on
-  bool otherWay = false;  // going round in a circle: the other axis (pictures)
-  int keepKey = -1;       // pictures: the press the seek keeps to (their order goes round, as on a desk)
-  float lastFx = 0, lastFy = 0;
-  int unknown = 0;  // updates in a row the highlight couldn't be told
-  bool jumped = false;  // a desk: the object was asked for in one update (g_jump)
-} g_seek;
-// A desk object to go to in one update (pcMenuJumpWanted): the studio's pad event, the object's control, the control
-// in use, the most presses.
-struct Jump {
-  bool wanted = false;
-  unsigned event = 0, control = 0, from = 0, most = 0;
-} g_jump;
+int g_pressKey = -1;   // a press to give this update (each lasts one update, so edge keys see it once)
+
+// The screens' files by their data (pcMenuScreenFile), and each studio's screen that gets the pad (pcMenuStudioTop).
+std::unordered_map<const void*, std::string> g_screenFiles;
+std::unordered_map<const void*, const void*> g_tops;
+
+// An item of the described screen: its group and index in the description.
+struct Ref {
+  int group = -1, item = -1;
+  bool valid() const { return group >= 0; }
+  bool operator==(const Ref& o) const { return group == o.group && item == o.item; }
+  bool operator!=(const Ref& o) const { return !(*this == o); }
+};
+
+// The jump asked for (pcMenuJumpWanted): its steps, and the item it goes to.
+struct JumpStep {
+  unsigned event, control, offset;
+  int value;
+  unsigned most;
+};
+std::vector<JumpStep> g_jump;
+bool g_jumpWanted = false;
+const void* g_jumpStudio = nullptr;  // the studio to send it
+Ref g_jumpTo;
 // The sounds of a jump's presses (pcMenuSoundHeld): held back while holding, the last press's played once after.
 struct HeldSound {
   unsigned short group, id;
@@ -286,17 +247,21 @@ struct HeldSound {
 };
 bool g_holdSounds = false;
 std::vector<HeldSound> g_heldSounds;
-// The item the pointer is in (its hover area), by its text and place: the pointer selects an item when it enters its
-// area, and nothing else selects one, so the highlight stays put while the mouse doesn't move or moves inside it.
-struct Under {
-  bool on = false;
+
+// The item the pointer is in (entering one selects it, and nothing else does), the item a click is waiting on (it
+// presses A once the item is selected), and items a jump didn't get to on this screen (not pointable until the
+// screen changes: Next Mission without a game).
+Ref g_under;
+Ref g_clickFor;
+int g_clickWait = 0;
+std::vector<Ref> g_unreachable;
+const void* g_screenData = nullptr;  // the screen they are on
+// The port's own item to select or leave (takeMenuExtraPoint).
+struct ExtraPoint {
+  bool wanted = false;
   std::string text;
-  float cx = 0, cy = 0;
-} g_under;
-// Input updates the legend's control pad still counts as lit for: up or down, left or right.
-int g_padUpDown = 0;
-int g_padLeftRight = 0;
-int g_pressKey = -1;  // a press to give this update (each lasts one update, so edge keys see it once)
+  bool select = false, sound = false;
+} g_extraPoint;
 
 // Window coordinates to the game's: the game's shape is the largest centred rectangle of 640x448's aspect (black
 // bars in the original shape; menus keep it with Fill too).
@@ -360,136 +325,73 @@ bool blank(const std::string& text) {
 
 bool overlapsRow(float a0, float a1, float b0, float b1) { return std::min(a1, b1) - std::max(a0, b0) > 0.0f; }
 
-float brightness(const float rgb[3]) { return rgb[0] + rgb[1] + rgb[2]; }
-
 bool isHighlight(const std::string& name) {
   const size_t slash = name.find_last_of("\\/");
   const std::string base = name.substr(slash == std::string::npos ? 0 : slash + 1);
   return base.find("HL") != std::string::npos && base.rfind("DPad_", 0) != 0;
 }
 
-float rectDistance(float ax0, float ay0, float ax1, float ay1, float bx0, float by0, float bx1, float by1) {
-  const float dx = std::max({0.0f, bx0 - ax1, ax0 - bx1});
-  const float dy = std::max({0.0f, by0 - ay1, ay0 - by1});
-  return std::sqrt(dx * dx + dy * dy);
-}
 
-// Screens of pictures (the Audio options' knobs, the Bonus screen's boxes): pictures of one size, each drawn by a
-// control of its own, make a list; the highlighted one is the one nearest a highlight picture (*_HL), which the
-// screens draw beside or over the item in use only.
-void addPictureList(const Frame& frame, Screen& screen) {
-  const auto& nodes = frame.nodes;
-  std::vector<Item> pictures;
-  std::vector<const Draw*> highlights;
-  std::vector<const Draw*> faded;  // highlights blinking off just now
-  for (const Draw& d : frame.draws) {
-    if (d.kind != PC_MENU_POLY || d.node < 0 || !(nodes[d.node].flags & PC_MENU_CURRENT) ||
-        nodes[d.node].parent < 0 || legendKey(d.text) >= 0) {
-      continue;  // the screen's own pictures are its backdrop
-    }
-    const float w = d.x1 - d.x0, h = d.y1 - d.y0;
-    if (w < 8.0f || h < 8.0f || w * h > 0.4f * kGameWidth * kGameHeight) {
-      continue;  // a backdrop
-    }
-    if (isHighlight(d.text)) {
-      (d.color[3] >= 8.0f ? highlights : faded).push_back(&d);
-      continue;
-    }
-    if (d.color[3] < 8.0f) {
-      continue;
-    }
-    bool repeat = false;  // one item a control
-    for (Item& other : pictures) {
-      if (other.node == d.node) {
-        other.x0 = std::min(other.x0, d.x0);
-        other.y0 = std::min(other.y0, d.y0);
-        other.x1 = std::max(other.x1, d.x1);
-        other.y1 = std::max(other.y1, d.y1);
-        repeat = true;
-      }
-    }
-    if (repeat) {
-      continue;
-    }
-    Item item;
-    item.x0 = d.x0;
-    item.y0 = d.y0;
-    item.x1 = d.x1;
-    item.y1 = d.y1;
-    // Spaces padding a line (the memory card screens pad theirs to 40 characters) aren't part of what shows: the box
-    // loses their share of the width (as many characters' worth, the font's spaces being about as wide).
-    if (d.text.find('\r') == std::string::npos) {
-      const size_t first = d.text.find_first_not_of(' ');
-      const size_t last = d.text.find_last_not_of(' ');
-      const float per = (d.x1 - d.x0) / static_cast<float>(d.text.size());
-      item.x0 += per * 0.8f * static_cast<float>(first);
-      item.x1 -= per * 0.8f * static_cast<float>(d.text.size() - 1 - last);
-    }
-    std::memcpy(item.rgb, d.color, sizeof item.rgb);
-    item.node = d.node;
-    item.text = d.text;
-    item.picture = true;
-    item.top = d.node;
-    for (int n = d.node; n >= 0; n = nodes[n].parent) {
-      if (nodes[n].parent >= 0 && (nodes[n].flags & PC_MENU_ENABLED) && item.enabled < nodes[n].depth) {
-        item.enabled = nodes[n].depth;
-      }
-    }
-    pictures.push_back(std::move(item));
-  }
-  if (highlights.empty()) {
-    highlights = faded;
-  }
-  if (highlights.empty()) {
+// PC_MENU_VARS=1: the top screen's name, and its controls' script variables that change (small whole numbers).
+const bool g_varsLog = std::getenv("PC_MENU_VARS") != nullptr;
+std::map<const void*, std::vector<std::vector<uint8_t>>> g_varsSeenBy;  // by studio
+std::map<const void*, const void*> g_varsData;  // by studio
+
+void logVars(const void* studio, const void* data) {
+  if (!g_varsLog) {
     return;
   }
-  // The largest set of one size.
-  std::vector<int> best;
-  for (size_t i = 0; i < pictures.size(); ++i) {
-    std::vector<int> group;
-    const float w = pictures[i].x1 - pictures[i].x0, h = pictures[i].y1 - pictures[i].y0;
-    for (size_t j = 0; j < pictures.size(); ++j) {
-      const float w2 = pictures[j].x1 - pictures[j].x0, h2 = pictures[j].y1 - pictures[j].y0;
-      if (std::fabs(w2 - w) <= 0.2f * w && std::fabs(h2 - h) <= 0.2f * h) {
-        group.push_back(static_cast<int>(j));
+  const int frame = bindingsFrame();
+  const auto found = g_screenFiles.find(data);
+  const std::string name = data == nullptr ? "none" : found == g_screenFiles.end() ? "?" : found->second;
+  std::vector<std::vector<uint8_t>>& g_varsSeen = g_varsSeenBy[studio];
+  std::vector<const uint8_t*> controls;
+  for (unsigned i = 0; i < 4096; ++i) {
+    const auto* c = static_cast<const uint8_t*>(pcMenuStudioControl(studio, i));
+    if (c == nullptr) {
+      break;
+    }
+    controls.push_back(c);
+  }
+  std::vector<std::vector<uint8_t>> now(controls.size());
+  for (size_t i = 0; i < controls.size(); ++i) {
+    size_t size = 0x400;
+    for (const uint8_t* other : controls) {
+      if (other > controls[i] && static_cast<size_t>(other - controls[i]) < size) {
+        size = static_cast<size_t>(other - controls[i]);
       }
     }
-    if (group.size() > best.size()) {
-      best = group;
+    now[i].assign(controls[i], controls[i] + size);
+  }
+  if (data != g_varsData[studio]) {
+    std::fprintf(stderr, "menu vars: frame %d: screen %s, %zu controls\n", frame, name.c_str(), controls.size());
+    g_varsData[studio] = data;
+    for (size_t i = 0; std::getenv("PC_MENU_VARS")[0] == '2' && i < now.size(); ++i) {  // the small numbers at the start
+      std::string line;
+      for (size_t o = 0x64; o + 4 <= now[i].size(); o += 4) {
+        const int v = now[i][o] << 24 | now[i][o + 1] << 16 | now[i][o + 2] << 8 | now[i][o + 3];
+        if (v != 0 && v >= -1 && v <= 64) {
+          char t[32];
+          std::snprintf(t, sizeof t, " +%#zx=%d", o, v);
+          line += t;
+        }
+      }
+      std::fprintf(stderr, "menu vars:   ctl %zu (%zu bytes) enable %d events %d:%s\n", i, now[i].size(),
+                   now[i][7], now[i][0x63], line.c_str());
     }
-  }
-  if (best.size() < 2) {
-    return;
-  }
-  List list;
-  const int index = static_cast<int>(screen.lists.size());
-  float nearest = 1e9f;
-  bool tie = false;
-  int focus = -1;
-  for (int i : best) {
-    Item item = pictures[i];
-    item.list = index;
-    const int at = static_cast<int>(screen.items.size());
-    for (const Draw* hl : highlights) {
-      const float d = rectDistance(item.x0, item.y0, item.x1, item.y1, hl->x0, hl->y0, hl->x1, hl->y1);
-      if (d < nearest - 1.0f) {
-        nearest = d;
-        focus = at;
-        tie = false;
-      } else if (d <= nearest + 1.0f && focus != at) {
-        tie = true;
+  } else {
+    for (size_t i = 0; i < now.size() && i < g_varsSeen.size(); ++i) {
+      for (size_t o = 0; o + 4 <= now[i].size() && o + 4 <= g_varsSeen[i].size(); o += 4) {
+        const int v = now[i][o] << 24 | now[i][o + 1] << 16 | now[i][o + 2] << 8 | now[i][o + 3];
+        const int w = g_varsSeen[i][o] << 24 | g_varsSeen[i][o + 1] << 16 | g_varsSeen[i][o + 2] << 8 | g_varsSeen[i][o + 3];
+        if (v != w && (o == 4 || o == 0x60 || (o >= 0x64 && v >= -1 && v <= 4096 && w >= -1 && w <= 4096))) {
+          std::fprintf(stderr, "menu vars: frame %d: %s ctl %zu +%#zx: %d -> %d\n", frame, name.c_str(), i, o,
+                       w, v);
+        }
       }
     }
-    list.items.push_back(at);
-    list.x0 = std::min(list.x0, item.x0);
-    list.y0 = std::min(list.y0, item.y0);
-    list.x1 = std::max(list.x1, item.x1);
-    list.y1 = std::max(list.y1, item.y1);
-    screen.items.push_back(std::move(item));
   }
-  list.pictures = true;
-  list.focus = !tie && nearest < 48.0f ? focus : -1;
-  screen.lists.push_back(std::move(list));
+  g_varsSeenBy[studio] = std::move(now);
 }
 
 // Desks (the main menu, the Options screen): of the controls below one control that take A, only the one in use is
@@ -713,578 +615,6 @@ MaskPtr shapeOf(const Frame& frame, const std::string& name, const float* corner
   return result;
 }
 
-void addDeskList(const Frame& frame, Screen& screen) {
-  const auto& nodes = frame.nodes;
-  for (size_t p = 0; p < nodes.size(); ++p) {
-    if (!(nodes[p].flags & PC_MENU_CURRENT)) {
-      continue;
-    }
-    bool measured = false;
-    for (const Measured& m : frame.measured) {
-      measured |= m.parent == static_cast<int>(p) && isHighlight(m.name);
-    }
-    if (!measured) {
-      continue;
-    }
-    // The one in use: a control right below, taking A, drawing its highlight picture (visible, or, while it blinks,
-    // the enabled one's).
-    int shownNode = -1;
-    Item shown;
-    for (int pass = 0; pass < 2 && shownNode < 0; ++pass) {
-      for (const Draw& d : frame.draws) {
-        if (d.kind != PC_MENU_POLY || d.node < 0 || !isHighlight(d.text)) {
-          continue;
-        }
-        int n = d.node;
-        while (n >= 0 && nodes[n].parent != static_cast<int>(p)) {
-          n = nodes[n].parent;
-        }
-        if (n < 0 || !(nodes[n].flags & PC_MENU_ACCEPTS) ||
-            (pass == 0 ? d.color[3] < 8.0f : !(nodes[n].flags & PC_MENU_ENABLED))) {
-          continue;
-        }
-        if (shownNode < 0) {
-          shownNode = n;
-          shown.x0 = d.x0;
-          shown.y0 = d.y0;
-          shown.x1 = d.x1;
-          shown.y1 = d.y1;
-          shown.text = d.text;
-        } else if (n == shownNode) {
-          shown.x0 = std::min(shown.x0, d.x0);
-          shown.y0 = std::min(shown.y0, d.y0);
-          shown.x1 = std::max(shown.x1, d.x1);
-          shown.y1 = std::max(shown.y1, d.y1);
-        }
-      }
-    }
-    if (shownNode < 0) {
-      continue;
-    }
-    shown.node = shownNode;
-    shown.order = static_cast<int>(nodes[shownNode].control);
-    for (const Measured& m : frame.measured) {  // its shape, as measured
-      if (m.parent == static_cast<int>(p) && m.control == nodes[shownNode].control && m.name == shown.text) {
-        shown.shape = m.shape;
-        shown.shape.mask = shapeOf(frame, m.name, m.shape.corners);
-      }
-    }
-    std::vector<Item> desk{shown};
-    // The others, where they would be.
-    for (const Measured& m : frame.measured) {
-      if (m.parent != static_cast<int>(p) || m.control == nodes[shownNode].control || !isHighlight(m.name) ||
-          m.x1 - m.x0 < 8.0f || m.y1 - m.y0 < 8.0f) {
-        continue;
-      }
-      const int key = -2 - static_cast<int>(m.control);  // not drawn
-      auto other = std::find_if(desk.begin(), desk.end(), [&](const Item& item) { return item.node == key; });
-      if (other != desk.end()) {
-        other->x0 = std::min(other->x0, m.x0);
-        other->y0 = std::min(other->y0, m.y0);
-        other->x1 = std::max(other->x1, m.x1);
-        other->y1 = std::max(other->y1, m.y1);
-        continue;
-      }
-      Item item;
-      item.x0 = m.x0;
-      item.y0 = m.y0;
-      item.x1 = m.x1;
-      item.y1 = m.y1;
-      item.node = key;
-      item.order = static_cast<int>(m.control);
-      item.text = m.name;
-      item.shape = m.shape;
-      item.shape.mask = shapeOf(frame, m.name, m.shape.corners);
-      desk.push_back(std::move(item));
-    }
-    if (desk.size() < 2) {
-      continue;
-    }
-    List list;
-    list.pictures = true;
-    list.separate = true;
-    list.ring = true;
-    const int index = static_cast<int>(screen.lists.size());
-    for (Item& item : desk) {
-      item.rgb[0] = item.rgb[1] = item.rgb[2] = 255.0f;
-      item.top = static_cast<int>(p);
-      item.picture = true;
-      item.list = index;
-      item.enabled = 99;  // the desk is what the control pad turns
-      list.items.push_back(static_cast<int>(screen.items.size()));
-      list.x0 = std::min(list.x0, item.x0);
-      list.y0 = std::min(list.y0, item.y0);
-      list.x1 = std::max(list.x1, item.x1);
-      list.y1 = std::max(list.y1, item.y1);
-      screen.items.push_back(std::move(item));
-    }
-    list.focus = list.items[0];
-    screen.lists.push_back(std::move(list));
-  }
-}
-
-// Message boxes (the memory card screens): one control draws a column of lines at one left edge, its text with blank
-// lines after it, and then, over those blank lines and below them in the same column, its choices (Slot A; YES and
-// NO). The column's lines before the blank ones, and anything else the control draws (the free blocks), are text.
-// Marks those draws; a control with no choices drawn after its column isn't a message box, and nothing is marked.
-std::vector<bool> boxTexts(const Frame& frame) {
-  std::vector<bool> text(frame.draws.size(), false);
-  std::vector<std::vector<int>> byNode(frame.nodes.size());
-  for (size_t j = 0; j < frame.draws.size(); ++j) {
-    const Draw& d = frame.draws[j];
-    if (d.kind == PC_MENU_TEXT && d.node >= 0) {
-      byNode[d.node].push_back(static_cast<int>(j));
-    }
-  }
-  for (const std::vector<int>& draws : byNode) {
-    if (draws.size() < 3) {
-      continue;
-    }
-    const float left = frame.draws[draws[0]].x0;
-    size_t end = 1;  // the column: lines at its left edge, each below the last
-    while (end < draws.size() && std::fabs(frame.draws[draws[end]].x0 - left) < 1.0f &&
-           frame.draws[draws[end]].y0 > frame.draws[draws[end - 1]].y0 + 1.0f) {
-      ++end;
-    }
-    size_t blanks = end;  // where its blank lines at the end start
-    while (blanks > 0 && blank(frame.draws[draws[blanks - 1]].text)) {
-      --blanks;
-    }
-    if (blanks == 0 || blanks == end) {
-      continue;
-    }
-    const float from = frame.draws[draws[blanks]].y0 - 1.0f;
-    std::vector<bool> choice(draws.size(), false);
-    bool any = false;
-    for (size_t k = end; k < draws.size(); ++k) {
-      const Draw& d = frame.draws[draws[k]];
-      choice[k] = !blank(d.text) && std::fabs(d.x0 - left) < 1.0f && d.y0 >= from;
-      any |= choice[k];
-    }
-    if (!any) {
-      continue;
-    }
-    for (size_t k = 0; k < draws.size(); ++k) {
-      text[draws[k]] = !choice[k];
-    }
-  }
-  return text;
-}
-
-// A legend's button picture is about 24 pixels square (in the game's 640x448).
-constexpr float kLegendMost = 64.0f;
-
-Screen analyse(const Frame& frame) {
-  Screen screen;
-  const auto& nodes = frame.nodes;
-  // Legends: a button's picture and the visible text just right of it on its row. The control pad's picture lights
-  // the directions that do something; the lights blink, so menuMouseUpdate remembers them a while.
-  std::vector<bool> legendText(frame.draws.size(), false);
-  for (const Draw& d : frame.draws) {
-    if (d.kind != PC_MENU_POLY || d.node < 0 || !(nodes[d.node].flags & PC_MENU_CURRENT) || d.color[3] < 8.0f) {
-      continue;
-    }
-    const int key = legendKey(d.text);
-    if (key < 0) {
-      continue;
-    }
-    if (d.x1 - d.x0 > kLegendMost || d.y1 - d.y0 > kLegendMost) {
-      continue;  // not a legend's button: a picture that size drawn over the menu (a stray prompt) takes no clicks
-    }
-    const auto named = [&](const char* name) { return d.text.find(name) != std::string::npos; };
-    screen.padUpDown |= named("DPad_UpHL") || named("DPad_DownHL");
-    screen.padLeftRight |= named("DPad_LeftHL") || named("DPad_RightHL");
-    Button button{d.x0, d.y0, d.x1, d.y1, key};
-    for (size_t j = 0; j < frame.draws.size(); ++j) {
-      const Draw& t = frame.draws[j];
-      if (t.kind == PC_MENU_TEXT && t.color[3] >= 8.0f && overlapsRow(t.y0, t.y1, d.y0, d.y1) &&
-          t.x0 >= d.x1 - 4.0f && t.x0 <= d.x1 + 24.0f) {
-        legendText[j] = true;
-        button.x1 = std::max(button.x1, t.x1);
-        button.y0 = std::min(button.y0, t.y0);
-        button.y1 = std::max(button.y1, t.y1);
-      }
-    }
-    if (key > 0) {
-      screen.buttons.push_back(button);
-    }
-  }
-  // Items: the visible texts.
-  const std::vector<bool> boxText = boxTexts(frame);
-  for (size_t j = 0; j < frame.draws.size(); ++j) {
-    const Draw& d = frame.draws[j];
-    if (d.kind != PC_MENU_TEXT || legendText[j] || d.node < 0 || !(nodes[d.node].flags & PC_MENU_CURRENT) ||
-        d.color[3] < 8.0f || blank(d.text) || d.x1 <= d.x0) {
-      continue;
-    }
-    bool repeat = false;  // drawn twice (a shadow)
-    for (const Item& other : screen.items) {
-      repeat |= other.text == d.text && std::fabs(other.x0 - d.x0) < 4.0f && std::fabs(other.y0 - d.y0) < 4.0f;
-    }
-    if (repeat) {
-      continue;
-    }
-    Item item;
-    item.x0 = d.x0;
-    item.y0 = d.y0;
-    item.x1 = d.x1;
-    item.y1 = d.y1;
-    std::memcpy(item.rgb, d.color, sizeof item.rgb);
-    item.node = d.node;
-    item.text = d.text;
-    item.boxText = boxText[j];
-    int top = d.node;
-    while (nodes[top].parent >= 0 && nodes[nodes[top].parent].parent >= 0) {
-      top = nodes[top].parent;
-    }
-    item.top = top;
-    screen.items.push_back(std::move(item));
-  }
-  auto& items = screen.items;
-  const int count = static_cast<int>(items.size());
-  // Texts that go together: under the same top control, or each alone under a control of its own beside the other's
-  // (the after-mission menu: Save, Continue, Replay Level and Return to War Room, a control each).
-  std::vector<int> perTop(nodes.size(), 0);
-  for (const Item& item : items) {
-    ++perTop[item.top];
-  }
-  const auto together = [&](const Item& a, const Item& b) {
-    return a.top == b.top || (perTop[a.top] == 1 && perTop[b.top] == 1 && nodes[a.top].parent == nodes[b.top].parent);
-  };
-  // Lists: columns first, then rows of what is left alone.
-  std::vector<int> parent(count);
-  for (int i = 0; i < count; ++i) {
-    parent[i] = i;
-  }
-  const auto find = [&](int i) {
-    while (parent[i] != i) {
-      i = parent[i] = parent[parent[i]];
-    }
-    return i;
-  };
-  for (int i = 0; i < count; ++i) {
-    for (int j = i + 1; j < count; ++j) {
-      const Item& a = items[i];
-      const Item& b = items[j];
-      if (!together(a, b) || overlapsRow(a.y0, a.y1, b.y0, b.y1)) {
-        continue;
-      }
-      const float height = std::max(a.y1 - a.y0, b.y1 - b.y0);
-      const float gap = std::max(a.y0, b.y0) - std::min(a.y1, b.y1);
-      if (gap > 3.0f * height) {
-        continue;
-      }
-      if (std::fabs(a.x0 - b.x0) <= 3.0f || std::fabs(a.cx() - b.cx()) <= 3.0f || std::fabs(a.x1 - b.x1) <= 3.0f) {
-        parent[find(i)] = find(j);
-      }
-    }
-  }
-  std::vector<int> size(count, 0);
-  for (int i = 0; i < count; ++i) {
-    ++size[find(i)];
-  }
-  std::vector<bool> inRow(count, false);
-  for (int i = 0; i < count; ++i) {
-    if (size[find(i)] != 1) {
-      continue;
-    }
-    for (int j = i + 1; j < count; ++j) {
-      if (size[find(j)] == 1 && together(items[i], items[j]) &&
-          std::fabs(items[i].cy() - items[j].cy()) <= 0.5f * (items[i].y1 - items[i].y0)) {
-        parent[find(i)] = find(j);
-        inRow[i] = inRow[j] = true;
-      }
-    }
-  }
-  std::vector<int> listOf(count, -1);
-  for (int i = 0; i < count; ++i) {
-    const int root = find(i);
-    if (listOf[root] < 0) {
-      listOf[root] = static_cast<int>(screen.lists.size());
-      screen.lists.emplace_back();
-    }
-    List& list = screen.lists[listOf[root]];
-    for (int other : list.items) {
-      list.separate |= items[other].node != items[i].node;
-    }
-    list.items.push_back(i);
-    list.row |= inRow[i];
-    items[i].list = listOf[root];
-    list.x0 = std::min(list.x0, items[i].x0);
-    list.y0 = std::min(list.y0, items[i].y0);
-    list.x1 = std::max(list.x1, items[i].x1);
-    list.y1 = std::max(list.y1, items[i].y1);
-  }
-  // Each list's highlighted item.
-  const auto ancestors = [&](int node) {
-    std::vector<int> chain;
-    for (; node >= 0; node = nodes[node].parent) {
-      chain.push_back(node);
-    }
-    return chain;
-  };
-  for (List& list : screen.lists) {
-    // The deepest control common to the list's items.
-    std::vector<int> common = ancestors(items[list.items[0]].node);
-    for (int i : list.items) {
-      const std::vector<int> chain = ancestors(items[i].node);
-      common.erase(std::remove_if(common.begin(), common.end(),
-                                  [&](int n) { return std::find(chain.begin(), chain.end(), n) == chain.end(); }),
-                   common.end());
-    }
-    const int shared = common.empty() ? -1 : common.front();
-    for (int i : list.items) {
-      Item& item = items[i];
-      for (int n = item.node; n >= 0; n = nodes[n].parent) {
-        if (nodes[n].parent >= 0 && (nodes[n].flags & PC_MENU_ENABLED) && item.enabled < nodes[n].depth) {
-          item.enabled = nodes[n].depth;
-        }
-        if (n != shared && list.items.size() > 1 && (nodes[n].flags & PC_MENU_ANIMATED)) {
-          bool below = false;  // between the item and the common control
-          for (int m = item.node; m >= 0 && m != shared; m = nodes[m].parent) {
-            below |= m == n;
-          }
-          item.animated |= below;
-        }
-      }
-    }
-    if (list.items.size() == 1) {
-      list.focus = list.items[0];
-      continue;
-    }
-    const auto unique = [&](auto&& test) {
-      int found = -1;
-      for (int i : list.items) {
-        if (test(items[i])) {
-          if (found >= 0) {
-            return -1;
-          }
-          found = i;
-        }
-      }
-      return found;
-    };
-    list.focus = unique([](const Item& item) { return item.animated; });
-    if (list.focus < 0) {
-      int deepest = -1;
-      for (int i : list.items) {
-        deepest = std::max(deepest, items[i].enabled);
-      }
-      bool differ = false;
-      for (int i : list.items) {
-        differ |= items[i].enabled != deepest;
-      }
-      if (differ) {
-        list.focus = unique([&](const Item& item) { return item.enabled == deepest; });
-      }
-    }
-    if (list.focus < 0) {
-      // A colour all the others share, and one item without it.
-      const auto same = [](const Item& a, const Item& b) {
-        for (int c = 0; c < 3; ++c) {
-          if (std::fabs(a.rgb[c] - b.rgb[c]) > 2.0f) {
-            return false;
-          }
-        }
-        return true;
-      };
-      for (int i : list.items) {
-        int matches = 0;
-        for (int j : list.items) {
-          matches += j != i && same(items[i], items[j]);
-        }
-        if (matches == 0) {
-          bool othersAgree = true;
-          for (int j : list.items) {
-            for (int k : list.items) {
-              othersAgree &= j == i || k == i || same(items[j], items[k]);
-            }
-          }
-          if (othersAgree && list.items.size() > 2) {
-            list.focus = i;
-          } else if (othersAgree && list.items.size() == 2) {
-            // Two can't say which is the odd one: the one without the colour most of the screen's texts have (red
-            // on the paper screens' grey), else the brighter.
-            const int other = list.items[0] == i ? list.items[1] : list.items[0];
-            const auto common = [&](int k) {
-              int n = 0;
-              for (const Item& item : items) {
-                n += same(item, items[k]);
-              }
-              return n;
-            };
-            if (common(other) >= 3 && common(i) == 1) {
-              list.focus = i;
-            } else if (common(i) >= 3 && common(other) == 1) {
-              list.focus = other;
-            } else if (brightness(items[i].rgb) > brightness(items[other].rgb) + 8.0f) {
-              list.focus = i;
-            } else if (brightness(items[other].rgb) > brightness(items[i].rgb) + 8.0f) {
-              list.focus = other;
-            }
-          }
-          break;
-        }
-      }
-    }
-  }
-  addPictureList(frame, screen);
-  addDeskList(frame, screen);
-  // The list the control pad moves in.
-  int best = -1;
-  for (size_t l = 0; l < screen.lists.size(); ++l) {
-    const List& list = screen.lists[l];
-    if (list.focus < 0) {
-      continue;
-    }
-    const Item& focus = items[list.focus];
-    if (best < 0) {
-      best = static_cast<int>(l);
-      continue;
-    }
-    const Item& current = items[screen.lists[best].focus];
-    const auto rank = [](const Item& item, const List& list) {
-      return item.enabled * 4 + (item.animated ? 2 : 0) + (list.items.size() > 1 ? 1 : 0);
-    };
-    if (rank(focus, list) > rank(current, screen.lists[best])) {
-      best = static_cast<int>(l);
-    }
-  }
-  screen.active = best;
-  return screen;
-}
-
-// Desk objects the highlight went round without reaching: not pointable until the screen has no desk.
-std::vector<std::string> g_unreachable;
-
-// An item's hover area: where the pointer selects it. A text: its box (the line's full height, so no gaps between
-// letters) and a few pixels round it. A picture (a desk object, a knob): its rectangle.
-constexpr float kTextMargin = 3.0f;
-
-struct Area {
-  float x0, y0, x1, y1;
-  int item;
-  Shape shape;  // a desk object: only its picture's pixels that show, and kShapeMargin round them
-};
-
-// Pixels round a desk object's shape that still count as in it.
-constexpr float kShapeMargin = 3.0f;
-
-// Where a point falls in a shape's picture, from its corners (an affine map: UI Studio's quads are parallelograms).
-bool shapeUv(const Shape& shape, float x, float y, float* u, float* v) {
-  const float* c = shape.corners;
-  const float ax = c[2] - c[0], ay = c[3] - c[1];  // (0,0) to (1,0)
-  const float bx = c[6] - c[0], by = c[7] - c[1];  // (0,0) to (0,1)
-  const float det = ax * by - ay * bx;
-  if (std::fabs(det) < 1e-6f) {
-    return false;
-  }
-  const float px = x - c[0], py = y - c[1];
-  *u = (px * by - py * bx) / det;
-  *v = (ax * py - ay * px) / det;
-  return true;
-}
-
-bool inShapeExactly(const Shape& shape, float x, float y) {
-  float u, v;
-  if (!shapeUv(shape, x, y, &u, &v) || u < 0.0f || v < 0.0f || u >= 1.0f || v >= 1.0f) {
-    return false;
-  }
-  const Mask& m = *shape.mask;
-  return m.at(static_cast<int>(u * m.width), static_cast<int>(v * m.height));
-}
-
-bool inShape(const Shape& shape, float x, float y) {
-  if (inShapeExactly(shape, x, y)) {
-    return true;
-  }
-  constexpr float d = kShapeMargin, e = kShapeMargin * 0.7071f;
-  static const float kAround[8][2] = {{d, 0}, {-d, 0}, {0, d}, {0, -d}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
-  for (const auto& o : kAround) {
-    if (inShapeExactly(shape, x + o[0], y + o[1])) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// The items that can be pointed at and their areas.
-std::vector<Area> hoverAreas(const Screen& screen) {
-  std::vector<Area> areas;
-  for (size_t i = 0; i < screen.items.size(); ++i) {
-    const Item& item = screen.items[i];
-    const List& list = screen.lists[item.list];
-    if (list.items.size() == 1 && item.list != screen.active) {
-      continue;  // a text alone, not the one the control pad moves: a heading or a label
-    }
-    if (list.focus < 0 && !list.separate) {
-      continue;  // lines of one control (a description), no highlight: not a menu
-    }
-    if ((list.ring || !list.separate) &&
-        std::find(g_unreachable.begin(), g_unreachable.end(), item.text) != g_unreachable.end()) {
-      continue;
-    }
-    if (item.boxText) {
-      continue;  // a message box's text (boxTexts), not one of its choices
-    }
-    if (list.focus >= 0 && item.node != screen.items[list.focus].node &&
-        std::count_if(list.items.begin(), list.items.end(),
-                      [&](int other) { return screen.items[other].node == item.node; }) >= 2) {
-      continue;  // lines of a text drawn by one control, beside items drawn by a control each: text, not items
-    }
-    if (item.shape.mask) {
-      areas.push_back({item.x0 - kShapeMargin, item.y0 - kShapeMargin, item.x1 + kShapeMargin,
-                       item.y1 + kShapeMargin, static_cast<int>(i), item.shape});
-      continue;
-    }
-    const float m = item.picture ? 0.0f : kTextMargin;
-    areas.push_back({item.x0 - m, item.y0 - m, item.x1 + m, item.y1 + m, static_cast<int>(i), {}});
-  }
-  return areas;
-}
-
-bool inArea(const Area& a, float x, float y) {
-  if (x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1) {
-    return false;
-  }
-  return !a.shape.mask || inShape(a.shape, x, y);
-}
-
-int findItem(const Screen& screen, const std::string& text, float cx, float cy);
-
-// The item whose area the pointer is in, or -1 (empty space, between items). Where areas overlap (a desk's objects),
-// the item the pointer is already in stays; otherwise the smallest area.
-int itemAt(const Screen& screen, float x, float y) {
-  const std::vector<Area> areas = hoverAreas(screen);
-  const int kept = g_under.on ? findItem(screen, g_under.text, g_under.cx, g_under.cy) : -1;
-  int found = -1;
-  float smallest = 1e18f;
-  for (const Area& a : areas) {
-    if (!inArea(a, x, y)) {
-      continue;
-    }
-    if (a.item == kept) {
-      return kept;
-    }
-    const float size = (a.x1 - a.x0) * (a.y1 - a.y0) * (a.shape.mask ? a.shape.mask->filled : 1.0f);
-    if (size < smallest) {
-      smallest = size;
-      found = a.item;
-    }
-  }
-  return found;
-}
-
-int findItem(const Screen& screen, const std::string& text, float cx, float cy) {
-  for (size_t i = 0; i < screen.items.size(); ++i) {
-    const Item& item = screen.items[i];
-    if (item.text == text && std::fabs(item.cx() - cx) < 8.0f && std::fabs(item.cy() - cy) < 8.0f) {
-      return static_cast<int>(i);
-    }
-  }
-  return -1;
-}
-
 // The name screens' typewriter (name_entry.cpp): its keys are painted in the backdrop, not drawn as items, so they
 // are placed from where the backdrop is drawn. A key's area is its rim's circle and a few pixels round it.
 struct Typewriter {
@@ -1339,159 +669,455 @@ int keyAt(const Typewriter& t, float x, float y) {
   return -1;
 }
 
-int g_keyUnder = -1;  // the typewriter key the pointer is in, as g_under
 
-// Whether an item has a value beside it: another visible text on its row, in another list.
-bool hasValue(const Screen& screen, int item) {
-  const Item& a = screen.items[item];
-  for (const Item& b : screen.items) {
-    if (b.list != a.list && b.top == a.top && b.x0 > a.x1 && overlapsRow(a.y0, a.y1, b.y0, b.y1)) {
-      return true;
-    }
+// The screen that gets the pad, as the mouse sees it in an update.
+struct Screen {
+  const void* studio = nullptr;
+  const void* data = nullptr;
+  std::string file;
+  const MenuScreenDesc* desc = nullptr;
+  std::vector<Button> buttons;
+};
+
+uint32_t beWord(const uint8_t* p) { return static_cast<uint32_t>(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+
+// A word of the screen's script variables, or false if the control isn't there.
+bool readWord(const Screen& screen, unsigned control, unsigned offset, int* value) {
+  const auto* c = static_cast<const uint8_t*>(pcMenuStudioControl(screen.studio, control));
+  if (c == nullptr) {
+    return false;
   }
-  return false;
+  *value = static_cast<int>(beWord(c + offset));
+  return true;
 }
 
-// Whether the highlight is on `item`: it is the highlighted item, or the list it is in is highlighted as a whole
-// (a block of lines in one colour: the difficulty screen's level and its description).
-bool highlighted(const Screen& screen, int item) {
-  const int focus = screen.focus();
-  if (focus < 0) {
-    return false;
-  }
-  if (item == focus) {
-    return true;
-  }
-  if (screen.items[item].list != screen.active || screen.lists[screen.active].pictures) {
-    return false;
-  }
-  // The list in one colour that no text outside it has.
-  const auto same = [&](int a) {
-    for (int c = 0; c < 3; ++c) {
-      if (std::fabs(screen.items[a].rgb[c] - screen.items[focus].rgb[c]) > 2.0f) {
+// UISControlInfo_t: enable at +4, eventsEnabled at +0x60.
+bool controlEnabled(const Screen& screen, unsigned control) {
+  const auto* c = static_cast<const uint8_t*>(pcMenuStudioControl(screen.studio, control));
+  return c != nullptr && beWord(c + 4) != 0 && beWord(c + 0x60) != 0;
+}
+
+bool holds(const Screen& screen, const MenuCond* conds, int count) {
+  for (int i = 0; i < count; ++i) {
+    const MenuCond& c = conds[i];
+    int v = 0;
+    switch (c.kind) {
+    case kMenuEnabled:
+      if (!controlEnabled(screen, c.control)) {
         return false;
       }
-    }
-    return true;
-  };
-  for (size_t i = 0; i < screen.items.size(); ++i) {
-    const bool inList = screen.items[i].list == screen.active;
-    if (!screen.items[i].picture && inList != same(static_cast<int>(i))) {
+      break;
+    case kMenuIs:
+    case kMenuIsNot:
+      if (!readWord(screen, c.control, c.offset, &v) || (v == c.value) != (c.kind == kMenuIs)) {
+        return false;
+      }
+      break;
+    default:
       return false;
     }
   }
   return true;
 }
 
-// The press that moves the highlight from the active list's item toward `target`, or -1 for none.
-int stepToward(const Screen& screen, int target, bool otherWay) {
-  const int from = screen.focus();
-  if (from < 0 || from == target) {
-    return -1;
-  }
-  const Item& f = screen.items[from];
-  const Item& t = screen.items[target];
-  if (f.list == t.list && screen.lists[f.list].ring) {
-    // The shorter way round, in the controls' order.
-    const List& list = screen.lists[f.list];
-    int from = 0, to = 0;
-    for (int i : list.items) {
-      from += screen.items[i].order < f.order;
-      to += screen.items[i].order < t.order;
-    }
-    const int n = static_cast<int>(list.items.size());
-    const int forward = ((to - from) % n + n) % n;
-    const bool next = forward <= n - forward;
-    const bool vertical = g_padUpDown > 0 && g_padLeftRight == 0;  // (down on the main desk opens the object)
-    return vertical ? (next ? kKeyDown : kKeyUp) : (next ? kKeyRight : kKeyLeft);
-  }
-  if (f.list == t.list && screen.lists[f.list].pictures) {
-    const float dx = t.cx() - f.cx(), dy = t.cy() - f.cy();
-    const bool sideways = (g_padLeftRight > 0 && (g_padUpDown == 0 || std::fabs(dx) > std::fabs(dy))) != otherWay;
-    if (sideways) {
-      return dx > 0 ? kKeyRight : kKeyLeft;
-    }
-    return dy > 0 ? kKeyDown : kKeyUp;
-  }
-  if (f.list == t.list) {
-    if (screen.lists[f.list].row) {
-      return t.cx() > f.cx() ? kKeyRight : kKeyLeft;
-    }
-    return t.cy() > f.cy() ? kKeyDown : kKeyUp;
-  }
-  // To another list: never sideways along a row, where left and right change a value.
-  if (overlapsRow(f.y0, f.y1, t.y0, t.y1)) {
-    return -1;
-  }
-  const List& a = screen.lists[f.list];
-  const List& b = screen.lists[t.list];
-  if (!overlapsRow(a.x0, a.x1, b.x0, b.x1)) {  // side by side
-    return b.x0 > a.x1 ? kKeyRight : kKeyLeft;
-  }
-  return t.cy() > f.cy() ? kKeyDown : kKeyUp;
+bool shown(const Screen& screen, const MenuGroupDesc& g) { return holds(screen, g.show, g.showCount); }
+bool focused(const Screen& screen, const MenuGroupDesc& g) {
+  return shown(screen, g) && holds(screen, g.focus, g.focusCount);
 }
 
-void logScreen(const Frame& frame, const Screen& screen) {
-  std::string text;
-  char line[512];
-  for (size_t i = 0; i < frame.nodes.size(); ++i) {
-    const Node& n = frame.nodes[i];
-    if (!(n.flags & PC_MENU_CURRENT)) {
-      continue;
+// The port's own item: lit as addMenuExtraText said.
+bool extraLit(const char* text) {
+  for (const Draw& d : g_frame.draws) {
+    if (d.node >= 0 && g_frame.nodes[d.node].control == 0xffffu && d.text == text) {
+      return (g_frame.nodes[d.node].flags & PC_MENU_ANIMATED) != 0;
     }
-    bool draws = false;
+  }
+  return false;
+}
+
+// Whether an item is the selected one: its list has the pad and its selection holds the item's value (the port's
+// own item: it is lit; the others aren't selected while it is).
+bool isSelected(const Screen& screen, Ref ref) {
+  if (screen.desc == nullptr || !ref.valid()) {
+    return false;
+  }
+  const MenuGroupDesc& g = screen.desc->groups[ref.group];
+  const MenuItemDesc& it = g.items[ref.item];
+  if (it.area == kMenuAreaExtra) {
+    return extraLit(it.extra);
+  }
+  for (int i = 0; i < g.itemCount; ++i) {
+    if (g.items[i].area == kMenuAreaExtra && extraLit(g.items[i].extra)) {
+      return false;
+    }
+  }
+  int v = 0;
+  return focused(screen, g) && readWord(screen, g.control, g.offset, &v) && v == it.value;
+}
+
+// The selected item, if any.
+Ref selectedItem(const Screen& screen) {
+  for (int gi = 0; screen.desc != nullptr && gi < screen.desc->groupCount; ++gi) {
+    const MenuGroupDesc& g = screen.desc->groups[gi];
+    for (int ii = 0; ii < g.itemCount; ++ii) {
+      if (isSelected(screen, {gi, ii})) {
+        return {gi, ii};
+      }
+    }
+  }
+  return {};
+}
+
+// An item's area: where the pointer selects it.
+struct Area {
+  Ref ref;
+  float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+  Shape shape;          // a desk object: only its picture's pixels that show, and kShapeMargin round them
+  float radius = 0.0f;  // a typewriter key: the circle round its centre
+  bool empty() const { return x1 <= x0 || y1 <= y0; }
+  void add(float ax0, float ay0, float ax1, float ay1) {
+    x0 = std::min(x0, ax0);
+    y0 = std::min(y0, ay0);
+    x1 = std::max(x1, ax1);
+    y1 = std::max(y1, ay1);
+  }
+};
+
+// Whether node `n` is control `control` of the screen that gets the pad, or below it.
+bool under(const Frame& frame, int n, unsigned control) {
+  for (; n >= 0; n = frame.nodes[n].parent) {
+    if (frame.nodes[n].control == control && (frame.nodes[n].flags & PC_MENU_CURRENT)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A text's box without the spaces padding it (the memory card screens pad their lines to 40 characters; the font's
+// spaces are about as wide as its letters).
+void textBox(const Draw& d, float* x0, float* x1) {
+  *x0 = d.x0;
+  *x1 = d.x1;
+  if (d.text.find('\r') == std::string::npos && !d.text.empty()) {
+    const size_t first = d.text.find_first_not_of(' ');
+    const size_t last = d.text.find_last_not_of(' ');
+    const float per = (d.x1 - d.x0) / static_cast<float>(d.text.size());
+    *x0 += per * 0.8f * static_cast<float>(first);
+    *x1 -= per * 0.8f * static_cast<float>(d.text.size() - 1 - last);
+  }
+}
+
+Area areaOf(const Frame& frame, const MenuItemDesc& it) {
+  Area a;
+  switch (it.area) {
+  case kMenuAreaDraws:
+  case kMenuAreaTexts:
     for (const Draw& d : frame.draws) {
-      draws |= d.node == static_cast<int>(i) && d.color[3] >= 8.0f;
-    }
-    if (!draws && !(n.flags & (PC_MENU_ENABLED | PC_MENU_ANIMATED))) {
-      continue;
-    }
-    std::snprintf(line, sizeof line, "%*sctl %u.%u%s%s%s\n", n.depth * 2, "", n.screen, n.control,
-                  (n.flags & PC_MENU_ENABLED) ? " enabled" : "", (n.flags & PC_MENU_ACCEPTS) ? " A" : "",
-                  (n.flags & PC_MENU_ANIMATED) ? " animated" : "");
-    text += line;
-    for (const Draw& d : frame.draws) {
-      if (d.node != static_cast<int>(i) || d.color[3] < 8.0f) {
+      if (d.node < 0 || d.color[3] < 8.0f || d.x1 <= d.x0 || !under(frame, d.node, it.control)) {
         continue;
       }
-      std::snprintf(line, sizeof line, "%*s  %s %.0f,%.0f-%.0f,%.0f rgb %.0f %.0f %.0f \"%.40s\"\n", n.depth * 2, "",
-                    d.kind == PC_MENU_TEXT ? "text" : "poly", d.x0, d.y0, d.x1, d.y1, d.color[0], d.color[1],
-                    d.color[2], d.text.c_str());
-      text += line;
-    }
-  }
-  for (size_t l = 0; l < screen.lists.size(); ++l) {
-    const List& list = screen.lists[l];
-    std::snprintf(line, sizeof line, "list %zu%s%s:", l, list.row ? " row" : "",
-                  static_cast<int>(l) == screen.active ? " active" : "");
-    text += line;
-    for (int i : list.items) {
-      const Item& it = screen.items[i];
-      const size_t slash = it.text.find_last_of("\\/");
-      std::snprintf(line, sizeof line, " %s\"%.24s\"", i == list.focus ? "*" : "",
-                    it.text.c_str() + (slash == std::string::npos ? 0 : slash + 1));
-      text += line;
-      if (it.picture) {
-        std::snprintf(line, sizeof line, "@%.0f,%.0f-%.0f,%.0f", it.x0, it.y0, it.x1, it.y1);
-      } else {
-        line[0] = 0;
+      if (d.kind == PC_MENU_TEXT && !blank(d.text)) {
+        float x0, x1;
+        textBox(d, &x0, &x1);
+        a.add(x0 - kTextMargin, d.y0 - kTextMargin, x1 + kTextMargin, d.y1 + kTextMargin);
+      } else if (d.kind == PC_MENU_POLY && it.area == kMenuAreaDraws) {
+        a.add(d.x0, d.y0, d.x1, d.y1);
       }
-      text += line;
     }
-    text += "\n";
+    break;
+  case kMenuAreaDesk:
+    for (const Measured& m : frame.measured) {
+      if (m.control != it.control || !isHighlight(m.name) || m.parent < 0 ||
+          !(frame.nodes[m.parent].flags & PC_MENU_CURRENT)) {
+        continue;
+      }
+      if (a.empty()) {
+        a.shape = m.shape;
+        a.shape.mask = shapeOf(frame, m.name, m.shape.corners);
+      }
+      a.add(m.x0, m.y0, m.x1, m.y1);
+    }
+    if (!a.empty() && a.shape.mask) {
+      a.x0 -= kShapeMargin;
+      a.y0 -= kShapeMargin;
+      a.x1 += kShapeMargin;
+      a.y1 += kShapeMargin;
+    }
+    break;
+  case kMenuAreaExtra:
+    for (const Draw& d : frame.draws) {
+      if (d.node >= 0 && frame.nodes[d.node].control == 0xffffu && d.text == it.extra) {
+        a.add(d.x0 - kTextMargin, d.y0 - kTextMargin, d.x1 + kTextMargin, d.y1 + kTextMargin);
+      }
+    }
+    break;
+  case kMenuAreaKey:
+    if (const Typewriter t = typewriter(frame); t.on) {
+      float cx, cy, r;
+      keyCircle(t, it.control, &cx, &cy, &r);
+      a.add(cx - r, cy - r, cx + r, cy + r);
+      a.radius = r;
+    }
+    break;
   }
-  for (const Measured& m : frame.measured) {
-    std::snprintf(line, sizeof line, "measured %d:%u %.0f,%.0f-%.0f,%.0f %s\n", m.parent, m.control, m.x0, m.y0, m.x1,
-                  m.y1, m.name.c_str());
-    text += line;
+  return a;
+}
+
+// The items that can be pointed at now, and their areas.
+std::vector<Area> areas(const Screen& screen) {
+  std::vector<Area> out;
+  for (int gi = 0; screen.desc != nullptr && gi < screen.desc->groupCount; ++gi) {
+    const MenuGroupDesc& g = screen.desc->groups[gi];
+    if (!shown(screen, g)) {
+      continue;
+    }
+    for (int ii = 0; ii < g.itemCount; ++ii) {
+      const Ref ref{gi, ii};
+      if (std::find(g_unreachable.begin(), g_unreachable.end(), ref) != g_unreachable.end()) {
+        continue;
+      }
+      Area a = areaOf(g_frame, g.items[ii]);
+      if (!a.empty()) {
+        a.ref = ref;
+        out.push_back(std::move(a));
+      }
+    }
   }
-  for (const Button& b : screen.buttons) {
-    std::snprintf(line, sizeof line, "button %d at %.0f,%.0f-%.0f,%.0f\n", b.key, b.x0, b.y0, b.x1, b.y1);
-    text += line;
+  return out;
+}
+
+// Where a point falls in a shape's picture, from its corners (an affine map: UI Studio's quads are parallelograms).
+bool shapeUv(const Shape& shape, float x, float y, float* u, float* v) {
+  const float* c = shape.corners;
+  const float ax = c[2] - c[0], ay = c[3] - c[1];  // (0,0) to (1,0)
+  const float bx = c[6] - c[0], by = c[7] - c[1];  // (0,0) to (0,1)
+  const float det = ax * by - ay * bx;
+  if (std::fabs(det) < 1e-6f) {
+    return false;
   }
-  if (text != g_logged) {
-    g_logged = text;
-    std::fprintf(stderr, "menu mouse: screen\n%s", text.c_str());
+  const float px = x - c[0], py = y - c[1];
+  *u = (px * by - py * bx) / det;
+  *v = (ax * py - ay * px) / det;
+  return true;
+}
+
+bool inShapeExactly(const Shape& shape, float x, float y) {
+  float u, v;
+  if (!shapeUv(shape, x, y, &u, &v) || u < 0.0f || v < 0.0f || u >= 1.0f || v >= 1.0f) {
+    return false;
+  }
+  const Mask& m = *shape.mask;
+  return m.at(static_cast<int>(u * m.width), static_cast<int>(v * m.height));
+}
+
+bool inShape(const Shape& shape, float x, float y) {
+  if (inShapeExactly(shape, x, y)) {
+    return true;
+  }
+  constexpr float d = kShapeMargin, e = kShapeMargin * 0.7071f;
+  static const float kAround[8][2] = {{d, 0}, {-d, 0}, {0, d}, {0, -d}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
+  for (const auto& o : kAround) {
+    if (inShapeExactly(shape, x + o[0], y + o[1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool inArea(const Area& a, float x, float y) {
+  if (x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1) {
+    return false;
+  }
+  if (a.radius > 0.0f) {
+    return std::hypot(x - 0.5f * (a.x0 + a.x1), y - 0.5f * (a.y0 + a.y1)) <= a.radius;
+  }
+  return !a.shape.mask || inShape(a.shape, x, y);
+}
+
+// The item whose area the pointer is in, or none (empty space, between items). Where areas overlap (a desk's
+// objects), the item the pointer is already in stays; otherwise the smallest area.
+Ref itemAt(const std::vector<Area>& list, float x, float y) {
+  Ref found;
+  float smallest = 1e18f;
+  for (const Area& a : list) {
+    if (!inArea(a, x, y)) {
+      continue;
+    }
+    if (a.ref == g_under) {
+      return g_under;
+    }
+    const float size = (a.x1 - a.x0) * (a.y1 - a.y0) * (a.shape.mask ? a.shape.mask->filled : 1.0f);
+    if (size < smallest) {
+      smallest = size;
+      found = a.ref;
+    }
+  }
+  return found;
+}
+
+// Legends: a button's picture and the visible text just right of it on its row.
+std::vector<Button> legendButtons(const Frame& frame) {
+  std::vector<Button> buttons;
+  for (const Draw& d : frame.draws) {
+    if (d.kind != PC_MENU_POLY || d.node < 0 || !(frame.nodes[d.node].flags & PC_MENU_CURRENT) ||
+        d.color[3] < 8.0f) {
+      continue;
+    }
+    const int key = legendKey(d.text);
+    if (key <= 0 || d.x1 - d.x0 > kLegendMost || d.y1 - d.y0 > kLegendMost) {
+      continue;  // the control pad's picture, or a picture that size drawn over the menu (a stray prompt)
+    }
+    Button button{d.x0, d.y0, d.x1, d.y1, key};
+    for (const Draw& t : frame.draws) {
+      if (t.kind == PC_MENU_TEXT && t.color[3] >= 8.0f && overlapsRow(t.y0, t.y1, d.y0, d.y1) &&
+          t.x0 >= d.x1 - 4.0f && t.x0 <= d.x1 + 24.0f) {
+        button.x1 = std::max(button.x1, t.x1);
+        button.y0 = std::min(button.y0, t.y0);
+        button.y1 = std::max(button.y1, t.y1);
+      }
+    }
+    buttons.push_back(button);
+  }
+  return buttons;
+}
+
+// The screen that gets the pad: the one the last frame drew as current, its file and description.
+Screen currentScreen() {
+  Screen screen;
+  for (const Node& n : g_frame.nodes) {
+    if (n.flags & PC_MENU_CURRENT) {
+      screen.studio = n.studio;
+      break;
+    }
+  }
+  if (screen.studio == nullptr) {
+    return screen;
+  }
+  const auto top = g_tops.find(screen.studio);
+  screen.data = top != g_tops.end() ? top->second : nullptr;
+  const auto file = g_screenFiles.find(screen.data);
+  if (file != g_screenFiles.end()) {
+    screen.file = file->second;
+    screen.desc = findMenuScreen(screen.file.c_str());
+  }
+  screen.buttons = legendButtons(g_frame);
+  return screen;
+}
+
+// The steps that make `ref` the selected item: its list gets the pad, then its selection is pressed to its value.
+std::vector<JumpStep> stepsTo(const Screen& screen, Ref ref) {
+  std::vector<JumpStep> steps;
+  const MenuGroupDesc& g = screen.desc->groups[ref.group];
+  const MenuItemDesc& it = g.items[ref.item];
+  if (!holds(screen, g.focus, g.focusCount)) {
+    for (int i = 0; i < g.enterCount; ++i) {
+      const MenuStep& e = g.enter[i];
+      steps.push_back({e.event, e.control, e.offset, e.value, 8});
+    }
+  }
+  int now = 0;
+  if (!readWord(screen, g.control, g.offset, &now)) {
+    return {};
+  }
+  if (g.prev == 0 && g.next == 0) {
+    // The typewriter: the way name_entry.cpp knows the script moves, a run of presses of one direction a step.
+    int at = now;
+    for (int guard = 0; at != it.value && guard < kNameKeys; ++guard) {
+      const int key = nameKeyStep(at, it.value);
+      if (key < kKeyUp || key > kKeyRight) {
+        return {};
+      }
+      const unsigned event = static_cast<unsigned>(key - kKeyStart);
+      at = nameKeyMove(at, key - kKeyUp);
+      if (!steps.empty() && steps.back().event == event && steps.back().control == g.control) {
+        steps.back().value = at;
+        ++steps.back().most;
+      } else {
+        steps.push_back({event, g.control, g.offset, at, 1});
+      }
+    }
+    return steps;
+  }
+  steps.push_back({it.value > now ? g.next : g.prev, g.control, g.offset, it.value,
+                   static_cast<unsigned>(g.itemCount + 2)});
+  return steps;
+}
+
+// Makes `ref` the selected item: the port's own item at once, the screen's by a jump in this update's event pass.
+void select(const Screen& screen, Ref ref) {
+  const MenuGroupDesc& g = screen.desc->groups[ref.group];
+  const MenuItemDesc& it = g.items[ref.item];
+  // The port's own item among the group's: it is selected, or left (and if the screen's selection is already where
+  // the pointer is, leaving it is the move and makes its sound).
+  const MenuItemDesc* own = nullptr;
+  for (int i = 0; i < g.itemCount; ++i) {
+    own = g.items[i].area == kMenuAreaExtra ? &g.items[i] : own;
+  }
+  if (it.area == kMenuAreaExtra) {
+    g_extraPoint = {true, it.extra, true, true};
+    if (g_log) {
+      std::fprintf(stderr, "menu mouse: select %s (the port's)\n", it.extra);
+    }
+    return;
+  }
+  int now = 0;
+  const bool there = focused(screen, g) && readWord(screen, g.control, g.offset, &now) && now == it.value;
+  if (own != nullptr && extraLit(own->extra)) {
+    g_extraPoint = {true, own->extra, false, there};
+    if (there) {
+      return;
+    }
+  }
+  g_jump = stepsTo(screen, ref);
+  g_jumpWanted = !g_jump.empty();
+  g_jumpStudio = screen.studio;
+  g_jumpTo = ref;
+  if (g_log) {
+    std::fprintf(stderr, "menu mouse: jump to %s (%zu steps)\n", it.name, g_jump.size());
+  }
+}
+
+// PC_MENU_MOUSE_LOG: what tools/menu_mouse_check.py reads, as it changes.
+struct CheckLog {
+  std::string screen, items, selected, under;
+} g_checkLog;
+
+std::string refName(const Screen& screen, Ref ref) {
+  if (!ref.valid() || screen.desc == nullptr) {
+    return "none";
+  }
+  char text[160];
+  std::snprintf(text, sizeof text, "%d.%d \"%s\"", ref.group, ref.item, screen.desc->groups[ref.group].items[ref.item].name);
+  return text;
+}
+
+void logCheck(const Screen& screen, const std::vector<Area>& list, Ref selected, Ref pointed) {
+  const int frame = bindingsFrame();
+  char line[256];
+  std::snprintf(line, sizeof line, "%s %s", screen.file.empty() ? "none" : screen.file.c_str(),
+                screen.desc != nullptr ? "described" : "undescribed");
+  if (line != g_checkLog.screen) {
+    g_checkLog.screen = line;
+    std::fprintf(stderr, "menu check: %d screen %s\n", frame, line);
+  }
+  std::string items;
+  for (const Area& a : list) {
+    std::snprintf(line, sizeof line, " %d.%d %.0f %.0f %.0f %.0f;", a.ref.group, a.ref.item, a.x0, a.y0, a.x1, a.y1);
+    items += line;
+  }
+  if (items != g_checkLog.items) {
+    g_checkLog.items = items;
+    std::fprintf(stderr, "menu check: %d items%s\n", frame, items.c_str());
+  }
+  const std::string sel = refName(screen, selected);
+  if (sel != g_checkLog.selected) {
+    g_checkLog.selected = sel;
+    std::fprintf(stderr, "menu check: %d selected %s\n", frame, sel.c_str());
+  }
+  const std::string at = refName(screen, pointed);
+  if (at != g_checkLog.under) {
+    g_checkLog.under = at;
+    std::fprintf(stderr, "menu check: %d under %s\n", frame, at.c_str());
   }
 }
 
@@ -1502,122 +1128,28 @@ void press(int key, const char* why) {
   }
 }
 
-void startSeek(const Screen& screen, int target, bool accept) {
-  const Item& t = screen.items[target];
-  g_seek = {};
-  g_seek.on = true;
-  g_seek.text = t.text;
-  g_seek.cx = t.cx();
-  g_seek.cy = t.cy();
-  g_seek.accept = accept;
-}
-
-void stopSeek(const char* why) {
-  if (g_seek.on && g_log) {
-    std::fprintf(stderr, "menu mouse: seek \"%s\" ends: %s\n", g_seek.text.c_str(), why);
-  }
-  g_seek = {};
-}
-
-// One look while moving the highlight to the item pointed at.
-void seekStep(const Screen& screen) {
-  if (g_seek.wait > 0) {
-    --g_seek.wait;
-    return;
-  }
-  const int target = findItem(screen, g_seek.text, g_seek.cx, g_seek.cy);
-  if (target < 0) {
-    stopSeek("the item is gone");
-    return;
-  }
-  const int focus = screen.focus();
-  if (focus < 0) {
-    // The highlight can't be told (it blinks, the screen is coming in): wait for it a little, press nothing.
-    if (++g_seek.unknown > kUnknownUpdates) {
-      stopSeek("the highlight can't be told");
-    }
-    return;
-  }
-  g_seek.unknown = 0;
-  if (highlighted(screen, target)) {
-    if (g_seek.accept) {
-      press(kKeyA, "click");
-    }
-    stopSeek("there");
-    return;
-  }
-  if (focus >= 0 && g_seek.steps > 0) {
-    const Item& f = screen.items[focus];
-    const bool moved = f.text != g_seek.lastFocus || std::fabs(f.cx() - g_seek.lastFx) > 2.0f ||
-                       std::fabs(f.cy() - g_seek.lastFy) > 2.0f;
-    g_seek.stalls = moved ? 0 : g_seek.stalls + 1;
-  }
-  if (focus >= 0) {
-    const std::string& here = screen.items[focus].text;
-    if (std::find(g_seek.visited.begin(), g_seek.visited.end(), here) != g_seek.visited.end()) {
-      // Round in a circle: for pictures, try the other axis once.
-      if (g_seek.otherWay || !screen.lists[screen.items[focus].list].pictures ||
-          screen.lists[screen.items[focus].list].ring) {
-        if (screen.lists[screen.items[focus].list].ring || !screen.lists[screen.items[target].list].separate) {
-          g_unreachable.push_back(g_seek.text);
-        }
-        stopSeek("the highlight goes round without getting there");
-        return;
-      }
-      g_seek.otherWay = true;
-      g_seek.keepKey = -1;
-      g_seek.visited.clear();
-    }
-    g_seek.visited.push_back(here);
-  }
-  // Lines of one control: those the highlight never reaches aren't pointable on this screen after that.
-  const bool oneControl = !screen.lists[screen.items[target].list].separate;
-  if (g_seek.steps >= kMaxSteps || g_seek.stalls >= 2) {
-    if (oneControl) {
-      g_unreachable.push_back(g_seek.text);
-    }
-    stopSeek("the highlight doesn't get there");
-    return;
-  }
-  int key = stepToward(screen, target, g_seek.otherWay);
-  if (key >= 0 && focus >= 0 && screen.items[focus].list == screen.items[target].list &&
-      screen.lists[screen.items[target].list].pictures) {
-    if (g_seek.keepKey < 0) {
-      g_seek.keepKey = key;
-    }
-    key = g_seek.keepKey;
-  }
-  if (key < 0) {
-    if (oneControl) {
-      g_unreachable.push_back(g_seek.text);
-    }
-    stopSeek("no way there");
-    return;
-  }
-  if (focus >= 0) {
-    g_seek.lastFocus = screen.items[focus].text;
-    g_seek.lastFx = screen.items[focus].cx();
-    g_seek.lastFy = screen.items[focus].cy();
-  }
-  ++g_seek.steps;
-  g_seek.wait = kStepUpdates - 1;
-  // A desk: the object pointed at becomes the one in use in one update, by the screen's own presses sent one after
-  // another (IStudio's PCMenuJump), so it doesn't turn through the objects between, and one press's sound plays.
-  const List& list = screen.lists[screen.items[target].list];
-  if (!g_seek.jumped && focus >= 0 && screen.items[focus].list == screen.items[target].list && list.ring &&
-      screen.items[target].order >= 0 && screen.items[focus].order >= 0 && key >= kKeyUp && key <= kKeyRight) {
-    g_seek.jumped = true;
-    g_jump = {true, static_cast<unsigned>(key - kKeyStart), static_cast<unsigned>(screen.items[target].order),
-              static_cast<unsigned>(screen.items[focus].order), static_cast<unsigned>(list.items.size() + 1)};
-    if (g_log) {
-      std::fprintf(stderr, "menu mouse: jump to control %d with event %u\n", screen.items[target].order, g_jump.event);
-    }
-    return;
-  }
-  press(key, "pointing");
-}
-
 }  // namespace
+
+const MenuScreenDesc* menuScreens(int* count) {
+  *count = static_cast<int>(std::size(kMenuScreens));
+  return kMenuScreens;
+}
+
+const MenuScreenDesc* findMenuScreen(const char* file) {
+  for (const MenuScreenDesc& s : kMenuScreens) {
+    size_t i = 0;
+    for (; s.file[i] != 0 && file[i] != 0; ++i) {
+      const auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+      if (low(s.file[i]) != low(file[i])) {
+        break;
+      }
+    }
+    if (s.file[i] == 0 && file[i] == 0) {
+      return &s;
+    }
+  }
+  return nullptr;
+}
 
 // PC_MENU_MOUSE_DEBUG=1: the hover areas drawn on dumped frames (--dump-frames), to check them.
 static const bool g_debug = std::getenv("PC_MENU_MOUSE_DEBUG") != nullptr;
@@ -1630,22 +1162,17 @@ struct Outline {
 static std::mutex g_outlineLock;
 static std::vector<Outline> g_outlines;
 
-static void keepOutlines(const Screen& screen, float x, float y) {
+static void keepOutlines(const Screen& screen, const std::vector<Area>& list, Ref pointed, float x, float y) {
   std::vector<Outline> outlines;
-  const int under = itemAt(screen, x, y);
-  for (const Area& a : hoverAreas(screen)) {
-    outlines.push_back({a.x0, a.y0, a.x1, a.y1, a.item == under ? 1 : 0, a});
+  for (const Area& a : list) {
+    Outline o{a.x0, a.y0, a.x1, a.y1, a.ref == pointed ? 1 : 0, a, a.radius};
+    if (a.radius > 0.0f) {
+      o.area.shape.mask = nullptr;
+    }
+    outlines.push_back(o);
   }
   for (const Button& b : screen.buttons) {
     outlines.push_back({b.x0 - 2.0f, b.y0 - 2.0f, b.x1 + 2.0f, b.y1 + 2.0f, 2});
-  }
-  if (const Typewriter board = typewriter(g_frame); board.on) {
-    const int keyUnder = keyAt(board, x, y);
-    for (int key = 0; key < kNameKeys; ++key) {
-      float cx, cy, r;
-      keyCircle(board, key, &cx, &cy, &r);
-      outlines.push_back({cx - r, cy - r, cx + r, cy + r, key == keyUnder ? 1 : 0, {}, r});
-    }
   }
   if (x >= 0.0f && y >= 0.0f) {
     outlines.push_back({x - 4.0f, y - 4.0f, x + 4.0f, y + 4.0f, 3});
@@ -1653,6 +1180,7 @@ static void keepOutlines(const Screen& screen, float x, float y) {
   std::lock_guard lock{g_outlineLock};
   g_outlines = std::move(outlines);
 }
+
 
 void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height) {
   if (!g_debug) {
@@ -1731,6 +1259,7 @@ void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height)
   }
 }
 
+
 void initMenuMouse(SDL_Window* window, bool scripted) {
   g_window = window;
   g_scripted = scripted;
@@ -1744,7 +1273,6 @@ void rebootMenuMouse() {
   g_frame = {};
   g_frameAge = 0;
   g_open.clear();
-  g_logged.clear();
   {
     std::lock_guard lock{g_lock};
     g_x = g_y = -1.0f;  // unknown until the pointer moves; a script's pointer=X/Y moves are made again (keyboard.cpp)
@@ -1752,12 +1280,21 @@ void rebootMenuMouse() {
   }
   g_seenMoves = 0;
   std::fill(std::begin(g_previous), std::end(g_previous), false);
-  g_seek = {};
-  g_under = {};
-  g_padUpDown = 0;
-  g_padLeftRight = 0;
   g_pressKey = -1;
+  g_screenFiles.clear();  // the new boot loads its screens again
+  g_tops.clear();
+  g_jump.clear();
+  g_jumpWanted = false;
+  g_jumpTo = {};
+  g_holdSounds = false;
+  g_heldSounds.clear();
+  g_under = {};
+  g_clickFor = {};
+  g_clickWait = 0;
   g_unreachable.clear();
+  g_screenData = nullptr;
+  g_extraPoint = {};
+  g_checkLog = {};
   std::lock_guard lock{g_outlineLock};
   g_outlines.clear();
 }
@@ -1783,25 +1320,20 @@ void addMenuExtraText(float x0, float y0, float x1, float y1, const float settle
   const int index = static_cast<int>(g_building.nodes.size()) - 1;
   g_building.draws.push_back({PC_MENU_TEXT, x0, y0, x1, y1, {settled[0], settled[1], settled[2], settled[3]},
                               text, index});
-  if (lit) {
-    g_building.extraLitParent = node.parent;
+}
+
+bool takeMenuExtraPoint(const char* text, bool* select, bool* sound) {
+  if (!g_extraPoint.wanted || g_extraPoint.text != text) {
+    return false;
   }
+  *select = g_extraPoint.select;
+  *sound = g_extraPoint.sound;
+  g_extraPoint = {};
+  return true;
 }
 
 void menuMouseFrame() {
   if (!g_building.nodes.empty()) {
-    if (const int parent = g_building.extraLitParent; parent >= 0) {
-      for (size_t i = 0; i < g_building.nodes.size(); ++i) {
-        Node& n = g_building.nodes[i];
-        bool below = false;
-        for (int up = n.parent; up >= 0 && !below; up = g_building.nodes[up].parent) {
-          below = up == parent;
-        }
-        if (below && n.control != 0xffffu) {
-          n.flags &= ~static_cast<u32>(PC_MENU_ANIMATED);
-        }
-      }
-    }
     g_frame = std::move(g_building);
     g_frameAge = 0;
   } else if (++g_frameAge > 2) {
@@ -1830,118 +1362,91 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
   const bool moved = moves != g_seenMoves;
   g_seenMoves = moves;
   if (context == PC_INPUT_PLAY || buttons.blocked) {
-    stopSeek(buttons.blocked ? "the settings are open" : "playing");
+    g_clickFor = {};
     return -1;
   }
-  const Screen screen = analyse(g_frame);
+  const Screen screen = currentScreen();
+  if (screen.data != g_screenData) {  // a new screen: what was unreachable may not be, and nothing is pointed at
+    g_screenData = screen.data;
+    g_unreachable.clear();
+    g_under = {};
+    g_clickFor = {};
+  }
+  const std::vector<Area> list = areas(screen);
+  const bool inside = x >= 0.0f && y >= 0.0f && x < kGameWidth && y < kGameHeight;
+  const Ref pointed = inside ? itemAt(list, x, y) : Ref{};
   if (g_log) {
-    logScreen(g_frame, screen);
+    logCheck(screen, list, selectedItem(screen), pointed);
   }
   if (g_debug) {
-    keepOutlines(screen, x, y);
-  }
-  {  // A new screen (its texts and pictures change): what was unreachable may not be.
-    std::vector<std::string> texts;
-    for (const Item& item : screen.items) {
-      texts.push_back(item.text);
-    }
-    std::sort(texts.begin(), texts.end());
-    std::string signature;
-    for (const std::string& t : texts) {
-      signature += t;
-      signature += '\n';
-    }
-    static std::string s_signature;
-    if (signature != s_signature) {
-      s_signature = std::move(signature);
-      g_unreachable.clear();
-    }
+    keepOutlines(screen, list, pointed, x, y);
   }
   if (g_scripted && !g_scriptPoints) {
     return -1;  // older scripts press Mouse1 and the wheel for the player: they stay as they were
   }
-  g_padUpDown = screen.padUpDown ? 60 : std::max(g_padUpDown - 1, 0);
-  g_padLeftRight = screen.padLeftRight ? 60 : std::max(g_padLeftRight - 1, 0);
-  const bool inside = x >= 0.0f && y >= 0.0f && x < kGameWidth && y < kGameHeight;
-  // The name screens' keys: entering one moves the highlight to it (name_entry.cpp's moves), a click types it.
-  const Typewriter board = typewriter(g_frame);
-  const int keyUnder = inside ? keyAt(board, x, y) : -1;
-  if (!board.on) {
-    g_keyUnder = -1;
-  } else if (moved) {
-    if (keyUnder >= 0 && keyUnder != g_keyUnder) {
+  // A click waiting for its item: A once it is selected (the update after the jump), else it is dropped.
+  if (g_clickFor.valid()) {
+    if (isSelected(screen, g_clickFor)) {
+      g_clickFor = {};
+      press(kKeyA, "click");
+      return g_pressKey;
+    }
+    if (--g_clickWait <= 0) {
       if (g_log) {
-        std::fprintf(stderr, "menu mouse: pointer %.0f,%.0f in key %d (entered)\n", x, y, keyUnder);
+        std::fprintf(stderr, "menu mouse: the click's item isn't selected: no A\n");
       }
-      nameEntryPoint(keyUnder);
+      g_clickFor = {};
     }
-    g_keyUnder = keyUnder;
   }
-  // Only a moving pointer selects: entering an item's area makes it the target, once; the highlight is moved there
-  // and then left alone. Moving inside the area, leaving it for empty space, or not moving at all does nothing.
-  const int under = inside ? itemAt(screen, x, y) : -1;
+  // Only a moving pointer selects: entering an item's area selects it, once. Moving inside the area, leaving it for
+  // empty space, or not moving at all does nothing.
   if (moved) {
-    const bool entered =
-        under >= 0 && !(g_under.on && findItem(screen, g_under.text, g_under.cx, g_under.cy) == under);
-    if (g_log && keyUnder < 0) {
-      std::fprintf(stderr, "menu mouse: pointer %.0f,%.0f in %s%s\n", x, y,
-                   under >= 0 ? screen.items[under].text.c_str() : "nothing", entered ? " (entered)" : "");
-    }
-    if (under >= 0) {
-      g_under = {true, screen.items[under].text, screen.items[under].cx(), screen.items[under].cy()};
-    } else {
-      g_under = {};
-    }
-    if (entered && !g_seek.accept && !highlighted(screen, under)) {
-      startSeek(screen, under, false);
+    const bool entered = pointed.valid() && pointed != g_under;
+    g_under = pointed;
+    if (entered && !isSelected(screen, pointed)) {
+      select(screen, pointed);
     }
   }
   if (pressed[1] || pressed[2]) {
-    stopSeek("back");
+    g_clickFor = {};
     press(kKeyB, "right button");
     return g_pressKey;
   }
   if (pressed[0] && inside) {
     for (const Button& b : screen.buttons) {
       if (x >= b.x0 - 2.0f && x <= b.x1 + 2.0f && y >= b.y0 - 2.0f && y <= b.y1 + 2.0f) {
-        stopSeek("legend");
+        g_clickFor = {};
         press(b.key, "legend");
         return g_pressKey;
       }
     }
-    if (board.on) {  // only a key takes a click there
-      if (keyUnder >= 0) {
-        if (g_log) {
-          std::fprintf(stderr, "menu mouse: click types key %d\n", keyUnder);
-        }
-        stopSeek("key");
-        nameEntryClick(keyUnder);
+    if (pointed.valid()) {
+      if (isSelected(screen, pointed)) {
+        press(kKeyA, "click");
+        return g_pressKey;
       }
-      return g_pressKey;
-    }
-    if (under >= 0) {
-      startSeek(screen, under, true);  // to it, then A
-    } else if (hoverAreas(screen).empty()) {
-      // A screen with nothing to point at (the title's "press start", a message): a click is A.
-      stopSeek("click");
+      select(screen, pointed);  // then A once it is selected
+      g_clickFor = pointed;
+      g_clickWait = 3;
+    } else if (list.empty()) {
+      // A screen with nothing to point at (the title's "press start", a message, a screen not described): A.
       press(kKeyA, "click");
       return g_pressKey;
     }
   }
   if (pressed[3] || pressed[4]) {
-    stopSeek("wheel");
-    const int focus = screen.focus();
-    // Left and right in a row, beside a value, and where the legend's control pad shows only those lit (the main
-    // menu's desk, which turns from one object to the next).
-    const bool byLegend = g_padLeftRight > 0 && g_padUpDown == 0;
-    const bool sideways = focus < 0 || screen.lists[screen.active].pictures
-                              ? byLegend
-                              : screen.lists[screen.active].row || hasValue(screen, focus);
-    press(sideways ? (pressed[3] ? kKeyLeft : kKeyRight) : (pressed[3] ? kKeyUp : kKeyDown), "wheel");
+    // The list with the pad: its previous and next events (up and down where nothing is known).
+    int prev = 2, next = 3;
+    for (int gi = 0; screen.desc != nullptr && gi < screen.desc->groupCount; ++gi) {
+      const MenuGroupDesc& g = screen.desc->groups[gi];
+      if (g.prev != 0 && focused(screen, g) && (g.itemCount > 1 || gi + 1 == screen.desc->groupCount)) {
+        prev = g.prev;
+        next = g.next;
+        break;
+      }
+    }
+    press(kKeyStart + (pressed[3] ? prev : next), "wheel");
     return g_pressKey;
-  }
-  if (g_seek.on) {
-    seekStep(screen);
   }
   return g_pressKey;
 }
@@ -1954,15 +1459,26 @@ extern "C" {
 
 void pcMenuDrawBegin(const void*) { g_open.clear(); }
 
-BOOL pcMenuJumpWanted(unsigned int* event, unsigned int* control, unsigned int* from, unsigned int* most) {
-  if (!g_jump.wanted) {
+void pcMenuScreenFile(const char* name, const void* data) {
+  if (data == nullptr || name == nullptr) {
+    return;
+  }
+  std::string base = name;
+  const size_t slash = base.find_last_of("\\/");
+  g_screenFiles[data] = base.substr(slash == std::string::npos ? 0 : slash + 1);
+}
+
+BOOL pcMenuJumpWanted(const void* studio, unsigned int step, unsigned int* event, unsigned int* control, unsigned int* offset, int* value,
+                      unsigned int* most) {
+  if (!g_jumpWanted || studio != g_jumpStudio || step >= g_jump.size()) {
     return FALSE;
   }
-  g_jump.wanted = false;
-  *event = g_jump.event;
-  *control = g_jump.control;
-  *from = g_jump.from;
-  *most = g_jump.most;
+  const JumpStep& s = g_jump[step];
+  *event = s.event;
+  *control = s.control;
+  *offset = s.offset;
+  *value = s.value;
+  *most = s.most;
   return TRUE;
 }
 
@@ -1994,12 +1510,21 @@ BOOL pcMenuHeldSound(unsigned int index, unsigned short* group, unsigned short* 
 void pcMenuJumped(unsigned int presses, BOOL reached) {
   if (g_log) {
     std::fprintf(stderr, "menu mouse: jumped with %u presses, %zu sounds (the last press's) played: %s\n", presses,
-                 reached ? g_heldSounds.size() : size_t{0}, reached ? "there" : "not there (back where it was)");
+                 reached ? g_heldSounds.size() : size_t{0}, reached ? "there" : "not there");
   }
-  if (!reached && g_seek.on) {
-    g_unreachable.push_back(g_seek.text);  // the desk's object isn't in use now (Next Mission without a game)
+  if (!reached && g_jumpTo.valid()) {
+    g_unreachable.push_back(g_jumpTo);  // not selectable now (the desk's Next Mission without a game)
+    g_clickFor = {};
   }
+  g_jump.clear();
+  g_jumpWanted = false;
+  g_jumpTo = {};
   g_heldSounds.clear();
+}
+
+void pcMenuStudioTop(const void* studio, const void* data) {
+  g_tops[studio] = data;
+  logVars(studio, data);
 }
 
 void pcMenuControlBegin(const void* studio, u32 screen, u32 control, u32 flags) {

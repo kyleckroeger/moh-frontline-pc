@@ -9,7 +9,7 @@
  }
  
  #include "game/CInputManager.h"
-@@ -59,8 +59,63 @@
+@@ -59,8 +59,85 @@
  
  #include "game/IStudio.h"
  
@@ -19,35 +19,53 @@
 +
 +unsigned int UISFindScreen(UISInfo_t*, unsigned short, unsigned short);
 +
-+/* PC: the mouse on a desk menu (pc/menu_mouse.h): the object pointed at becomes the one in use in this update, by the
-+   screen's own presses, one after another until that object's control is enabled, so none between is drawn (or, if
-+   it never is, until the one in use when they began is again). The
-+   sounds of all but the last press are held back; the last press's play once. */
-+static void PCMenuJump(UISInfo_t* info, int controller) {
-+    unsigned int event, target, from, most;
-+    if (!pcMenuJumpWanted(&event, &target, &from, &most))
-+        return;
++/* PC: the mouse in menus (pc/menu_mouse.h). The screen that gets the pad: the top modal screen, else the current. */
++static UISScreen_t* PCTopScreen(UISInfo_t* info) {
 +    int top = info->modalCount - 1;
 +    unsigned int index = top >= 0 ? UISFindScreen(info, info->modals[top].group, info->modals[top].id) : info->currentScreen;
-+    if (index >= info->screenCount)
-+        return;
-+    UISScreen_t* screen = &info->screens[index];
-+    if (target >= screen->data->controlCount || from >= screen->data->controlCount)
-+        return;
-+    UISControlInfo_t* goal = ((UISControl_t*)screen->data->entries)[target].control;
-+    UISControlInfo_t* start = ((UISControl_t*)screen->data->entries)[from].control;
-+    pc::BE<float> value;
++    return index < info->screenCount ? &info->screens[index] : 0;
++}
++
++extern "C" const void* pcMenuStudioControl(const void* studio, unsigned int index) {
++    UISScreen_t* screen = PCTopScreen((UISInfo_t*)studio);
++    if (!screen || !screen->data || index >= screen->data->controlCount)
++        return 0;
++    return ((UISControl_t*)screen->data->entries)[index].control;
++}
++
++static int PCMenuVar(UISInfo_t* info, unsigned int control, unsigned int offset) {
++    const unsigned char* c = (const unsigned char*)pcMenuStudioControl(info, control);
++    return c ? (int)(c[offset] << 24 | c[offset + 1] << 16 | c[offset + 2] << 8 | c[offset + 3]) : -1;
++}
++
++/* PC: an item pointed at becomes the selected one in this update, by the screen's own presses one after another, so
++   nothing between is drawn: for each step, the step's event until its variable holds its value (or stops changing,
++   or comes back to where it was). The sounds of all but the last press are held back; the last press's play once. */
++static void PCMenuJump(UISInfo_t* info, int controller) {
++    unsigned int event, control, offset, most;
++    int value;
 +    unsigned int presses = 0;
-+    while (presses < most && !(goal->enable && goal->eventsEnabled)) {
-+        pcMenuHoldSounds(1);
-+        value = 1.0f;
-+        UISProcessEvent(info, controller, event, 1, &value, 0);
-+        presses++;
-+        if (start->enable && start->eventsEnabled)
-+            break;
++    bool reached = true, any = false;
++    for (unsigned int step = 0; reached && pcMenuJumpWanted(info, step, &event, &control, &offset, &value, &most); step++) {
++        any = true;
++        const int start = PCMenuVar(info, control, offset);
++        int now = start;
++        for (unsigned int n = 0; n < most && now != value; n++) {
++            pcMenuHoldSounds(1);
++            pc::BE<float> v;
++            v = 1.0f;
++            UISProcessEvent(info, controller, event, 1, &v, 0);
++            presses++;
++            const int was = now;
++            now = PCMenuVar(info, control, offset);
++            if (now == was || now == start)
++                break;
++        }
++        reached = now == value;
 +    }
++    if (!any)
++        return;
 +    pcMenuHoldSounds(0);
-+    const bool reached = goal->enable && goal->eventsEnabled;
 +    unsigned short group, id;
 +    int sound;
 +    for (unsigned int k = 0; reached && pcMenuHeldSound(k, &group, &id, &sound); k++) {
@@ -69,6 +87,10 @@
 +        pcStudioScreen(this, screen->group, screen->id, (UISControlInfo_t*)screen->controls->entries->control, m_info->modalCount);
 +    } else {
 +        pcStudioScreen(this, 0xffff, 0xffff, NULL, m_info->modalCount);
++    }
++    {  // PC: the screen that gets the pad, for the mouse (pc/menu_mouse.h)
++        UISScreen_t* top = PCTopScreen(m_info);
++        pcMenuStudioTop(m_info, top ? top->data : 0);
 +    }
 +    PCMenuJump(m_info, g_PauseScreenLockedController != -1 ? g_PauseScreenLockedController + 1 : 1);  // PC
      for (int i = 0; i < 4; i++) {

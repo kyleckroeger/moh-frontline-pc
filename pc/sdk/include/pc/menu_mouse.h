@@ -52,12 +52,23 @@ BOOL pcMenuMeasureWanted(void);
 void pcMenuMeasured(f32 x0, f32 y0, f32 x1, f32 y1, u32 control, const char* name, const f32 corners[8],
                     const void* file);
 
-/* IStudio's event pass, before the pad's events: a desk object pointed at to go to in one update (the main menu's
- * desk, the Options desk). TRUE once with the event to send (the studio's pad event, 2 to 5), the index of the
- * object's control in the current screen, that of the object in use and the most presses to send: the studio sends
- * the event until the object's control is enabled (or the one in use is again), with the sounds of every press held back (pcMenuHoldSounds, pcMenuSoundHeld), then plays the last
- * press's (pcMenuHeldSound) and reports (pcMenuJumped). */
-BOOL pcMenuJumpWanted(unsigned int* event, unsigned int* control, unsigned int* from, unsigned int* most);
+/* ResLoadScreen: a screen file `name` was loaded at `data` (the screen's data, UISScreen_t::data). */
+void pcMenuScreenFile(const char* name, const void* data);
+
+/* IStudio's event pass, first: the studio (its UISInfo_t) and the data of its screen that gets the pad (the top
+ * modal screen, else the current), or null. pcMenuStudioControl gives that screen's control `index`'s variables
+ * (UISControlInfo_t, its script's variables after it, big-endian), or null: the game thread only. */
+void pcMenuStudioTop(const void* studio, const void* data);
+const void* pcMenuStudioControl(const void* studio, unsigned int index);
+
+/* Then, before the pad's events: an item pointed at to make the selected one in this update, if `studio` is the
+ * one to do it. Step `step` (0, 1, ...) while TRUE: send pad event `event` (2 to 5) until the big-endian word at `offset` in control `control`'s variables
+ * is `value` (at most `most` presses; it stops early if a press changes nothing or the word comes back to where it
+ * was). The steps stop at the first that doesn't get there. The sounds of every press are held back
+ * (pcMenuHoldSounds, pcMenuSoundHeld); if all got there, the last press's play (pcMenuHeldSound). Then
+ * pcMenuJumped. */
+BOOL pcMenuJumpWanted(const void* studio, unsigned int step, unsigned int* event, unsigned int* control, unsigned int* offset, int* value,
+                      unsigned int* most);
 void pcMenuHoldSounds(BOOL on);
 /* GameMessage's sound message (530) from screen `group`/`id`: TRUE if held back. */
 BOOL pcMenuSoundHeld(unsigned short group, unsigned short id, int sound);
