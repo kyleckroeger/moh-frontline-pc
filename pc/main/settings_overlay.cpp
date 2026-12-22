@@ -336,6 +336,9 @@ std::string choiceLabel(const SettingInfo& info, const std::string& value) {
       return choice.label;
     }
   }
+  if (std::string(info.key) == "preset" && value == "custom") {
+    return "Custom";  // the settings match no preset
+  }
   return value;
 }
 

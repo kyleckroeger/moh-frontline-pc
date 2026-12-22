@@ -30,7 +30,7 @@ struct SettingInfo {
   SettingType type;
   std::vector<SettingChoice> choices;
   double min = 0, max = 0, step = 0;  // Number
-  const char* suffix = "";            // Number: after the value on the slider (x for a multiple)
+  const char* suffix = "";            // Number: after the value on the slider (x for a multiple; %% for percent)
   const char* fallback;               // the default
   bool restart = false;               // takes effect at the next start
   bool enabled = true;                // false: shown, but can't be changed yet

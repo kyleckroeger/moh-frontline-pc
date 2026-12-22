@@ -54,7 +54,7 @@ In the menus: the arrow keys or W A S D move, Enter or Space accepts, Esc or Bac
 F1 opens the settings over the game, in any menu or while playing (a level pauses behind them). The menus say so as one of their own legends: **F1 SETTINGS** at the bottom right of the picture, the F1 key drawn as the legends' keys are, the word in their font and colour, on their bottom row (it shows only beside the game's own legends at the bottom, so not during the start-up movies and title, and it stays off screens that have something there, such as the Mission Log and the save screens' cards). A click on it opens the settings too, as a click on the game's legends presses their buttons. The pause screen has them too: **SETTINGS**, between CONTINUE and QUIT in a thin white box (the box marks it as the port's, not the original game's), opens them with Enter or a click (moving onto or off it, and choosing it, play the pause screen's own move and choose sounds, as CONTINUE and QUIT do), and closing them goes back to the pause screen with SETTINGS still selected. Each change is saved and applied at once, except those marked *Restart to apply*.
 
 
-- **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics API, picture shape and HUD placement.
+- **Video**: a preset (Modern or GameCube), resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics API, picture shape, the deflicker filter, sharpening, brightness, a look (Newsreel, 1940s print, War film, Vivid, TV) and HUD placement.
 - **Sound**: the game's own sound effects and music volumes and sound mode (the same settings as its Options screen: a change in either shows in the other), and the master volume.
 - **Controls**: mouse sensitivity, aim and scope sensitivity, inverted mouse, button prompts, keyboard layout, toggle or hold crouch, and every key (two for each action).
 - **Game**: pausing when the window loses focus.
@@ -216,7 +216,7 @@ Not yet: the arrow keys looking up and down while aiming with the game's control
 
 **F1** opens the settings over the game, in any menu or while playing (in a level the game's pause screen opens behind them). They work with the mouse and the keyboard; F1, Esc or Close puts them away. Each change is saved at once and applies at once, except where it says *Restart to apply*. While they are open the game gets no key or mouse input. F1 is kept for them: it can't be bound to an action.
 
-- **Video**: resolution (Native, the window's or screen's own, is recommended; the sizes listed have the picture's shape: the screen's with Widescreen, 4:3 with Original), full screen, VSync, frame limit, smooth motion, the frame rate counter, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), and the picture's shape and HUD placement (see Resolution).
+- **Video**: the preset (see Presets and looks), resolution (Native, the window's or screen's own, is recommended; the sizes listed have the picture's shape: the screen's with Widescreen, 4:3 with Original), full screen, VSync, frame limit, smooth motion, the frame rate counter, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), the picture's shape and HUD placement (see Resolution), and the deflicker filter, sharpening, brightness, the look and its strength (see Presets and looks).
 - **Sound**: the game's own settings, the same ones as its Options screen (sound effects volume, music volume, and stereo, surround or mono): the overlay reads and changes the game's values as that screen does, so a change in either shows in the other, and the game saves them with its options on its memory card. Then the master volume, the port's own, which turns down all of the sound after the game's mix.
 - **Controls**: mouse sensitivity, aim and scope sensitivity (how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), inverted mouse, which button prompts the menus show, the keyboard layout, the Crouch setting (toggle or hold, see Crouch), and every key, two for each action: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults. Inverted mouse is the port's, for the mouse alone; the game's own Invert look (its Options) turns the controller's look and the mouse over too, from the next level it loads, so with both on they cancel out.
 - **Game**: pausing when the window loses focus.
@@ -227,7 +227,7 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | Key | Values | |
 |---|---|---|
 | `disc` | a path | the disc image, set when you choose one |
-| `resolution` | `original`, `720`, `1080`, `1440`, `2160`, a height, or `window` | how sharp the picture is drawn (see Resolution below) |
+| `resolution` | `original`, `896`, `1344`, `1792` (2x to 4x the original), `720`, `1080`, `1440`, `2160`, a height, or `window` | how sharp the picture is drawn (see Resolution below) |
 | `fullscreen` | `on`, `off` | kept from the last run: Alt+Enter changes it (on the first time) |
 | `vsync` | `on`, `off` | wait for the display (on by default) |
 | `fps` | `display`, a number from 30 to 1000, or `max` | the frame limit (the display's refresh rate by default) |
@@ -236,6 +236,11 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | `msaa` | `1`, `4` | anti-aliasing samples (4 by default) |
 | `aniso` | `1`, `2`, `4`, `8`, `16` | anisotropic filtering (16 by default) |
 | `backend` | `auto`, `d3d12`, `vulkan` | the graphics API |
+| `deflicker` | `on`, `off` | the GameCube's deflicker filter (off by default; see Presets and looks) |
+| `sharpen` | 0 to 1 | contrast-adaptive sharpening (0, off, by default) |
+| `brightness` | 0.5 to 2 | a gamma: above 1 lifts the dark and middle tones (1 by default: the game's own) |
+| `look` | `off`, `newsreel`, `sepia`, `warfilm`, `vivid`, `tv` | a look over the whole picture (off by default) |
+| `look_strength` | 0 to 100 | how strongly the look shows, in percent (100 by default) |
 | `master_volume` | 0 to 100 | |
 | `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see Sound below; `shared` by default) |
 | `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (2.5 by default) |
@@ -436,6 +441,19 @@ The game draws a 640x448 picture. The port draws it sharper, by default as high 
 - Menus, movies, briefings and the loading picture keep their shape in the middle, with black beside them. Fades, the cinematic letterbox, the pop-up bands, the pause screen's dimming and the sniper scope's black fill the whole screen.
 - The HUD goes to the screen's edges: the compass and health at the left, the ammo and the weapon's name at the right. `--hud center` (`hud = center`, HUD placement in the overlay) keeps it where it is in the game's shape.
 - Most levels clear the picture to magenta before drawing, a colour the game's own view never shows because the sky covers it. A wider or taller view can see past the sky's edge (looking up in D-Day at 21:9, above the sky in a portrait window), so with `fill` a magenta clear becomes the level's fog colour, which the distant sky fades to. Only the colour sent to the graphics card changes; the game's own stays as it was.
+
+### Presets and looks
+
+The **Preset** (F1, Video) sets the picture settings at once. **Modern** is the defaults: Native resolution, Widescreen, 4x MSAA, 16x anisotropic filtering, the display's frame rate with smooth motion, no deflicker. **GameCube** draws as the original did: 640x448, Original (4:3), no MSAA, the textures filtered as the game asks (the game asks for 2x anisotropic filtering on its unpaletted textures, but they have no mipmaps, so on the GameCube as here it changes nothing), 60 frames a second without smooth motion, and the deflicker filter. The preset isn't kept: it shows the preset whose settings all match, or **Custom** once one of them is changed. MSAA, filtering and smooth motion still apply at the next start.
+
+The picture is scaled to the window, never stretched: a smaller one with sharp bilinear filtering (each pixel scaled by the largest whole factor that fits, then smoothed only at its edges, so at a whole ratio the pixels are exact squares), a bigger one averaged over each window pixel (so 3x or 4x the original on a 1080-line screen, or 2160 lines, is supersampling). The rest is applied in the same pass, after the game is done with the frame, so none of it changes what the game draws or sees (golden and parity runs check game memory, not pictures):
+
+- **Deflicker filter**: the vertical filter the game sets for its display copies (`GXSetCopyFilter`, GXNtsc480IntDf's 8, 8, 10, 12, 10, 8, 8: a quarter of the line above, half of the line, a quarter of the line below), in lines of the game's 448. The GameCube softened every frame this way; Aurora skipped it.
+- **Sharpening** (0 to 1): contrast-adaptive sharpening on each pixel's four neighbours (a source pixel apart when the picture is scaled up).
+- **Brightness** (0.5 to 2, 1 the game's own): a gamma, so black and white stay where they are.
+- **Look**, with **Look strength**: **Newsreel**, black and white with the grey scale of the intro movies (measured from their frames: neutral grey, blacks at about a tenth and whites at about four fifths), film grain, a dark edge, a flickering exposure, scratches and dust; **1940s print**, warm, faded colour; **War film**, drained, slightly cold colour, hard contrast and crushed blacks, with grain; **Vivid**, a touch more colour and contrast; **TV (2002)**, the GameCube on a TV of its day: the game's 448 scan lines, a horizontal blur and the deflicker filter. The film effects change 24 times a second. A look covers the whole picture, menus and HUD too: the HUD is drawn into the same frame.
+
+`--dump-presented` (for tests) makes `--dump-frames` and `--picture-updates` write the picture as presented to a window of `--window-size`'s size, all of this applied, instead of the game's frame.
 
 ### Sound
 
