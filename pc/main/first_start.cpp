@@ -21,7 +21,7 @@ namespace {
 
 constexpr float kGameWidth = 640.0f, kGameHeight = 448.0f;
 constexpr const char* kTitle = "CHOOSE HOW TO PLAY";
-constexpr const char* kFooter = "F1 CHANGES THESE, AND EVERY SETTING, AT ANY TIME";
+constexpr const char* kFooter = "THESE SETTINGS CAN BE CHANGED AT ANY TIME IN THE F1 MENU";
 constexpr const char* kSkip = "ESC: CHOOSE NEXT TIME";
 struct Choice {
   const char* name;
@@ -30,7 +30,7 @@ struct Choice {
   float y;  // the name's top in the game's 640x448
 };
 constexpr Choice kChoices[2] = {
-    {"MODERN", "SHARP WIDESCREEN PICTURE, HOLD TO CROUCH, NO LEAN", Experience::Modern, 168.0f},
+    {"MODERN", "WIDESCREEN, HOLD TO CROUCH, NO LEAN, CROSSHAIR ALWAYS", Experience::Modern, 168.0f},
     {"CLASSIC", "AS ON THE GAMECUBE: 4:3, TOGGLE CROUCH, LEAN", Experience::Classic, 238.0f},
 };
 constexpr float kTitleSize = 1.6f, kNameSize = 1.5f, kAboutSize = 1.0f;

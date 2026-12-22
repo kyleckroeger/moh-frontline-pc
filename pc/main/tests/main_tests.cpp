@@ -119,6 +119,9 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("crouch_mode", "hold"), std::string("hold"));
   CHECK_EQ(norm("crouch_mode", "press"), std::string());
   CHECK_EQ(std::string(SettingsModel::info("crouch_mode")->fallback), std::string("toggle"));
+  CHECK_EQ(norm("crosshair", "always"), std::string("always"));
+  CHECK_EQ(norm("crosshair", "sometimes"), std::string());
+  CHECK_EQ(std::string(SettingsModel::info("crosshair")->fallback), std::string("original"));
   CHECK_EQ(norm("scope_sensitivity", "2.5"), std::string());
   CHECK_EQ(std::string(SettingsModel::info("scope_sensitivity")->fallback), std::string("0.75"));
   CHECK_EQ(norm("master_volume", "40"), std::string("40"));
@@ -260,6 +263,7 @@ TEST_NAMED(settings_first_start, "settings.first_start_asks_once_and_sets_the_ch
       CHECK(!pc::experienceChosen(ini));  // a first start: asked
       CHECK_EQ(model.get("crouch_mode"), std::string("toggle"));  // the defaults until then
       CHECK_EQ(model.get("keyboard_layout"), std::string("classic"));
+      CHECK_EQ(model.get("crosshair"), std::string("original"));
       pc::chooseExperience(model, ini, experience);
       CHECK(pc::experienceChosen(ini));
     }
@@ -277,6 +281,7 @@ TEST_NAMED(settings_first_start, "settings.first_start_asks_once_and_sets_the_ch
     CHECK_EQ(model.get("hud"), std::string(modern ? "edges" : "center"));
     CHECK_EQ(model.get("crouch_mode"), std::string(modern ? "hold" : "toggle"));
     CHECK_EQ(model.get("keyboard_layout"), std::string(modern ? "nolean" : "classic"));
+    CHECK_EQ(model.get("crosshair"), std::string(modern ? "always" : "original"));
   }
 }
 

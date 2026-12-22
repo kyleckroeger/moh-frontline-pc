@@ -531,6 +531,8 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setKeyboardLayout(layout);
   } else if (key == "crouch_mode") {
     pc::setCrouchHold(value == "hold");
+  } else if (key == "crosshair") {
+    pc::setCrosshairAlways(value == "always");
   } else if (key == "button_prompts") {
     pc::PromptStyle style;
     if (pc::parsePromptStyle(value, &style)) {
@@ -833,6 +835,7 @@ int main(int argc, char** argv) {
   pc::parseKeyboardLayout(model.get("keyboard_layout"), &keyboardLayout);
   pc::setKeyboardLayout(keyboardLayout);
   pc::setCrouchHold(model.get("crouch_mode") == "hold");
+  pc::setCrosshairAlways(model.get("crosshair") == "always");
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
   // The Lean keys layout was removed: settings.ini's lean is read as classic (user_settings.cpp), and the keys it
   // moved go back to the defaults.

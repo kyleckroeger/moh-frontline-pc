@@ -159,6 +159,12 @@ std::vector<SettingInfo> makeInfos() {
        .choices = {{"toggle", "Toggle (original)", "One press crouches, the next stands up, as on the GameCube."},
                    {"hold", "Hold", "Crouched while the key is held. Let go and you stand once there's room."}},
        .fallback = "toggle"});
+  add({.key = "crosshair", .section = "Layout", .label = "Crosshair",
+       .help = "When the crosshair is on screen.", .type = SettingType::Choice,
+       .choices = {{"original", "While aiming (original)",
+                    "Shown while you aim, as on the GameCube. Choosing Easy for a new game shows it all the time."},
+                   {"always", "Always", "The crosshair stays on screen, hidden while you reload."}},
+       .fallback = "original"});
   return list;
 }
 
@@ -411,9 +417,11 @@ bool experienceChosen(const Settings& ini) {
 
 const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience) {
   static const std::vector<std::pair<const char*, const char*>> modern = {
-      {"preset", "modern"}, {"hud", "edges"}, {"crouch_mode", "hold"}, {"keyboard_layout", "nolean"}};
+      {"preset", "modern"}, {"hud", "edges"}, {"crouch_mode", "hold"}, {"keyboard_layout", "nolean"},
+      {"crosshair", "always"}};
   static const std::vector<std::pair<const char*, const char*>> classic = {
-      {"preset", "gamecube"}, {"hud", "center"}, {"crouch_mode", "toggle"}, {"keyboard_layout", "classic"}};
+      {"preset", "gamecube"}, {"hud", "center"}, {"crouch_mode", "toggle"}, {"keyboard_layout", "classic"},
+      {"crosshair", "original"}};
   return experience == Experience::Modern ? modern : classic;
 }
 

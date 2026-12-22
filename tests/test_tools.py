@@ -261,6 +261,13 @@ class LevelSmoke(unittest.TestCase):
             level_smoke.level_id("2_4")
         self.assertEqual(len(level_smoke.CAMPAIGN), 19)
 
+    def test_crosshair_state_from_the_log(self):
+        line = "crosshair: the game's own on (difficulty 1, locked), the setting While aiming (original)"
+        self.assertEqual(level_smoke.crosshair_state(["x", line]), {"on": True, "difficulty": 1, "locked": True})
+        off = "crosshair: the game's own off (while aiming) (difficulty 2, not locked), the setting Always"
+        self.assertEqual(level_smoke.crosshair_state([off]), {"on": False, "difficulty": 2, "locked": False})
+        self.assertIsNone(level_smoke.crosshair_state(["nothing"]))
+
     def test_press_script_is_in_frame_order(self):
         frames = [int(p.split(":")[0].split("-")[0]) for p in level_smoke.press_script(2000).split(",")]
         self.assertEqual(frames, sorted(frames))

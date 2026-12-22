@@ -39,6 +39,8 @@ Number keys: 1 rifle, submachine gun or machine gun, 2 pistol, 3 sniper rifle, s
 Lean (F1, Controls): Lean (classic) leans round corners when you strafe while aiming, as on the GameCube.
 No lean: while aiming you walk forward, back and to the sides, as when not aiming; nothing leans.
 Crouch (F1, Controls): Toggle (original), a press crouches and the next stands; or Hold, crouched while held.
+Crosshair (F1, Controls): While aiming (original), as on the GameCube, where choosing Easy for a new game shows
+it when not aiming too; or Always. Either way it hides while reloading.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
 Or the mouse: point at an item, left-click to accept, right-click to go back, the wheel to scroll. An item
@@ -55,8 +57,9 @@ Version 1 is for the keyboard and mouse; controllers aren't supported yet.
 Settings (F1)
 -------------
 
-The first start asks how to play: Modern (sharp widescreen picture, hold to crouch, no lean) or Classic (as on
-the GameCube: 4:3, toggle crouch, lean). F1 changes any of it later. Esc asks again at the next start.
+The first start asks how to play: Modern (sharp widescreen picture, hold to crouch, no lean, crosshair always)
+or Classic (as on the GameCube: 4:3, toggle crouch, lean, crosshair as the game shows it). F1 changes any of
+it later. Esc asks again at the next start.
 Video: pause when the window loses focus, a preset (Modern, or GameCube: 640x448, 4:3, 60 frames a second, as the
 original drew), resolution (Native is recommended), full screen, VSync, frame limit, smooth motion, motion blur (the
 view blurred as it turns, the weapon and HUD sharp; off by default), frame rate counter (on by default),

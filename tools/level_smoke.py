@@ -89,6 +89,17 @@ def level_id(text):
     raise argparse.ArgumentTypeError("not a level: %s" % text)
 
 
+def crosshair_state(lines):
+    """The game's crosshair status as the player's crosshair was first drawn (the port's "crosshair:" log line):
+    {"on", "difficulty", "locked"}, or None. A level started with --level is on Easy, the shell's default, with what
+    choosing Easy does: its crosshair shown when not aiming (on)."""
+    for l in lines:
+        m = re.match(r"crosshair: the game's own (on|off).*\(difficulty (\d+), (locked|not locked)\)", l.strip())
+        if m:
+            return {"on": m.group(1) == "on", "difficulty": int(m.group(2)), "locked": m.group(3) == "locked"}
+    return None
+
+
 def windows_path(path):
     return subprocess.run(["wslpath", "-w", path], capture_output=True, text=True, check=True).stdout.strip()
 
@@ -438,6 +449,7 @@ def run_level(args, level, presses, run=None, extra=(), with_level=True, templat
             stall = {"what": l, "symbols": symbolise(args.exe_wsl, offsets[:16])}
             break
     result["stall"] = stall
+    result["crosshair"] = crosshair_state(lines)
     counts = {}
     for l in lines:
         s = l.strip()

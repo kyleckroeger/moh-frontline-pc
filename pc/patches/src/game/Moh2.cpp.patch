@@ -284,7 +284,7 @@
          RCMP_Initialize();
          sprintf(name, "data\\Movies\\ealogo%s.mpc", g_Shell.Get_LanguageSuffix());
          RCMP_PlayMovie(name, false);
-@@ -668,6 +808,19 @@
+@@ -668,6 +808,23 @@
      g_Shell.TurnShellOn();
      g_inputMgr.SetKeymap(0, g_config_keymap);
      g_uiGameState |= 2;
@@ -295,6 +295,10 @@
 +        g_Shell.Set_currentStage(pcStage);
 +        g_Shell.m_flag218_20 = 1;
 +        g_Shell.m_flag218_40 = 1;
++        // The difficulty screen's choice (GameMessage.cpp's message 110), which the menus always ask for before a
++        // mission's first level: the difficulty kept (Easy, the shell's default, or the one carried), and what
++        // choosing it does, Easy's crosshair when not aiming. Nothing changes once a difficulty is locked in.
++        g_Shell.Set_currentDifficulty(g_Shell.Get_currentDifficulty());
 +        g_Shell.m_difficultyLocked = 1;
 +        g_FinalSinglePlayerController = 0;
 +        if (pcStage > 1)
@@ -304,7 +308,7 @@
      while (true) {
          float delta = GetFrameDelta();
          g_frameNum++;
-@@ -678,6 +831,7 @@
+@@ -678,6 +835,7 @@
          unsigned int ticks = delta;
          g_Shell.ShellUpdate(ticks);
          g_Shell.ShellDraw(ticks);
@@ -312,7 +316,7 @@
          UpdateREAL();
          SoundSync();
          g_mainTime += OSGetTick();
-@@ -715,6 +869,24 @@
+@@ -715,6 +873,24 @@
              g_ProfileBins[0].m_time += OSGetTick();
              g_ProfileBins[0].m_count++;
              PROFILE_UPDATE();

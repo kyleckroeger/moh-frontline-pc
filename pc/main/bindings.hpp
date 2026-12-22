@@ -84,6 +84,8 @@ void setKeyboardLayout(int layout);
 // are still at its defaults (use F, melee V, grenade G, level the view unbound) go back to the defaults; keys the
 // player chose stay. bindings.ini is written, without the lean keys.
 void migrateLeanKeys();
+// The Crosshair setting (crosshair): always, or the game's own choice (pcCrosshairAlways, pc/input.h).
+void setCrosshairAlways(bool always);
 // The crouch setting (crouch_mode): hold, or toggle as the game does (pcCrouchHold, pc/input.h).
 void setCrouchHold(bool hold);
 

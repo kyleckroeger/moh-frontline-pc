@@ -875,6 +875,26 @@ extern "C" int pcCrouchHold(void) { return pc::g_crouchHold.load() ? 1 : 0; }
 
 namespace pc {
 namespace {
+std::atomic_bool g_crosshairAlways{false};
+int g_crosshairNoted = -1;  // the last status, difficulty and lock logged (game thread)
+}  // namespace
+void setCrosshairAlways(bool always) { g_crosshairAlways = always; }
+}  // namespace pc
+
+extern "C" int pcCrosshairAlways(void) { return pc::g_crosshairAlways.load() ? 1 : 0; }
+
+extern "C" void pcNoteCrosshair(int status, int difficulty, int locked) {
+  const int noted = (status & 0xff) | (difficulty & 0xff) << 8 | (locked != 0) << 16;
+  if (noted != pc::g_crosshairNoted) {
+    pc::g_crosshairNoted = noted;
+    std::fprintf(stderr, "crosshair: the game's own %s (difficulty %d, %s), the setting %s\n",
+                 status != 0 ? "on" : "off (while aiming)", difficulty, locked != 0 ? "locked" : "not locked",
+                 pc::g_crosshairAlways.load() ? "Always" : "While aiming (original)");
+  }
+}
+
+namespace pc {
+namespace {
 // The menu actions newly pressed (their keys held and not waiting to be let go), and the left mouse button, for the
 // port's own questions (quit_game.hpp, first_start.hpp). g_lock held.
 void menuPresses(const bool now[kInputs], QuitConfirmKeys* keys) {

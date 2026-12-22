@@ -41,6 +41,14 @@ int pcKeyboardLayout(void);
  * 1 hold (crouched while the keyboard's crouch key is held, CPlayerObject::
  * BeginUpdate). Toggle changes nothing in the game. */
 int pcCrouchHold(void);
+/* The Crosshair setting: 1 Always (the weapon's crosshair shown when not
+ * aiming too, as the game shows it on Easy), 0 While aiming (original: the
+ * game's own choice, CShellMenu::GetCrosshairStatus, which choosing Easy turns
+ * on). Original changes nothing in the game. */
+int pcCrosshairAlways(void);
+/* The game's crosshair status, difficulty and difficulty lock, as the player's
+ * crosshair is drawn: logged when they change. */
+void pcNoteCrosshair(int status, int difficulty, int locked);
 /* The keyboard's crouch key (the game's key 12) held at the last input update,
  * in play; 0 otherwise (menus, pause, the settings open). */
 int PCCrouchHeld(void);
