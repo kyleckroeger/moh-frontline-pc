@@ -37,7 +37,7 @@ Number keys: 1 rifle, submachine gun or machine gun, 2 pistol, 3 sniper rifle, s
 4 grenades; press again for the next one of that kind.
 
 Lean (F1, Controls): Lean (classic) leans round corners when you strafe while aiming, as on the GameCube.
-No lean: strafing while aiming steps, and nothing leans.
+No lean: while aiming you walk forward, back and to the sides, as when not aiming; nothing leans.
 Crouch (F1, Controls): Toggle (original), a press crouches and the next stands; or Hold, crouched while held.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.

@@ -197,14 +197,14 @@ Each line is an action and its keys, up to two, separated by commas; an empty ri
 
 #### Lean
 
-The GameCube game leans round corners when you strafe while aiming: the player stays where aiming began and the strafe peeks left or right, springing back when let go. The Lean setting (F1, Controls, beside Crouch, or `keyboard_layout` in `settings.ini`) picks what the keyboard does there:
+The GameCube game holds the player still while aiming: strafing leans round corners (the player stays where aiming began and the strafe peeks left or right, springing back when let go), and forward and back rise from a crouch or duck. The Lean setting (F1, Controls, beside Crouch, or `keyboard_layout` in `settings.ini`) picks what the keyboard does there:
 
-| Lean | Strafing while aiming |
+| Lean | Moving while aiming |
 |---|---|
-| Lean (classic) (`classic`, the default) | leans, as on the GameCube |
-| No lean (`nolean`) | steps, as when not aiming; nothing leans |
+| Lean (classic) (`classic`, the default) | strafing leans and forward and back rise or duck, as on the GameCube |
+| No lean (`nolean`) | walks forward, back and to the sides at the game's walking speeds (a quarter of them crouched), as when not aiming; nothing leans, rises or ducks |
 
-Classic changes nothing in the game. No lean changes only the player's sideways movement while aiming on foot. The keys are the same in both. The game's own controller layout (Options, Controller) is a separate setting and stays as it is. An earlier version had a third layout, Lean keys (`lean`: Q and E leaned, use on F, melee on V, the grenade on G); a `settings.ini` with it starts as Classic, and the keys it moved that are still where it put them go back to the defaults (keys you chose yourself stay).
+Classic changes nothing in the game. No lean changes only the player's movement while aiming on foot (the game has no speed of its own for moving while aiming, so it is the walking one). The keys are the same in both. The game's own controller layout (Options, Controller) is a separate setting and stays as it is. An earlier version had a third layout, Lean keys (`lean`: Q and E leaned, use on F, melee on V, the grenade on G); a `settings.ini` with it starts as Classic, and the keys it moved that are still where it put them go back to the defaults (keys you chose yourself stay).
 
 #### Crouch
 
@@ -246,7 +246,7 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | `aim_sensitivity` | 0.05 to 2 | how far the mouse turns while aiming, times its turn when not aiming (1 by default: the same) |
 | `scope_sensitivity` | 0.05 to 2 | the same through a sniper scope, at any zoom (1 by default) |
 | `invert_mouse` | `on`, `off` | the mouse alone; the game's own Invert look flips it too |
-| `keyboard_layout` | `classic`, `nolean` | Lean: strafing while aiming leans, as on the GameCube (the default), or steps |
+| `keyboard_layout` | `classic`, `nolean` | Lean: while aiming, strafing leans, as on the GameCube (the default), or the player walks (`nolean`) |
 | `crouch_mode` | `toggle`, `hold` | the crouch key toggles, as on the GameCube (the default), or crouches while held |
 | `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
 | `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |

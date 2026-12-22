@@ -148,8 +148,9 @@ std::vector<SettingInfo> makeInfos() {
   // settings.ini's keyboard_layout: lean (the Lean keys layout, removed) is read as classic (main.cpp moves its keys
   // back).
   add({.key = "keyboard_layout", .section = "Layout", .label = "Lean",
-       .help = "What strafing while aiming does. Lean (classic): as on the GameCube, it leans round a corner, the "
-               "player held where aiming began. No lean: it steps, as when not aiming, and nothing leans.",
+       .help = "What moving while aiming does. Lean (classic): as on the GameCube, strafing leans round a corner, the "
+               "player held where aiming began. No lean: you walk forward, back and to the sides as when not "
+               "aiming, and nothing leans.",
        .type = SettingType::Choice, .choices = {{"classic", "Lean (classic)"}, {"nolean", "No lean"}},
        .fallback = "classic"});
   add({.key = "crouch_mode", .section = "Layout", .label = "Crouch",

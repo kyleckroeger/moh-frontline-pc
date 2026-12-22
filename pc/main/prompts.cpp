@@ -422,7 +422,7 @@ std::string cardHeading() {
 std::string cardFooter() {
   const int layout = keyboardLayout();
   const char* lean =
-      layout == PC_LAYOUT_NO_LEAN ? "Aiming, strafe steps; no lean." : "Aim and strafe to lean round corners.";
+      layout == PC_LAYOUT_NO_LEAN ? "Aiming, you walk; no lean." : "Aim and strafe to lean round corners.";
   return std::string{lean} + " Lean and keys: Settings (F1), Controls.";
 }
 
