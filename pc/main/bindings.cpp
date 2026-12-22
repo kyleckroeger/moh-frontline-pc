@@ -12,6 +12,7 @@
 #include "bindings.hpp"
 #include "menu_mouse.hpp"
 #include "parity.hpp"
+#include "screen_skip.hpp"
 #include "settings.hpp"
 
 #include <SDL3/SDL_events.h>
@@ -723,6 +724,7 @@ void hearInput(int input) {
 
 void initBindings() {
   g_real = true;
+  setScreenSkip(true);  // real play: scripted runs see every screen
   SDL_AddEventWatch(watchEvents, nullptr);
 }
 
@@ -861,6 +863,10 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
     mouse = {down(kMouse), down(kMouse + 1), down(kMouse + 3), down(kWheelUp), down(kWheelDown), g_blocked.load()};
   }
   if (const int key = menuMouseUpdate(context, mouse); key >= 0) {
+    out->down[key] = 1;
+    any = true;
+  }
+  if (const int key = screenSkipKey(context); key >= 0) {  // screens a keyboard player goes past
     out->down[key] = 1;
     any = true;
   }

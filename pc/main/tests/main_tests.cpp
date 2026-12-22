@@ -5,6 +5,10 @@
 #include "../bindings.hpp"
 #include "../keycaps.hpp"
 #include "../prompts.hpp"
+#include "../screen_skip.hpp"
+
+#include <pc/input.h>
+#include <pc/screen_skip.h>
 #include "../page_prompts.hpp"
 #include "../settings.hpp"
 #include "../user_settings.hpp"
@@ -421,6 +425,38 @@ TEST_NAMED(page_prompts, "prompts.journal_buttons_painted_over") {
     }
   }
   CHECK(dark > 1500);
+}
+
+TEST_NAMED(screen_skip, "screen_skip.presses_a_through_the_new_game_layout_pick") {
+  pc::setPromptStyle(pc::PromptStyle::Keyboard);
+  pc::setScreenSkip(true);
+  const auto taps = [](int updates, int context) {
+    std::vector<int> at;
+    for (int i = 1; i <= updates; ++i) {
+      if (pc::screenSkipKey(context) == 128) {
+        at.push_back(i);
+      }
+    }
+    return at;
+  };
+  CHECK(taps(20, PC_INPUT_MENU).empty());  // no screen to skip
+  pcScreenActivated(0, 39);
+  CHECK((taps(10, PC_INPUT_MENU) == std::vector<int>{3, 7}));  // pick, then confirm
+  pcScreenActivated(0, 10);  // it moved on: no more presses
+  CHECK(taps(100, PC_INPUT_MENU).empty());
+  pcScreenActivated(0, 39);
+  CHECK((taps(40, PC_INPUT_MENU) == std::vector<int>{3, 7, 37}));  // still there: once more, later
+  pcScreenActivated(0, 38);
+  pc::setPromptStyle(pc::PromptStyle::GameCube);  // a controller player sees the screen
+  pcScreenActivated(0, 39);
+  CHECK(taps(40, PC_INPUT_MENU).empty());
+  pcScreenActivated(0, 38);
+  pc::setPromptStyle(pc::PromptStyle::Keyboard);
+  pc::setScreenSkip(false);  // scripted runs
+  pcScreenActivated(0, 39);
+  CHECK(taps(40, PC_INPUT_MENU).empty());
+  pcScreenActivated(0, 38);
+  pc::setPromptStyle(pc::PromptStyle::Automatic);
 }
 
 TEST_NAMED(keycaps_draw, "keycaps.draw_and_encode") {

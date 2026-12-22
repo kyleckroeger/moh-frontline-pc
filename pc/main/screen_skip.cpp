@@ -1,0 +1,65 @@
+#include "screen_skip.hpp"
+
+#include "prompts.hpp"
+
+#include <pc/input.h>
+#include <pc/screen_skip.h>
+
+#include <atomic>
+
+namespace pc {
+namespace {
+
+constexpr unsigned kShell = 0;
+constexpr unsigned kConfigPick = 39;  // ConfigPick_NewGame.SCR (isShellGroup.cpp's list)
+constexpr int kAcceptKey = 128;       // the input manager's A in menus (bindings.cpp's [menu] accept)
+
+// The input updates after the screen became current at which A is pressed: the pick, then the confirmation, each a
+// single update's tap with updates between, as a quick player gives them. If the screen is still current after
+// them (a press the screen wasn't ready for), one more tap now and then until it moves on.
+constexpr int kTaps[] = {3, 7};
+constexpr int kRetryEvery = 30;
+constexpr int kRetriesMost = 6;
+
+std::atomic_bool g_on{false};
+std::atomic_bool g_activated{false};  // the screen was made current since the last input update
+std::atomic_bool g_current{false};    // and is still the current screen
+int g_updates = -1;                   // input updates since, while it is current (input thread)
+
+}  // namespace
+
+void setScreenSkip(bool on) { g_on = on; }
+
+int screenSkipKey(int context) {
+  if (g_activated.exchange(false)) {
+    g_updates = 0;
+  }
+  if (!g_current.load() || g_updates < 0) {
+    g_updates = -1;
+    return -1;
+  }
+  const int at = ++g_updates;
+  if (!g_on.load() || context != PC_INPUT_MENU || !keyboardPrompts()) {
+    return -1;
+  }
+  for (int tap : kTaps) {
+    if (at == tap) {
+      return kAcceptKey;
+    }
+  }
+  const int last = kTaps[sizeof(kTaps) / sizeof(kTaps[0]) - 1];
+  if (at > last && (at - last) % kRetryEvery == 0 && (at - last) / kRetryEvery <= kRetriesMost) {
+    return kAcceptKey;
+  }
+  return -1;
+}
+
+}  // namespace pc
+
+extern "C" void pcScreenActivated(u32 group, u32 id) {
+  const bool pick = group == pc::kShell && id == pc::kConfigPick;
+  pc::g_current = pick;
+  if (pick) {
+    pc::g_activated = true;
+  }
+}
