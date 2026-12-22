@@ -77,6 +77,13 @@ void restoreCheatFlags(unsigned flags) {
   }
 }
 
+void rebootCheats() {
+  g_requests = 0;
+  g_levelWanted = 0;
+  g_confirm = false;
+  g_status.clear();
+}
+
 void drawCheatsPage() {
   const bool inLevel = bindingsContext() == PC_INPUT_PLAY;
   ImGui::PushStyleColor(ImGuiCol_Text, kDim);

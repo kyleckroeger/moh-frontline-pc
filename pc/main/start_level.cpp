@@ -61,7 +61,10 @@ bool parseLevel(const std::string& text, int* mission, int* stage) {
   return false;
 }
 
-void initStartLevel(const Options& options) {
+void initStartLevel(const Options& options, bool restarted) {
+  g_mission = -1;
+  g_stage = 0;
+  g_started = false;
   g_updates = restartCounters().levelUpdates;  // a test run counts on across a level's end
   if (const int n = restartLevel(); n >= 1 && n <= kCampaignLevels) {  // the settings overlay's level select
     g_mission = kCampaign[n - 1].mission;
@@ -77,7 +80,7 @@ void initStartLevel(const Options& options) {
   g_repeatEvery = options.repeatEvery;
   // A process the game started again (a level ended) goes on as the game says; with --repeat-every the events go
   // on in whatever level it plays.
-  if (!options.restartState.empty()) {
+  if (restarted) {
     g_started = g_repeatEvery != 0;
     return;
   }

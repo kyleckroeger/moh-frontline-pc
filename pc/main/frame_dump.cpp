@@ -159,6 +159,16 @@ void picturePadRead(unsigned boot, unsigned update) {
   }
 }
 
+void rebootPictureDump() {
+  if (g_armed && g_open.stream != 0) {
+    g_closed.push_back(g_open);
+  } else if (g_open.stream != 0) {
+    AuroraReadbackDestroyStream(g_open.stream);
+  }
+  g_open = Picture{};
+  g_armed = false;
+}
+
 void pictureCopy() {
   if (g_pictureUpdates.empty()) {
     return;

@@ -5,6 +5,7 @@
 #include <dolphin/arq.h>
 #include <pc/game_types.h>
 #include <pc/os.h>
+#include <pc/reboot.h>
 
 #include <algorithm>
 #include <vector>
@@ -69,5 +70,8 @@ void pcARQPostRequest(ARQRequest* request, u32 owner, u32 type, u32 priority, ui
 
 // The data is already copied; this stops the callback.
 void ARQRemoveRequest(ARQRequest* request) { take(request); }
+
+// pc/reboot.h: no requests (their interrupts were dropped).
+void pcARQReboot(void) { pending().clear(); }
 
 }  // extern "C"

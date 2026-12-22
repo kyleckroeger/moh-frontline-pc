@@ -124,8 +124,9 @@ void operator delete[](void*) noexcept __asm__("pcGameDeleteArray");
 #pragma clang section data=".gdata" bss=".gbss"
 #endif
 /* A static the port adds to game code (a PC patch's counter, say) is the port's, not the game's: PC_HOST_STATIC keeps
- * it out of .gdata and .gbss, so adding one never moves the game's globals. */
-#define PC_HOST_STATIC static __attribute__((section(".data")))
+ * it out of .gdata and .gbss, so adding one never moves the game's globals. They have a section of their own,
+ * .pchost, which the in-place restart puts back as the program found it, with the game's (pc/main/inplace_restart.cpp). */
+#define PC_HOST_STATIC static __attribute__((section(".pchost")))
 
 /* 32-bit pointer fields in loaded game data, as offsets from game memory, and the
  * byte order of loaded files (pc/game_types.h). */

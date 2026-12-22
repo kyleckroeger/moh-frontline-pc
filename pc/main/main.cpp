@@ -33,6 +33,9 @@
 #include "settings_overlay.hpp"
 #include "user_settings.hpp"
 #include "profiler.hpp"
+#include "cheats.hpp"
+#include "inplace_restart.hpp"
+#include "name_entry.hpp"
 #include "restart.hpp"
 #include "object_blend.hpp"
 #include "vertex_blend.hpp"
@@ -236,6 +239,33 @@ int presentRate(SDL_Window* window, int fps) {
   }
   const SDL_DisplayMode* mode = window != nullptr ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)) : nullptr;
   return mode != nullptr && mode->refresh_rate > 0.0f ? static_cast<int>(std::lround(mode->refresh_rate)) : 60;
+}
+
+// The in-place restart (inplace_restart.hpp): the SDK and game memory are back as the program found them; the port's
+// state that follows the game goes back to how a new process has it once main() has set it up. The frame Aurora began
+// for the game stays begun: the program's first frame goes on in it, over the last picture.
+void rebootHost() {
+  std::fprintf(stderr, "frame %d: the game's program starts again in place\n", g_frames);
+  g_black = true;  // as VI's (pcVIReboot)
+  pc::initStartLevel(g_options, true);
+  if (!pc::rebootParity(g_options)) {
+    quit(2);
+  }
+  pc::rebootWidePass();  // first: it turns draws back on if the game stopped mid-pass
+  pc::rebootSmoothView();
+  pc::rebootMouse();  // after the smooth view's
+  pc::rebootDrawTags();
+  pc::rebootVertexBlend();
+  pc::rebootMenuMouse();
+  pc::rebootKeyboardPad();
+  pc::rebootBindings();
+  pc::rebootNameEntry();
+  pc::rebootPauseSettings();
+  pc::rebootScreenSkip();
+  pc::rebootPrompts();
+  pc::rebootCheats();
+  pc::rebootPictureDump();
+  pc::rebootWidescreen();
 }
 
 bool g_interactive = false;  // a player's run: dialogs may open
@@ -590,7 +620,7 @@ int main(int argc, char** argv) {
   pc::setRestartHandover(g_options.restartHandover);
   g_frames = pc::restartCounters().frames;  // a test run's frames go on across a level's end
   pcOSSetResetHook(pc::resetGame);
-  pc::initStartLevel(g_options);
+  pc::initStartLevel(g_options, !g_options.restartState.empty());
   if (!pc::initParity(g_options, !g_options.restartState.empty())) {
     quit(2);
   }
@@ -705,5 +735,7 @@ int main(int argc, char** argv) {
   pcGXSetCopyHook(onDisplayCopy);
   pumpEvents();
   beginFrame();
-  quit(pcGameMain());
+  pc::setRestartInPlace(g_options.restartInPlace);
+  pc::setRebootHost(rebootHost);
+  quit(pc::runGame(pcGameMain));
 }

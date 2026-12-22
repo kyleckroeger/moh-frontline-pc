@@ -146,6 +146,19 @@ void startTimer(Alarms& a) {
 
 }  // namespace
 
+// pcOSReboot: no alarms. The timer thread stays (real time); in lockstep its clock is registered again on first use.
+void pc::os::rebootAlarms() {
+  Alarms& a = state();
+  a.alarms.clear();
+  a.queue.clear();
+  a.nextOrder = 0;
+  a.decrementerPending = false;
+  if (sys().lockstep) {
+    a.timerStarted = false;
+  }
+  a.timer.notify_all();
+}
+
 extern "C" void OSInitAlarm(void) {
   Lock lk = enter("OSInitAlarm");
   startTimer(state());

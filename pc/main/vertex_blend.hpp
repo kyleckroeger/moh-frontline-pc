@@ -21,6 +21,11 @@ struct VertexBlendCounts {
 
 // Turns vertex blending on. measure: work out the judder numbers (judder below) every frame.
 void initVertexBlend(bool measure);
+// An in-place restart (inplace_restart.hpp), the game stopped: the game thread's particle corners, particle step and
+// lights seen (by their game addresses) go back to none, as in a new process. The render worker's matching state is
+// dropped by the render worker itself at the new boot's first frame (FrameInfo::boot); its ids keep counting, as
+// Aurora knows them.
+void rebootVertexBlend();
 
 // Render worker, from the block hook after planObjectBlend: works out how to move the frame's vertices from the frame
 // before's, or from the places the game gave them (AuroraSetVertexFrom). cut: the object plan's BlendCut; nothing is

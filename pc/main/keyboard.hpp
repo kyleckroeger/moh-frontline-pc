@@ -7,6 +7,11 @@
 namespace pc {
 void updateKeyboardPad(int frame);
 
+// An in-place restart (inplace_restart.hpp): no scripted mouse motion or pointer move made yet, as in a new process,
+// which makes every one up to the frame count at its first update (the count goes on across a restart). The script
+// stays.
+void rebootKeyboardPad();
+
 // Buttons to press at given frames, as FRAME:BUTTON,... (the --press option),
 // or held through a range of frames as FROM-TO:BUTTON,
 // keys and mouse buttons as FRAME:key=NAME (bindings.ini's names), and mouse

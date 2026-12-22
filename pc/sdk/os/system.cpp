@@ -16,6 +16,8 @@ std::atomic<u32> g_soundMode{OS_SOUND_MODE_STEREO};  // the GameCube's default
 void (*g_resetHook)(void) = nullptr;
 }  // namespace
 
+void pc::os::rebootSystem() { g_soundMode = OS_SOUND_MODE_STEREO; }
+
 extern "C" {
 
 // --- Reset ------------------------------------------------------------------

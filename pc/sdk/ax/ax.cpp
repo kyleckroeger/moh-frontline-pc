@@ -28,6 +28,7 @@
 #include <dolphin/os.h>
 #include <pc/ax.h>
 #include <pc/os.h>
+#include <pc/reboot.h>
 
 #include <algorithm>
 #include <array>
@@ -104,7 +105,8 @@ OSTime lockstepDue;  // lockstep (pc/os.h): when the next frame is due, in game 
 constexpr OSTime kFrameTicks = 160 * 1686 * (static_cast<OSTime>(OS_TIMER_CLOCK) / 1000) / 54000;
 static_assert(kFrameTicks == 202320);
 
-std::once_flag clockStarted;
+bool clockStarted = false;  // this start of the program's (AXInit)
+bool clockThread = false;   // the real-time frame clock's host thread exists (it stays across pcAXReboot)
 
 class NoInterrupts {
  public:
@@ -499,15 +501,47 @@ void AXInit(void) {
     running = true;
   }
   forgetDriver();
-  std::call_once(clockStarted, [] {
-    if (pcOSIsLockstep()) {
-      lockstepDue = OSGetTime() + kFrameTicks;
-      pcOSAddLockstepClock(lockstepClockDue, lockstepClockFire);
-      return;
-    }
+  if (clockStarted) {
+    return;
+  }
+  clockStarted = true;
+  if (pcOSIsLockstep()) {
+    const std::lock_guard lock(clockLock);
+    lockstepDue = OSGetTime() + kFrameTicks;
+    pcOSAddLockstepClock(lockstepClockDue, lockstepClockFire);
+  } else if (!clockThread) {
+    clockThread = true;
     due = Clock::now() + kFrame;
     std::thread(frameClock).detach();
-  });
+  }
+}
+
+// pc/reboot.h: as before the program's first AX call. The real-time frame clock goes on, with nothing to mix until
+// AXInit runs again.
+void pcAXReboot(void) {
+  running = false;
+  auxCallback = nullptr;
+  auxContext = nullptr;
+  std::memset(voices, 0, sizeof voices);
+  std::memset(dsp, 0, sizeof dsp);
+  std::memset(stackHead, 0, sizeof stackHead);
+  std::memset(stackTail, 0, sizeof stackTail);
+  mixer = {};
+  resetAux();
+  outputMode = 0;
+  startedAt = {};
+  firstStart = {};
+  framesMixed = 0;
+  startsAfter = {};
+  startPhase = -1;
+  frameAt = 0;
+  postedAt = 0;
+  const std::lock_guard lock(clockLock);
+  frame = Frame::Idle;  // a frame posted before the restart was dropped with the pending interrupts
+  frameOver.notify_one();
+  driverReports = false;
+  lockstepDue = 0;
+  clockStarted = false;
 }
 
 void AXQuit(void) {

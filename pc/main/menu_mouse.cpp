@@ -1541,6 +1541,29 @@ void initMenuMouse(SDL_Window* window, bool scripted) {
   }
 }
 
+void rebootMenuMouse() {
+  g_building = {};
+  g_frame = {};
+  g_frameAge = 0;
+  g_open.clear();
+  g_logged.clear();
+  {
+    std::lock_guard lock{g_lock};
+    g_x = g_y = -1.0f;  // unknown until the pointer moves; a script's pointer=X/Y moves are made again (keyboard.cpp)
+    g_moves = 0;
+  }
+  g_seenMoves = 0;
+  std::fill(std::begin(g_previous), std::end(g_previous), false);
+  g_seek = {};
+  g_under = {};
+  g_padUpDown = 0;
+  g_padLeftRight = 0;
+  g_pressKey = -1;
+  g_unreachable.clear();
+  std::lock_guard lock{g_outlineLock};
+  g_outlines.clear();
+}
+
 void useScriptedMenuPointer() { g_scriptPoints = true; }
 
 void setScriptedMenuPointer(float x, float y) {

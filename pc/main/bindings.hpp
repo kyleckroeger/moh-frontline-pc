@@ -16,6 +16,10 @@ void loadBindings(const std::string& userDir);
 
 // Starts following the real keyboard and mouse buttons: not with --press, whose keys replace them.
 void initBindings();
+// An in-place restart (inplace_restart.hpp): no input held, latched or waiting (wheel notches), and the game's
+// context back to the menus with nothing suppressed, as in a new process, which hears only keys pressed after it
+// starts. The bindings, the layout, crouch, the scripted keys and the overlay's blocking and listening stay.
+void rebootBindings();
 
 // A --press item FRAME:key=NAME: NAME (a key or mouse button, as in bindings.ini) held for the frames a scripted
 // press lasts. False if NAME is no key.

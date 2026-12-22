@@ -124,6 +124,12 @@ extern "C" void pcOSStopStallReports(void) { g_stallReports = false; }
 
 extern "C" BOOL pcOSIsLockstep(void) { return g_on.load(); }
 
+// pcOSReboot: game time from its start again, and no clocks until the program's first uses register them.
+void pc::os::rebootLockstep() {
+  g_now.store(kStart, std::memory_order_relaxed);
+  g_clocks.clear();
+}
+
 void pc::os::addLockstepClock(OSTime (*due)(), void (*fire)()) { g_clocks.push_back({due, fire}); }
 
 extern "C" void pcOSAddLockstepClock(OSTime (*due)(void), void (*fire)(void)) {

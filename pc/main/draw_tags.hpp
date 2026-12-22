@@ -21,6 +21,11 @@ struct DrawTagCounts {
 // Turns the hooks and Aurora's block table on. log: write each frame's block statistics there, and at exit
 // their distributions (empty: none). latency: print a summary every 5 seconds.
 void initDrawTags(const std::string& log, bool latency);
+// An in-place restart (inplace_restart.hpp), the game stopped: the game thread's tables (packets, draws and matrix
+// caches by their game addresses, which the new boot uses again) and the counts for the next frame are emptied, as in
+// a new process. The render worker's statistics and --block-log go on: frames of the two boots are never measured
+// against each other (FrameInfo::boot).
+void rebootDrawTags();
 
 // Game thread, as the frame is handed to Aurora: this frame's counts, which start again from zero.
 DrawTagCounts takeDrawTagCounts();

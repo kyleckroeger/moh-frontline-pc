@@ -67,6 +67,13 @@ int which(const char* text) {
 
 bool shown() { return g_enabled && g_age <= 2 && g_last.complete(); }
 
+// The runs with a box: their bytes, the box and the line width. A few, the latest last.
+struct BoxedRun {
+  std::string bytes;
+  float box[5];
+};
+std::vector<BoxedRun> g_boxed;
+
 }  // namespace
 
 void initPauseSettings(bool scripted) {
@@ -75,6 +82,15 @@ void initPauseSettings(bool scripted) {
   if (std::getenv("PC_MENU_MOUSE_LOG") != nullptr) {
     std::fprintf(stderr, "pause settings: %s\n", g_enabled ? "on" : "off (scripted)");
   }
+}
+
+void rebootPauseSettings() {
+  g_building = {};
+  g_last = {};
+  g_age = 99;
+  g_selected = false;
+  g_shown = false;
+  g_boxed.clear();
 }
 
 bool pauseSettingsShown() { return g_shown.load(std::memory_order_relaxed); }
@@ -129,15 +145,6 @@ extern "C" BOOL pcPauseSettingsItem(const char* text, const f32 rect[4], f32 wid
   addMenuExtraText(item->x, item->y, item->x + width, item->y + height, settled, "SETTINGS", g_selected);
   return TRUE;
 }
-
-namespace {
-// The runs with a box: their bytes, the box and the line width. A few, the latest last.
-struct BoxedRun {
-  std::string bytes;
-  float box[5];
-};
-std::vector<BoxedRun> g_boxed;
-}  // namespace
 
 extern "C" void pcFontBoxRun(const void* run, unsigned size, const f32 box[4], f32 line) {
   if (g_boxed.size() >= 8) {

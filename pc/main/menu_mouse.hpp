@@ -8,6 +8,10 @@ namespace pc {
 
 // window: the game's window (null for none). scripted: --press drives the game, and the pointer is the script's.
 void initMenuMouse(SDL_Window* window, bool scripted);
+// An in-place restart (inplace_restart.hpp): the screens drawn, the controls (in game memory, used again by the new
+// boot), the pointer's place, the buttons held, the highlight being moved and the item pointed at are forgotten, as
+// in a new process. The pictures and shapes decoded from the disc's files (by name) stay, and so does the setup.
+void rebootMenuMouse();
 
 // --press's FRAME:pointer=X/Y: the pointer moves there, in the game's 640x448. A script's clicks and wheel work in
 // menus only if it has such an item (useScriptedMenuPointer, as it is read), so scripts that use Mouse1 and the wheel

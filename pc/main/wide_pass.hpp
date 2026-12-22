@@ -9,6 +9,10 @@ namespace pc {
 void initWidePass(bool enabled);
 // The same, from the settings overlay.
 void setWidePass(bool enabled);
+// An in-place restart (inplace_restart.hpp): no pass under way, the shadow of game memory taken whole again at the
+// next pass, and the frame's statistics and noted anchors gone, as in a new process. Whether the pass is on (the
+// setting) and whether game memory is write-watched stay; so do the shadow's memory and --wide-stats' file.
+void rebootWidePass();
 
 // What the pass did this frame (--wide-stats).
 struct WidePassStats {

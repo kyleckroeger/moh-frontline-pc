@@ -29,20 +29,29 @@ std::atomic_bool g_loaded{false};     // it was loaded, and no other screen has 
 int g_heldUpdates = 0;                // input updates the picture has been held for (input thread)
 constexpr int kHoldMost = 600;        // never longer than 10 seconds
 int g_updates = -1;                   // input updates since, while it is current (input thread)
+bool g_holdingLogged = false;         // what the log last said: holding or not
 
 }  // namespace
 
 void setScreenSkip(bool on) { g_on = on; }
+
+void rebootScreenSkip() {
+  g_activated = false;
+  g_current = false;
+  g_loaded = false;
+  g_heldUpdates = 0;
+  g_updates = -1;
+  g_holdingLogged = false;
+}
 
 bool screenSkipHolding() {
   const int last = kTaps[sizeof(kTaps) / sizeof(kTaps[0]) - 1];
   const bool holding = g_on.load() && keyboardPrompts() && (g_loaded.load() || g_current.load()) &&
                        g_heldUpdates < kHoldMost &&
                        (g_activated.load() || g_updates < 0 || g_updates <= last + kRetryEvery * kRetriesMost);
-  static bool was = false;
-  if (holding != was) {
+  if (holding != g_holdingLogged) {
     std::fprintf(stderr, "screen skip: %s the picture\n", holding ? "holding" : "showing again");
-    was = holding;
+    g_holdingLogged = holding;
   }
   return holding;
 }

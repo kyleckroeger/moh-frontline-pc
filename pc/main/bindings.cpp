@@ -805,6 +805,18 @@ void initBindings() {
   SDL_AddEventWatch(watchEvents, nullptr);
 }
 
+void rebootBindings() {
+  std::lock_guard lock{g_lock};
+  std::fill(std::begin(g_down), std::end(g_down), false);
+  std::fill(std::begin(g_latched), std::end(g_latched), false);
+  std::fill(std::begin(g_wheelNotches), std::end(g_wheelNotches), 0);
+  std::fill(std::begin(g_wheelPhase), std::end(g_wheelPhase), 0);
+  g_wheelRest = 0.0f;
+  g_resuppress = false;
+  g_context = PC_INPUT_MENU;
+  std::fill(std::begin(g_suppressed), std::end(g_suppressed), false);
+}
+
 bool addScriptedKey(int frame, int frames, const std::string& name) {
   const int input = inputFromName(name);
   if (input < 0) {

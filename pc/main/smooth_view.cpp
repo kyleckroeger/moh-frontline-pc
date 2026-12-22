@@ -137,6 +137,7 @@ struct FrameView {
   // On foot: the camera's move to the next update's position, in the world, kept short of walls (pcCameraProbes).
   f32 predict[3];
   u32 predictFlags;         // kPredict*
+  u32 boot;                 // in-place restarts before this frame (rebootSmoothView)
 };
 static_assert(sizeof(FrameView) <= AURORA_FRAME_USER_SIZE);
 
@@ -168,6 +169,12 @@ int64_t g_padsNs = 0;
 
 // Set once the game has reported its view: it has long since set up the pads.
 std::atomic_bool g_padReady = false;
+
+// In-place restarts so far (rebootSmoothView): the main thread counts them, frames carry the count, and the render
+// worker redraws only frames of the boot that is running. replay holds the lock, so a restart waits for a redraw
+// under way and the next sees the new count.
+std::atomic<u32> g_boot = 0;
+std::mutex g_replayLock;
 
 // Render worker.
 std::atomic<int64_t> g_intervalNs = 0;  // render worker reads; setPresentRate writes
@@ -892,8 +899,17 @@ void noteShown(const FrameView& frame, const Vec3& shown, int64_t t, double phas
 bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   FrameView frame;
   std::memcpy(&frame, user, sizeof(frame));
-  const int64_t t = now();
+  std::lock_guard replayLock{g_replayLock};
   const bool fresh = waitMicros == nullptr;
+  if (frame.boot != g_boot.load(std::memory_order_acquire)) {
+    // A frame of the boot before an in-place restart: shown as drawn, or as it is on screen, until the new boot's
+    // first frame. Its mouse totals and frame number mean nothing now.
+    if (!fresh) {
+      *waitMicros = 1000;
+    }
+    return false;
+  }
+  const int64_t t = now();
   // Deferred presenting: the first call for a new frame, which presents it at once.
   const bool first = g_deferred && !fresh && frame.frame != g_frameOnHand;
   const bool newFrame = fresh || first;
@@ -1468,6 +1484,7 @@ void attachFrameView() {
   g_pending.step = g_pendingStep;
   g_pending.frame = ++g_frameCount;
   g_pending.tags = takeDrawTagCounts();
+  g_pending.boot = g_boot.load(std::memory_order_relaxed);
   finishPrediction();
   if (g_motionLog != nullptr) {
     const CameraMove move = cameraMove(g_pending);
@@ -1512,7 +1529,61 @@ bool frameInfo(const void* user, FrameInfo& out) {
   out.step = frame.step;
   out.tags = frame.tags;
   out.carried = frame.carried;
+  out.boot = frame.boot;
   return true;
+}
+
+void rebootSmoothView() {
+  {
+    // The render worker: whatever it redraws from now on is of the old boot until the new boot's first frame, which
+    // starts from what a new process has.
+    std::lock_guard replayLock{g_replayLock};
+    g_boot.fetch_add(1, std::memory_order_release);
+    g_frameOnHand = 0;
+    g_move = {};
+    std::fill(std::begin(g_lastShift), std::end(g_lastShift), 0.0);
+    g_lastAlpha = -1.0;
+    g_prevPhase = 0.0;
+    g_lastPresentNs = 0;
+    g_lastYaw = 0.0f;
+    g_lastPitch = 0.0f;
+    std::memset(g_predicted, 0, sizeof(g_predicted));
+    g_hasPrediction = false;
+    g_shownMouse = 0;  // the mouse's counts start again (rebootMouse)
+    g_shownAtNs = 0;
+    g_shownTimeNs = 0;
+    g_shownValid = false;
+    g_carriedShown.clear();
+    g_carriedNow.clear();
+    g_path = {};
+    g_prevTarget = {};
+    g_prevTargetValid = false;
+    g_prevTargetCamera = 0;
+    g_shownPos = {};
+    g_shownPosValid = false;
+    g_shownCamera = 0;
+  }
+  // The game thread's, stopped.
+  g_pending = {};
+  g_pendingLookNs = 0;
+  g_pendingStep = 1.0f;
+  g_pendingCut = 0;
+  std::memset(g_lastView, 0, sizeof(g_lastView));
+  g_lastHasView = FALSE;
+  g_lastCamera = 0;
+  g_frameCount = 0;
+  g_lastFrameNs = 0;
+  g_pendingLookReported = false;
+  g_lastTarget = {};
+  g_lastTargetValid = false;
+  std::fill(std::begin(g_probeHit), std::end(g_probeHit), -2.0);
+  std::fill(std::begin(g_rawMove), std::end(g_rawMove), 0.0);
+  g_checkProbe = g_predictProbe = -1;
+  // The new boot's PADInit hasn't run: no reads until it reports its view.
+  g_padReady.store(false, std::memory_order_release);
+  std::lock_guard lock{g_inputLock};
+  std::memset(g_pads, 0, sizeof(g_pads));
+  g_padsNs = 0;
 }
 
 void readFreshInput() {

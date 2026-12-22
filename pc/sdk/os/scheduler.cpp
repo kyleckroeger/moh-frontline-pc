@@ -32,6 +32,7 @@
 #include "os_internal.hpp"
 
 #include <pc/os.h>
+#include <pc/reboot.h>
 #include <pc/script_ptr.h>
 
 #include <algorithm>
@@ -44,6 +45,9 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 namespace pc::os {
 
@@ -160,10 +164,21 @@ void idle(System& s, Lock& lk) {
   noteQuiet(s);
 }
 
+// A thread the program's restart left behind (pcOSReboot): its host thread ends here, mid-call, without going back
+// into game code. Nothing on its stack needs unwinding: the OS's lock is let go first.
+void checkAbandoned(Lock& lk, Thread* self) {
+  if (self != nullptr && self->abandoned) {
+    tlsSelf = nullptr;
+    lk.unlock();
+    ExitThread(0);
+  }
+}
+
 // Block the calling game thread until it holds the baton.
 void waitTurn(System& s, Lock& lk) {
   Thread* self = tlsSelf;
   for (;;) {
+    checkAbandoned(lk, self);
     if (s.current == self) {
       return;
     }
@@ -192,6 +207,7 @@ void finish(Thread* t, void* val) {
   Thread* self = tlsSelf;
   for (;;) {
     self->cv.wait(lk);  // never current again: it isn't in any queue
+    checkAbandoned(lk, self);
   }
 }
 
@@ -401,17 +417,19 @@ void waitIdle(Lock& lk, Thread* self, Done done, std::chrono::steady_clock::time
   const auto idle = g_hostIdle.load();
   const bool hostIdle = idle != nullptr && std::this_thread::get_id() == g_hostIdleThread.load();
   while (!done() && std::chrono::steady_clock::now() < until) {
+    checkAbandoned(lk, self);
     noteQuiet(sys());
+    const auto woken = [&] { return done() || self->abandoned; };
     if (!hostIdle) {
       if (until == std::chrono::steady_clock::time_point::max()) {
-        self->cv.wait(lk, done);  // a deadline this far off overflows inside wait_until
+        self->cv.wait(lk, woken);  // a deadline this far off overflows inside wait_until
       } else {
-        self->cv.wait_until(lk, until, done);
+        self->cv.wait_until(lk, until, woken);
       }
       continue;
     }
     const auto next = std::min(until, std::chrono::steady_clock::now() + std::chrono::milliseconds(1));
-    if (!self->cv.wait_until(lk, next, done)) {
+    if (!self->cv.wait_until(lk, next, woken)) {
       lk.unlock();
       idle();
       lk.lock();
@@ -511,6 +529,62 @@ extern "C" void pcOSSafePoint(void) {
   safePoint(lk);
 }
 
+
+extern "C" BOOL pcOSRebootReady(void) {
+  System& s = sys();
+  Lock lk(s.lock);
+  Thread* self = tlsSelf;
+  return self != nullptr && self->handle == &s.defaultHandle && s.current == self && s.inHandler == 0 &&
+                 tlsHandler == 0 && !s.sandbox
+             ? TRUE
+             : FALSE;
+}
+
+extern "C" void pcOSReboot(void) {
+  System& s = sys();
+  Lock lk(s.lock);
+  Thread* self = tlsSelf;
+  if (self == nullptr || self->handle != &s.defaultHandle || s.inHandler != 0 || s.sandbox) {
+    fatal("pcOSReboot: called from %s", self == nullptr ? "a host thread" : "a game thread other than main()'s");
+  }
+  // The other threads: a new process has none. Each wakes, sees it is abandoned and ends its host thread.
+  for (auto it = s.threads.begin(); it != s.threads.end();) {
+    Thread* t = it->second.get();
+    if (t == self) {
+      ++it;
+      continue;
+    }
+    t->abandoned = true;
+    t->cv.notify_all();
+    s.retired.push_back(std::move(it->second));
+    it = s.threads.erase(it);
+  }
+  for (WaitQueue& q : s.run) {
+    q.threads.clear();
+  }
+  s.queues.clear();
+  s.mutexes.clear();
+  s.pending.clear();
+  s.spinner = nullptr;
+  s.busyCalls = 0;
+  s.irqEnabled = true;
+  s.current = self;
+  self->state = State::Running;
+  self->detached = true;
+  self->suspend = 0;
+  self->priority = self->base = kDefaultPriority;
+  self->val = nullptr;
+  self->queue = nullptr;
+  self->waitingFor = nullptr;
+  self->owned.clear();
+  self->joiners.threads.clear();
+  self->irqEnabled = true;
+  s.defaultHandle = {};
+  rebootAlarms();
+  rebootLockstep();
+  rebootSystem();
+  rebootScriptHandles();
+}
 
 extern "C" void pcOSSetHostIdle(void (*idle)(void)) {
   g_hostIdleThread = std::this_thread::get_id();
