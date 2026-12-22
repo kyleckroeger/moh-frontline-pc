@@ -1,15 +1,16 @@
 --- a/src/game/TibText.cpp
 +++ b/src/game/TibText.cpp
-@@ -25,6 +25,8 @@
+@@ -25,6 +25,9 @@
  // three line buffers), the font-making inline (which keeps the loaded name out
  // of a separate copy) and the action meanings are inferred. The rest of the
  // file is in other units.
 +#include <pc/prompts.h>  // PC
 +#include <pc/menu_mouse.h>  // PC
++#include <pc/pause_settings.h>  // PC
  #include "game/CColor.h"
  
  #include "game/CFont.h"
-@@ -37,22 +39,25 @@
+@@ -37,22 +40,25 @@
  
  #include "game/UISParam_t.h"
  
@@ -45,7 +46,7 @@
  #include "game/TibLibraryObject.h"
  
  #include "game/ScreenExport.h"
-@@ -119,6 +124,22 @@
+@@ -119,6 +125,44 @@
      }
  }
  
@@ -53,7 +54,13 @@
 +
 +// PC: the mouse in menus (pc/menu_mouse.h): where a text is drawn, in the game's 640x448, and its colour once its
 +// control's colour animations end.
++PC_HOST_STATIC float s_pcTextRect[4];  // the last text drawn, for the pause screen's SETTINGS
++
 +static void PCMenuText(TibTextGraphicDataT* text, float x, float y, float width, float height) {
++    s_pcTextRect[0] = x;
++    s_pcTextRect[1] = y;
++    s_pcTextRect[2] = x + width;
++    s_pcTextRect[3] = y + height;
 +    float color[4] = {text->color0[0], text->color0[1], text->color0[2], text->color0[3]};
 +    float settled[4];
 +    pcUISSettledColor(color, settled);
@@ -65,19 +72,48 @@
 +    pcMenuDrawn(PC_MENU_TEXT, x, y, x + width, y + height * lines, settled, chars);
 +}
 +
++// PC: the pause screen's SETTINGS item (pc/pause_settings.h), after CONTINUE: in its font, and a thin white box round
++// it (drawn with the text, font.cpp).
++void PcFontBoxLastRun(const float* box, float line);
++static void PCPauseSettings(TibTextGraphicDataT* text, CFont* font, float z) {
++    const char* label = "SETTINGS";
++    float left, top, width, height;
++    FONT_getrecta(font->m_font, label, &left, &top, &width, &height);
++    PCPauseItem item;
++    if (!pcPauseSettingsItem(TextString(text)->chars, s_pcTextRect, width, height, &item))
++        return;
++    font->SetColor(CColor(item.color[0], item.color[1], item.color[2], item.color[3]));
++    font->SetScale(1.0f, 1.0f);
++    font->DrawText(item.x, item.y, label);
++    PcFontBoxLastRun(item.box, item.line);
++}
++
  void TibTextDraw(TibTextGraphicDataT* text) {
      if (g_Shell.m_noController && !g_Shell.m_paused)
          return;
-@@ -126,7 +147,7 @@
+@@ -126,9 +170,18 @@
      float* mul = UISGetColorMultipler();
      if (text->library < 0)
          return;
 -    CFont* font = (CFont*)LibraryInfo[text->library].objects[text->id];
+-    font->SetColor(CColor(mul[0] * (text->color0[0] + add[0]), mul[1] * (text->color0[1] + add[1]),
+-                          mul[2] * (text->color0[2] + add[2]), 0.5f * (mul[3] * (text->color0[3] + add[3]))));
 +    CFont* font = GAME_FROM_ADDR32(CFont, LibraryInfo[text->library].objects[text->id]);
-     font->SetColor(CColor(mul[0] * (text->color0[0] + add[0]), mul[1] * (text->color0[1] + add[1]),
-                           mul[2] * (text->color0[2] + add[2]), 0.5f * (mul[3] * (text->color0[3] + add[3]))));
++    {  // PC: as the original, but the pause screen's SETTINGS item may draw the game's lit item unlit
++        unsigned char pcColor[4] = {(unsigned char)(mul[0] * (text->color0[0] + add[0])),
++                                    (unsigned char)(mul[1] * (text->color0[1] + add[1])),
++                                    (unsigned char)(mul[2] * (text->color0[2] + add[2])),
++                                    (unsigned char)(0.5f * (mul[3] * (text->color0[3] + add[3])))};
++        float pcFrom[4] = {text->color0[0], text->color0[1], text->color0[2], text->color0[3]};
++        float pcSettled[4];
++        pcUISSettledColor(pcFrom, pcSettled);
++        pcPauseTextColor(TextString(text)->chars, pcSettled, pcColor);
++        font->SetColor(CColor(pcColor[0], pcColor[1], pcColor[2], pcColor[3]));
++    }
      font->SetScale(1.0f, 1.0f);
-@@ -138,37 +159,46 @@
+     CVector3 screen;
+     screen.Zero();
+@@ -138,38 +191,48 @@
      g_matStack->Current().TransformPoint(screen, point);
      if (text->align == 16) {
          float left, top, width, height;
@@ -136,9 +172,11 @@
 -            font->DrawText(screen.d.v[0], screen.d.v[1], ((UISString_t*)text->text)->chars);
 +            font->DrawText(screen.d.v[0], screen.d.v[1], TextString(text)->chars);
      }
++    PCPauseSettings(text, font, screen.d.v[2]);  // PC
  }
  void TibTextDraw(TibTextGraphicDataT*);
-@@ -186,9 +216,9 @@
+ extern "C" char* strncpy(char*, const char*, unsigned int);
+@@ -186,9 +249,9 @@
              font->SetColor(color);
              font->SetDepth(g_screen.GetDepthBufferMax());
              font->SetHeight(text->height);
@@ -150,7 +188,7 @@
          break;
      }
      case (unsigned int)-2:
-@@ -197,10 +227,10 @@
+@@ -197,10 +260,10 @@
      case (unsigned int)-3: {
          int font = LibraryInfo[text->library].objects[text->id];
          if (font) {
@@ -163,7 +201,7 @@
          break;
      }
      case 0:
-@@ -216,24 +246,24 @@
+@@ -216,24 +279,24 @@
          text->color1[0] = params[0].value;
          break;
      case 2:

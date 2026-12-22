@@ -21,6 +21,7 @@
 #include "bindings.hpp"
 #include "keyboard.hpp"
 #include "menu_mouse.hpp"
+#include "pause_settings.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
 #include "parity.hpp"
@@ -654,6 +655,7 @@ int main(int argc, char** argv) {
                 scripted);
   pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
   pc::initMenuMouse(g_options.headless ? nullptr : info.window, scripted);
+  pc::initPauseSettings(scripted);
   int keyboardLayout = PC_LAYOUT_CLASSIC;  // before the bindings: missing keys get the layout's defaults
   pc::parseKeyboardLayout(model.get("keyboard_layout"), &keyboardLayout);
   pc::setKeyboardLayout(keyboardLayout, false);

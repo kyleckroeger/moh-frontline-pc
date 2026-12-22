@@ -121,6 +121,7 @@ struct Frame {
   std::vector<Draw> draws;
   std::vector<Measured> measured;
   int backdrop = -1;  // the draw that is the screen's backdrop, if its picture is known
+  int extraLitParent = -1;  // addMenuExtraText: a lit extra item's parent, whose other controls don't count as lit
 };
 
 const bool g_log = std::getenv("PC_MENU_MOUSE_LOG") != nullptr;
@@ -1549,8 +1550,37 @@ void setScriptedMenuPointer(float x, float y) {
   ++g_moves;
 }
 
+void addMenuExtraText(float x0, float y0, float x1, float y1, const float settled[4], const char* text, bool lit) {
+  const int beside = g_open.empty() ? -1 : g_open.back();
+  if (beside < 0) {
+    return;
+  }
+  Node node = g_building.nodes[beside];
+  node.control = 0xffffu;
+  node.flags = (node.flags & ~static_cast<u32>(PC_MENU_ANIMATED)) | (lit ? PC_MENU_ANIMATED : 0u);
+  g_building.nodes.push_back(node);
+  const int index = static_cast<int>(g_building.nodes.size()) - 1;
+  g_building.draws.push_back({PC_MENU_TEXT, x0, y0, x1, y1, {settled[0], settled[1], settled[2], settled[3]},
+                              text, index});
+  if (lit) {
+    g_building.extraLitParent = node.parent;
+  }
+}
+
 void menuMouseFrame() {
   if (!g_building.nodes.empty()) {
+    if (const int parent = g_building.extraLitParent; parent >= 0) {
+      for (size_t i = 0; i < g_building.nodes.size(); ++i) {
+        Node& n = g_building.nodes[i];
+        bool below = false;
+        for (int up = n.parent; up >= 0 && !below; up = g_building.nodes[up].parent) {
+          below = up == parent;
+        }
+        if (below && n.control != 0xffffu) {
+          n.flags &= ~static_cast<u32>(PC_MENU_ANIMATED);
+        }
+      }
+    }
     g_frame = std::move(g_building);
     g_frameAge = 0;
   } else if (++g_frameAge > 2) {

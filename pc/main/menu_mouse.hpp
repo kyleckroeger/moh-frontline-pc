@@ -26,6 +26,11 @@ struct MenuMouseButtons {
 // Then, with the bindings' context (PC_INPUT_*): the game key (pc/input.h) to press this update, or -1.
 int menuMouseUpdate(int context, const MenuMouseButtons& buttons);
 
+// A text the port draws among the game's (the pause screen's SETTINGS): an item of its own beside the control drawing
+// now, lit or not. While lit, the controls beside it don't count as lit (the game's own item still pulses in its
+// script, though it is drawn unlit).
+void addMenuExtraText(float x0, float y0, float x1, float y1, const float settled[4], const char* text, bool lit);
+
 // PC_MENU_MOUSE_DEBUG=1: draws the menus' hover areas (cyan; the one the pointer is in magenta), the legend buttons
 // (yellow) and the pointer (red) on a dumped frame (--dump-frames), RGBA. Does nothing otherwise.
 void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height);

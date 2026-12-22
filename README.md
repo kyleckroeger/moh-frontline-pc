@@ -51,7 +51,7 @@ In the menus: the arrow keys or W A S D move, Enter or Space accepts, Esc or Bac
 
 ### Settings (F1)
 
-F1 opens the settings over the game, in any menu or while playing (a level pauses behind them). Each change is saved and applied at once, except those marked *Restart to apply*.
+F1 opens the settings over the game, in any menu or while playing (a level pauses behind them). The pause screen has them too: **SETTINGS**, between CONTINUE and QUIT in a thin white box (the box marks it as the port's, not the original game's), opens them with Enter or a click, and closing them goes back to the pause screen with SETTINGS still selected. Each change is saved and applied at once, except those marked *Restart to apply*.
 
 - **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics API, picture shape and HUD placement.
 - **Sound**: the game's own sound effects and music volumes and sound mode (the same settings as its Options screen: a change in either shows in the other), and the master volume.

@@ -45,6 +45,7 @@ Or the mouse: point at an item, left-click to accept, right-click to go back, th
 On the codename and password screens, type the name: letters, Backspace to delete, Enter to send.
 
 F1 opens the settings in any menu or while playing. Alt+Enter switches between a window and full screen.
+On the pause screen, SETTINGS (in a white box, between CONTINUE and QUIT) opens them too.
 Version 1 is for the keyboard and mouse; controllers aren't supported yet.
 
 Settings (F1)

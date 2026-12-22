@@ -1,15 +1,16 @@
 --- a/src/game/font.cpp
 +++ b/src/game/font.cpp
-@@ -17,6 +17,8 @@
+@@ -17,6 +17,9 @@
  // inlining, which emits functions in reverse source order.
  #include <dolphin/gx.h>
  #include <dolphin/mtx.h>
 +#include <pc/prompts.h>  // PC
++#include <pc/pause_settings.h>  // PC
 +#include <pc/widescreen.h>  // PC
  #ifdef GAME_HOST_LIBC
  #include <cstring>  // memcpy: on the GameCube the 2001 SDK's types.h includes string.h
  #endif
-@@ -83,6 +85,10 @@
+@@ -83,6 +86,10 @@
  };
  
  static SFontRender stringPacket;
@@ -20,7 +21,7 @@
  static CFontDriver g_FontDriver;
  static CRenderList* g_pRenderList;
  static CScreen* g_pScreen;
-@@ -115,12 +121,29 @@
+@@ -115,12 +122,59 @@
      g_bReady = true;
  }
  
@@ -39,6 +40,36 @@
 +                16 + s_pcAlt.m_count * sizeof(SFontChar));
 +}
 +
++// PC: a box round the run the game just queued (still in stringPacket): the pause screen's SETTINGS item
++// (pc/pause_settings.h). CFont::Link draws it after the run, where the run goes.
++void PcFontBoxLastRun(const float* box, float line) {
++    pcFontBoxRun(&stringPacket, 16 + stringPacket.m_count * sizeof(SFontChar), box, line);
++}
++
++// PC: the box, in the run's place, in the vertex colour (the second stage doubles it, as for the text).
++static void PcFontDrawBox(const float* box) {
++    const float w = box[4];
++    const float edges[4][4] = {{box[0], box[1], box[2], box[1] + w},
++                               {box[0], box[3] - w, box[2], box[3]},
++                               {box[0], box[1] + w, box[0] + w, box[3] - w},
++                               {box[2] - w, box[1] + w, box[2], box[3] - w}};
++    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_RASC);
++    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_RASA);
++    GXBegin(GX_QUADS, GX_VTXFMT0, 16);
++    for (int e = 0; e < 4; e++) {
++        const float xs[4] = {edges[e][0], edges[e][2], edges[e][2], edges[e][0]};
++        const float ys[4] = {edges[e][1], edges[e][1], edges[e][3], edges[e][3]};
++        for (int i = 0; i < 4; i++) {
++            GXPosition3s16((short)xs[i], (short)ys[i], 0);
++            GXColor4u8(128, 128, 128, 112);
++            GXTexCoord2f32(0.0f, 0.0f);
++        }
++    }
++    GXEnd();
++    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO);
++    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
++}
++
  void CFont::DrawText(float x, float y, const char* text) {
      float scaleX = m_font->m_scaleX;
      float scaleY = m_font->m_scaleY;
@@ -50,7 +81,7 @@
      }
  }
  
-@@ -152,7 +175,9 @@
+@@ -152,7 +206,9 @@
      float bottom;
      FONT_getrecta(m_font, (const unsigned char*)text, &left, &top, &right, &bottom);
      left = (center - right / 2.0f) * screen->GetWidthScale();
@@ -60,7 +91,7 @@
  }
  
  void CFont::DrawTextCenteredF(float y, const char* format, ...) {
-@@ -178,7 +203,9 @@
+@@ -178,7 +234,9 @@
      float left;
      FONT_getrecta(m_font, (const unsigned char*)text, &left, &top, &right, &bottom);
      left = (center - right / 2.0f) * screen->GetWidthScale();
@@ -70,10 +101,13 @@
  }
  
  void CFont::SetColor(CColor color) {
-@@ -272,10 +299,13 @@
+@@ -272,10 +330,16 @@
          m_texture->Load(packet, 0);
          while (current) {
              render = (SFontRender*)current->m_data;
++            float pcBox[5];
++            const bool pcBoxed = render->m_count > 0 &&
++                                 pcFontBoxFor(render, 16 + render->m_count * sizeof(SFontChar), pcBox);  // PC
 +            if (const void* alt = pcPromptRunFor(render, 16 + render->m_count * sizeof(SFontChar)))  // PC
 +                render = (SFontRender*)alt;
              count = render->m_count;
@@ -84,11 +118,13 @@
                  scaleX = render->m_scaleX;
                  scaleY = render->m_scaleY;
                  r = render->m_color.r;
-@@ -311,9 +341,11 @@
+@@ -311,9 +375,13 @@
                                 MathFunClamp<int>(b * 2, 0, 255), MathFunClamp<int>(a * 2, 0, 255));
                      GXTexCoord2f32(u0, v1);
                  }
 +                GXEnd();
++                if (pcBoxed)  // PC
++                    PcFontDrawBox(pcBox);
                  current = current->m_next;
              }
          }
@@ -96,7 +132,7 @@
          GXSetProjectionv(projection);
      }
  }
-@@ -322,6 +354,18 @@
+@@ -322,6 +390,18 @@
  }
  
  void CFontDriver::Draw(FONT*, const FONTCHAR* c, float x, float y) {
@@ -115,7 +151,7 @@
      stringPacket.m_chars[stringPacket.m_count].m_width = c->width;
      stringPacket.m_chars[stringPacket.m_count].m_height = c->height;
      stringPacket.m_chars[stringPacket.m_count].m_u = c->u;
-@@ -332,6 +376,10 @@
+@@ -332,6 +412,10 @@
  }
  
  void CFontDriver::StartDraw(FONT*) {
@@ -126,7 +162,7 @@
      stringPacket.m_count = 0;
  }
  
-@@ -339,6 +387,12 @@
+@@ -339,6 +423,12 @@
  static inline CColor GetColor(const FONT* font) { unsigned int w = *(unsigned int*)&font->m_color; return *(CColor*)&w; }
  
  void CFontDriver::EndDraw(FONT* font) {

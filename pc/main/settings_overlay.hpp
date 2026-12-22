@@ -35,6 +35,9 @@ void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, un
 
 bool overlayOpen();
 
+// Opens the overlay at the next game frame, as F1 does (the pause screen's SETTINGS item).
+void openOverlay();
+
 // The frame rate in the top right corner (Video, Show frame rate): the frames presented in the last second.
 void setFpsCounter(bool on);
 

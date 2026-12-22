@@ -5,6 +5,7 @@
 #include "focus_pause.hpp"
 #include "keycaps.hpp"
 #include "mouse.hpp"
+#include "pause_settings.hpp"
 #include "prompts.hpp"
 #include "user_settings.hpp"
 
@@ -742,7 +743,8 @@ void drawHints(float scale) {
     ImGui::End();
   }
   const int context = bindingsContext();
-  if (context == PC_INPUT_PAUSE || context == PC_INPUT_MENU) {
+  // (Not on the pause screen while it shows its SETTINGS item: pause_settings.cpp.)
+  if ((context == PC_INPUT_PAUSE && !pauseSettingsShown()) || context == PC_INPUT_MENU) {
     ImGui::SetNextWindowPos({io.DisplaySize.x - 14 * scale, io.DisplaySize.y - 12 * scale}, ImGuiCond_Always,
                             {1.0f, 1.0f});
     ImGui::SetNextWindowBgAlpha(0.55f);
@@ -1126,6 +1128,12 @@ void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, un
 }
 
 bool overlayOpen() { return g_open; }
+
+void openOverlay() {
+  if (!g_open) {
+    g_toggle = true;
+  }
+}
 
 void setFpsCounter(bool on) { g_fpsCounter.store(on, std::memory_order_relaxed); }
 
