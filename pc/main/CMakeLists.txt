@@ -163,6 +163,7 @@ if (PC_BUILD_TESTS)
   foreach (name IN ITEMS settings.values_are_checked settings.round_trip_through_settings_ini settings.presets_set_and_show settings.first_start_asks_once_and_sets_the_choice
       bindings.rebinding_round_trips_through_bindings_ini bindings.mouse_buttons_as_named bindings.two_keys_and_one_ctrl bindings.lean_keys_layout_migrates_to_classic name_entry.every_key_reached_as_the_script_moves
       name_entry.key_caps_in_rows_apart loading_text.reads_and_lays_out_a_game_font
+      settings.help_is_short_and_per_choice
       prompts.text_names_the_bound_keys
       keycaps.draw_and_encode prompts.journal_buttons_painted_over screen_skip.presses_a_through_the_new_game_layout_pick prompts.game_key_cut_from_a_picture
       mission_names.read_from_the_mission_log

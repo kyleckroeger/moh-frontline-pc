@@ -93,7 +93,7 @@ std::vector<ScriptItem> g_script;
 struct Click {
   float x;
   float y;
-  int button;  // ImGui's: 0 left, 1 right
+  int button;  // ImGui's: 0 left, 1 right; -1 only moves the pointer there (hover:X/Y)
 };
 std::vector<Click> g_clicks;  // pending scripted clicks, in picture pixels
 int g_clickPhase = 0;
@@ -310,14 +310,18 @@ bool SDLCALL watchKeys(void*, SDL_Event* event) {
 
 // --- settings widgets ---
 
-void helpMarker(const SettingInfo& info) {
-  if (info.help[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 24, 0});
-    ImGui::BeginTooltip();
-    ImGui::TextWrapped("%s", info.help);
+// The last item's tooltip: what a setting is (over its name or its control), or one choice in an open list.
+void helpTooltip(const char* help) {
+  if (help != nullptr && help[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::BeginTooltip();  // as wide as the text, wrapping at 20 font heights
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 20);
+    ImGui::TextUnformatted(help);
+    ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
   }
 }
+
+void helpMarker(const SettingInfo& info) { helpTooltip(info.help); }
 
 void change(const SettingInfo& info, const std::string& value) {
   std::string why;
@@ -396,6 +400,7 @@ void settingRow(const SettingInfo& info, float labelWidth) {
         if (ImGui::Selectable(choiceLabel(info, choice.value).c_str(), selected)) {
           change(info, choice.value);
         }
+        helpTooltip(choice.help);
         if (selected) {
           ImGui::SetItemDefaultFocus();
         }
@@ -429,12 +434,11 @@ struct GameSetting {
 };
 constexpr GameSetting kGameSound[] = {
     {PC_GAME_EFFECTS_VOLUME, "Sound effects volume",
-     "The game's own setting, as in its Options screen: changing either changes both. Saved with the game's "
-     "options on its memory card, as there."},
-    {PC_GAME_MUSIC_VOLUME, "Music volume", "The game's own setting, as in its Options screen: changing either "
-                                           "changes both. Saved with the game's options on its memory card."},
-    {PC_GAME_SOUND_MODE, "Sound mode", "Stereo, surround (matrixed into two channels, for a surround decoder) or "
-                                       "mono. The game's own setting, as in its Options screen."},
+     "The game's own setting, the same as in its Options screen. Saved on its memory card."},
+    {PC_GAME_MUSIC_VOLUME, "Music volume",
+     "The game's own setting, the same as in its Options screen. Saved on its memory card."},
+    {PC_GAME_SOUND_MODE, "Sound mode",
+     "How the sound reaches your speakers. The game's own setting, the same as in its Options screen."},
 };
 
 float sectionLabelWidth(const char* section) {
@@ -464,6 +468,8 @@ void settingsSection(const char* section) {
 void gameSoundSection() {
   const float labelWidth = sectionLabelWidth("Sound");
   static const char* const kModes[] = {"Stereo", "Surround", "Mono"};
+  static const char* const kModeHelp[] = {"", "Surround sound carried in two channels, for a receiver that decodes it.",
+                                          ""};
   for (const GameSetting& setting : kGameSound) {
     const int value = pcGameOption(setting.option);
     if (value < 0) {
@@ -472,14 +478,7 @@ void gameSoundSection() {
     ImGui::PushID(setting.option);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(setting.label);
-    const auto help = [&] {
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetNextWindowSize({ImGui::GetFontSize() * 24, 0});
-        ImGui::BeginTooltip();
-        ImGui::TextWrapped("%s", setting.help);
-        ImGui::EndTooltip();
-      }
-    };
+    const auto help = [&] { helpTooltip(setting.help); };
     help();
     ImGui::SameLine(labelWidth);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 15);
@@ -489,6 +488,7 @@ void gameSoundSection() {
           if (ImGui::Selectable(kModes[mode], mode == value) && mode != value) {
             pcSetGameOption(setting.option, mode);
           }
+          helpTooltip(kModeHelp[mode]);
         }
         ImGui::EndCombo();
       }
@@ -813,7 +813,7 @@ void drawWindow(float scale) {
   } else if (userSettings().anyRestartNeeded()) {
     ImGui::TextColored(kWarn, "Some changes take effect when the game starts again.");
   } else {
-    ImGui::TextColored(kInkDim, "Hover over a setting to see what it does.");
+    ImGui::TextColored(kInkDim, "Hover over a setting or a choice to see what it does.");
   }
   {
     const char* label = "Close";
@@ -952,11 +952,12 @@ void runScript(const std::string& item) {
         g_wantTab = i;
       }
     }
-  } else if (item.rfind("click:", 0) == 0 || item.rfind("rclick:", 0) == 0) {
+  } else if (item.rfind("click:", 0) == 0 || item.rfind("rclick:", 0) == 0 || item.rfind("hover:", 0) == 0) {
     const bool right = item[0] == 'r';
+    const bool hover = item[0] == 'h';
     float x = 0, y = 0;
     if (std::sscanf(item.c_str() + (right ? 7 : 6), "%f/%f", &x, &y) == 2) {
-      g_clicks.push_back({x, y, right ? 1 : 0});
+      g_clicks.push_back({x, y, hover ? -1 : right ? 1 : 0});
     }
   } else if (item.rfind("set:", 0) == 0) {
     const size_t eq = item.find('=');
@@ -1110,7 +1111,9 @@ void testFrame(int frame) {
   if (!g_clicks.empty()) {
     const Click click = g_clicks.front();
     io.AddMousePosEvent(click.x, click.y);
-    if (g_clickPhase == 1) {
+    if (click.button < 0) {
+      g_clickPhase = 2;  // a hover: the pointer stays there, nothing pressed
+    } else if (g_clickPhase == 1) {
       io.AddMouseButtonEvent(click.button, true);
     } else if (g_clickPhase == 2) {
       io.AddMouseButtonEvent(click.button, false);
@@ -1296,7 +1299,7 @@ void openOverlay() {
 void setFpsCounter(bool on) { g_fpsCounter.store(on, std::memory_order_relaxed); }
 
 bool addOverlayScript(int frame, const std::string& action) {
-  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "set:", "game:", "rebind:", "hear:", "clear:",
+  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "hover:", "set:", "game:", "rebind:", "hear:", "clear:",
                                        "reset-keys", "reset-settings", "dump", "quit"};
   for (const char* known : kKnown) {
     if (action.rfind(known, 0) == 0) {

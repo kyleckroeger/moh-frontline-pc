@@ -19,6 +19,7 @@
 #include "../user_settings.hpp"
 
 #include <SDL3/SDL_mouse.h>
+#include <algorithm>
 
 #include <cstdio>
 #include <cmath>
@@ -171,6 +172,38 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("motion_blur", "medium"), std::string());
   CHECK_EQ(std::string(SettingsModel::info("motion_blur")->fallback), std::string("off"));  // off by default
   CHECK(!SettingsModel::info("motion_blur")->restart);  // applied at once
+}
+
+// The overlay's texts: a setting's help says what it is, briefly, and each choice that needs it has its own.
+TEST_NAMED(settings_help, "settings.help_is_short_and_per_choice") {
+  using pc::SettingsModel;
+  const auto sentences = [](const std::string& text) {
+    return static_cast<int>(std::count(text.begin(), text.end(), '.'));
+  };
+  for (const pc::SettingInfo& info : SettingsModel::infos()) {
+    const std::string help = info.help;
+    CHECK(!help.empty());
+    CHECK(help.size() <= 130);
+    CHECK(sentences(help) <= 2);
+    for (const pc::SettingChoice& choice : info.choices) {
+      const std::string text = choice.help;
+      CHECK(text.size() <= 130);
+      CHECK(text.empty() || sentences(text) <= 2);
+    }
+  }
+  const auto choiceHelp = [](const char* key, const char* value) {
+    for (const pc::SettingChoice& choice : SettingsModel::info(key)->choices) {
+      if (std::string(choice.value) == value) {
+        return std::string(choice.help);
+      }
+    }
+    return std::string("?");
+  };
+  // The preset's help is general; GameCube and Modern each describe themselves.
+  CHECK(std::string(SettingsModel::info("preset")->help).find("GameCube") == std::string::npos);
+  CHECK(choiceHelp("preset", "gamecube").find("640x448") != std::string::npos);
+  CHECK(!choiceHelp("preset", "modern").empty());
+  CHECK(choiceHelp("aniso", "16").empty());  // nothing to add to 16x
 }
 
 TEST_NAMED(settings_presets, "settings.presets_set_and_show") {

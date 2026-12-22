@@ -21,13 +21,14 @@ enum class SettingType {
 struct SettingChoice {
   const char* value;  // as settings.ini has it
   const char* label;  // for people
+  const char* help = "";  // shown while the choice is hovered in the open list; empty where the label says it all
 };
 
 struct SettingInfo {
   const char* key;      // settings.ini's key
   const char* section;  // Video, Sound, Controls or Layout (shown in Controls)
   const char* label;
-  const char* help;
+  const char* help;  // what the setting is, in a sentence or two; each choice's own is in `choices`
   SettingType type;
   std::vector<SettingChoice> choices;
   double min = 0, max = 0, step = 0;  // Number

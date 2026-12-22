@@ -25,22 +25,22 @@ struct Cheat {
 
 // In the order of g_cheats (game/Cheats.h). The help says what the game does with each.
 constexpr Cheat kCheats[] = {
-    {PC_CHEAT_INVINCIBLE, "Invincible", "Bullets and explosions do the player no harm."},
+    {PC_CHEAT_INVINCIBLE, "Invincible", "Bullets and explosions can't hurt you."},
     {PC_CHEAT_INFINITE_AMMO, "Infinite ammunition",
-     "Firing never empties the clip, and the reserve never runs out. The original has this code but nothing in it "
-     "ever turns it on."},
-    {PC_CHEAT_ZOOM, "Sniper zoom on every weapon", "Every weapon zooms in as the sniper rifle does."},
-    {PC_CHEAT_SLOWMO_ON_JUMP, "Slow motion on jump", "A jump slows the whole game down for a while."},
-    {PC_CHEAT_BULLET_SHIELD, "Bullet shield", "Bullets that reach the player bounce off in a shower of sparks."},
+     "Your clip never empties and your spare ammunition never runs out. The original has this cheat but never "
+     "lets you turn it on."},
+    {PC_CHEAT_ZOOM, "Sniper zoom on every weapon", "Every weapon can zoom in like the sniper rifle."},
+    {PC_CHEAT_SLOWMO_ON_JUMP, "Slow motion on jump", "Each jump slows the whole game down for a while."},
+    {PC_CHEAT_BULLET_SHIELD, "Bullet shield", "Bullets bounce off you in a shower of sparks."},
     {PC_CHEAT_RANDOM_STATIC_MESHES, "Random objects",
-     "The level's scenery objects are swapped for random ones. Takes effect when a level is loaded."},
-    {PC_CHEAT_KEEP_GRENADE_SPEED, "Bouncy grenades", "Grenades bounce without slowing down."},
+     "The scenery's objects are swapped for random ones, from the next level that loads."},
+    {PC_CHEAT_KEEP_GRENADE_SPEED, "Bouncy grenades", "Grenades keep bouncing without slowing down."},
     {PC_CHEAT_NO_MUZZLE_FLASH, "No muzzle flash",
-     "No muzzle flashes, bullets aren't drawn, and grenades explode bigger."},
-    {PC_CHEAT_BIG_DAMAGE, "Big damage", "Every hit on an enemy soldier kills him."},
-    {PC_CHEAT_HEAD_SHOTS_ONLY, "Head shots only", "Only hits on the head or neck hurt enemy soldiers."},
-    {PC_CHEAT_ONE_HIT_KILLS, "One-hit deaths", "Any hit on the player kills him (Invincible wins over it)."},
-    {PC_CHEAT_INVISIBLE_SOLDIERS, "Invisible soldiers", "Soldiers aren't drawn."},
+     "No muzzle flashes and no visible bullets, and grenades explode bigger."},
+    {PC_CHEAT_BIG_DAMAGE, "Big damage", "Any hit kills an enemy soldier."},
+    {PC_CHEAT_HEAD_SHOTS_ONLY, "Head shots only", "Enemy soldiers are hurt only by hits to the head or neck."},
+    {PC_CHEAT_ONE_HIT_KILLS, "One-hit deaths", "Any hit kills you. Invincible wins over it."},
+    {PC_CHEAT_INVISIBLE_SOLDIERS, "Invisible soldiers", "Soldiers can't be seen."},
 };
 
 // Written by the overlay and read by the game's PCApplyCheats; both run on the game thread, but atomics cost
@@ -102,8 +102,8 @@ void drawCheatsPage() {
   }
   g_drawnFrame = frame;
   ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-  ImGui::TextWrapped("The original's cheats, on and off at once. Off when the game starts; they stay as set from one "
-                     "level to the next.");
+  ImGui::TextWrapped("The original's cheats. Each works at once and stays as set from level to level; all are off "
+                     "when the game starts.");
   ImGui::PopStyleColor();
   heading("Cheats");
   const float column = ImGui::GetFontSize() * 17;
@@ -131,13 +131,13 @@ void drawCheatsPage() {
     g_requests |= PC_CHEAT_GIVE_AMMO;
     g_status = "Every weapon carried is full.";
   }
-  tooltip("Fills every weapon the player carries: its reserve to the most it holds, and its clip.");
+  tooltip("Fills every weapon you carry, clip and spare ammunition.");
   ImGui::SameLine();
   if (ImGui::Button("Full health")) {
     g_requests |= PC_CHEAT_FULL_HEALTH;
     g_status = "Health is full.";
   }
-  tooltip("The player's health to its maximum.");
+  tooltip("Fills your health.");
   ImGui::EndDisabled();
   if (!inLevel) {
     ImGui::SameLine();
@@ -146,8 +146,8 @@ void drawCheatsPage() {
 
   heading("Level select");
   ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-  ImGui::TextWrapped("Starts a campaign level as the --level option does: later stages of a mission start with full "
-                     "health and 20 rounds for each weapon. The game in progress is left.");
+  ImGui::TextWrapped("Starts any level of the campaign. Later parts of a mission start with full health and 20 rounds "
+                     "for each weapon. Anything not saved in the game in progress is lost.");
   ImGui::PopStyleColor();
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 26);
   const std::string current = campaignLevelLabel(g_levelPicked);

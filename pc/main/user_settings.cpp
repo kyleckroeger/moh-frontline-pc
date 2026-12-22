@@ -29,139 +29,135 @@ std::vector<SettingInfo> makeInfos() {
   std::vector<SettingInfo> list;
   const auto add = [&](SettingInfo info) { list.push_back(std::move(info)); };
   // Video
-  add({.key = "pause_on_focus_loss", .section = "Video", .label = "Pause when the window loses focus",
-       .help = "Alt+Tab or a click on another window opens the game's pause screen.", .type = SettingType::Toggle,
-       .choices = kOnOff, .fallback = "on"});
+  add({.key = "pause_on_focus_loss", .section = "Video", .label = "Pause when you switch away",
+       .help = "On: Alt+Tab or a click on another window pauses the game while you play.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on"});
   // Not kept in settings.ini: it shows which preset the settings it sets match, else Custom (kPresets).
   add({.key = "preset", .section = "Video", .label = "Preset",
-       .help = "Sets the picture settings at once. Modern: the sharpest picture, filling the screen, smooth at "
-               "your display's rate, the frame rate shown. GameCube: as the original drew it: 640x448, 4:3, no "
-               "anti-aliasing, the textures filtered as the game asks, 60 frames a second, softened as the "
-               "GameCube softened each frame, no frame rate shown. Changing any of them afterwards shows Custom.",
-       .type = SettingType::Choice, .choices = {{"modern", "Modern (recommended)"}, {"gamecube", "GameCube"}},
+       .help = "Sets several picture settings at once. Change one of them afterwards and this shows Custom.",
+       .type = SettingType::Choice,
+       .choices = {{"modern", "Modern (recommended)",
+                    "The sharpest picture, filling the screen, as smooth as your display allows."},
+                   {"gamecube", "GameCube",
+                    "The picture as the GameCube drew it: 640x448, 4:3, 60 frames a second, softened slightly and "
+                    "with no anti-aliasing."}},
        .fallback = "modern"});
   // The labels here are for a 16:9 screen; the overlay names each with the picture's own shape (resolutionLabel).
   add({.key = "resolution", .section = "Video", .label = "Resolution",
-       .help = "How sharp the 3D picture is drawn, then scaled to the window without blurring its pixels. Native "
-               "draws at the window's or screen's own resolution. 640x448 is the GameCube's own picture, and 2x "
-               "to 4x are whole multiples of it. Above the screen's own, the picture is drawn bigger and shrunk "
-               "to fit, smoothing edges (and costing more).",
+       .help = "How sharp the game is drawn. Above your screen's own, edges come out smoother, but it costs more.",
        .type = SettingType::Choice,
-       .choices = {{"window", "Native (recommended)"}, {"original", "640x448 (original)"}, {"896", "2x original"},
-                   {"1344", "3x original"}, {"1792", "4x original"}, {"720", "1280x720"}, {"1080", "1920x1080"},
-                   {"1440", "2560x1440"}, {"2160", "3840x2160"}},
+       .choices = {{"window", "Native (recommended)", "Your screen's or window's own resolution."},
+                   {"original", "640x448 (original)", "The GameCube's own picture, scaled up with crisp pixels."},
+                   {"896", "2x original"}, {"1344", "3x original"}, {"1792", "4x original"}, {"720", "1280x720"},
+                   {"1080", "1920x1080"}, {"1440", "2560x1440"}, {"2160", "3840x2160"}},
        .fallback = "window", .valid = validHeight});
   add({.key = "fullscreen", .section = "Video", .label = "Full screen",
-       .help = "Borderless, on the monitor the window is on. Alt+Enter switches too.", .type = SettingType::Toggle,
-       .choices = kOnOff, .fallback = "on"});
-  add({.key = "vsync", .section = "Video", .label = "VSync",
-       .help = "Wait for the display, so the picture never tears. Off shows frames as soon as they're drawn.",
+       .help = "On: fills the monitor the window is on, with no border. Alt+Enter switches too.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on"});
+  add({.key = "vsync", .section = "Video", .label = "VSync",
+       .help = "On: each frame waits for the display, so the picture never tears.", .type = SettingType::Toggle,
+       .choices = kOnOff, .fallback = "on"});
   add({.key = "fps", .section = "Video", .label = "Frame limit",
-       .help = "Frames a second at most. Above 60, frames between the game's 60 updates turn the view with fresh "
-               "mouse input. Unlimited goes past the display's rate only with VSync off.",
+       .help = "The most frames drawn each second. Above 60, turning with the mouse is smoother too.",
        .type = SettingType::Choice,
-       .choices = {{"display", "The display's refresh rate"}, {"60", "60 (the game's own frames)"}, {"120", "120"},
-                   {"144", "144"}, {"165", "165"}, {"240", "240"}, {"360", "360"}, {"max", "Unlimited"}},
+       .choices = {{"display", "The display's refresh rate"},
+                   {"60", "60 (original)", "One frame for each of the game's 60 updates a second."},
+                   {"120", "120"}, {"144", "144"}, {"165", "165"}, {"240", "240"}, {"360", "360"},
+                   {"max", "Unlimited",
+                    "As many as your PC can draw. With VSync on, the display's rate still caps it."}},
        .fallback = "display", .valid = validFps});
   add({.key = "smooth_motion", .section = "Video", .label = "Smooth motion",
-       .help = "Above 60 frames a second, draw soldiers, vehicles and props moving smoothly between the game's "
-               "updates (up to 16.7 ms late). Off: they move 60 times a second.",
+       .help = "On: above 60 frames a second, soldiers, vehicles and objects move smoothly between the game's "
+               "updates.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on", .restart = true});
   add({.key = "motion_blur", .section = "Video", .label = "Motion blur",
-       .help = "Blurs the view as it turns or moves, as a film camera would; the same at any frame rate. The weapon "
-               "in hand and the HUD stay sharp.",
+       .help = "Blurs the view as you turn and move, as a film camera would. Your weapon and the HUD stay sharp.",
        .type = SettingType::Choice, .choices = {{"off", "Off"}, {"low", "Low"}, {"high", "High"}},
        .fallback = "off"});
   add({.key = "fps_counter", .section = "Video", .label = "Show frame rate",
-       .help = "Frames a second, in the top right corner.", .type = SettingType::Toggle, .choices = kOnOff,
+       .help = "On: frames a second, in the top right corner.", .type = SettingType::Toggle, .choices = kOnOff,
        .fallback = "on"});
   add({.key = "msaa", .section = "Video", .label = "Anti-aliasing (MSAA)",
-       .help = "Smooths jagged edges. Off draws as the GameCube did.", .type = SettingType::Choice,
+       .help = "Smooths jagged edges. Off draws them as the GameCube did.", .type = SettingType::Choice,
        .choices = {{"1", "Off"}, {"4", "4x"}}, .fallback = "4", .restart = true});
   add({.key = "aniso", .section = "Video", .label = "Anisotropic filtering",
-       .help = "Keeps textures seen at a slant (floors, roads) sharp. Off filters as the game asks.",
+       .help = "Keeps floors, roads and walls sharp where you see them at a slant. Off looks as the GameCube did.",
        .type = SettingType::Choice, .choices = {{"1", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}},
        .fallback = "16", .restart = true});
   add({.key = "backend", .section = "Video", .label = "Graphics API",
-       .help = "Automatic takes Direct3D 12 and falls back to Vulkan. Change it if one misbehaves on your PC.",
+       .help = "How the game talks to your graphics card. Change it only if the game misbehaves on your PC.",
        .type = SettingType::Choice,
-       .choices = {{"auto", "Automatic"}, {"d3d12", "Direct3D 12"}, {"vulkan", "Vulkan"}}, .fallback = "auto",
-       .restart = true});
+       .choices = {{"auto", "Automatic", "Direct3D 12, or Vulkan if Direct3D 12 doesn't work."},
+                   {"d3d12", "Direct3D 12"}, {"vulkan", "Vulkan"}},
+       .fallback = "auto", .restart = true});
   add({.key = "aspect", .section = "Video", .label = "Picture shape",
-       .help = "Widescreen uses the whole screen: the 3D view sees more at the sides, everything there drawn in "
-               "full (or more above and below on a narrower screen); menus and movies keep their shape. Original "
-               "keeps the game's 4:3 shape with black bars. Never stretched.",
-       .type = SettingType::Choice, .choices = {{"fill", "Widescreen"}, {"original", "Original (4:3)"}},
+       .help = "The shape of the picture. It is never stretched.", .type = SettingType::Choice,
+       .choices = {{"fill", "Widescreen",
+                    "Fills the whole screen and shows more of the world. Menus and movies keep their shape."},
+                   {"original", "Original (4:3)", "The game's own shape, with black bars."}},
        .fallback = "fill"});
   add({.key = "deflicker", .section = "Video", .label = "Deflicker filter",
-       .help = "The GameCube's own softening: each frame it copied out blended every line with the ones above and "
-               "below, with the weights the game set, so interlaced TVs didn't flicker. On: softer, as the "
-               "original looked.",
+       .help = "On: softens the picture slightly, as the GameCube did so that TVs wouldn't flicker.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
   add({.key = "sharpen", .section = "Video", .label = "Sharpening",
-       .help = "Brings out detail in the textures, more where they're soft, without haloes round edges. 0 is off.",
+       .help = "Brings out detail in soft textures, without haloes round edges. 0 is off.",
        .type = SettingType::Number, .min = 0, .max = 1, .step = 0.05, .fallback = "0"});
   add({.key = "brightness", .section = "Video", .label = "Brightness",
-       .help = "Lifts the dark and middle tones (above 1) or deepens them (below 1); black stays black and white "
-               "white. 1 shows the game's own. For dark levels on a dark screen.",
+       .help = "Lifts or deepens the dark and middle tones; black and white stay as they are. 1 is the game's own.",
        .type = SettingType::Number, .min = 0.5, .max = 2, .step = 0.05, .fallback = "1"});
   add({.key = "look", .section = "Video", .label = "Look",
-       .help = "A look over the whole picture, menus and HUD too. Newsreel: black and white film, with grain, "
-               "flicker, scratches and dust. 1940s print: warm, faded colour. War film: drained colour, hard "
-               "contrast, deep blacks. Vivid: cleaner, richer colour. TV (2002): the GameCube on a TV of its day, "
-               "with scan lines, a soft picture and the deflicker filter. Off: the game's own colours.",
-       .type = SettingType::Choice,
-       .choices = {{"off", "Off (the game's own)"}, {"newsreel", "Newsreel"}, {"sepia", "1940s print"},
-                   {"warfilm", "War film"}, {"vivid", "Vivid"}, {"tv", "TV (2002)"}},
+       .help = "A style laid over the whole picture, menus and HUD too.", .type = SettingType::Choice,
+       .choices = {{"off", "Off (the game's own)"},
+                   {"newsreel", "Newsreel", "Black and white film, with grain, flicker, scratches and dust."},
+                   {"sepia", "1940s print", "Warm, faded colour."},
+                   {"warfilm", "War film", "Drained colour, hard contrast and deep blacks."},
+                   {"vivid", "Vivid", "A touch more colour and contrast."},
+                   {"tv", "TV (2002)", "The GameCube on a TV of its day: scan lines and a soft picture."}},
        .fallback = "off"});
   add({.key = "look_strength", .section = "Video", .label = "Look strength",
-       .help = "How strongly the look shows, from none to all of it.", .type = SettingType::Number, .min = 0,
-       .max = 100, .step = 5, .suffix = "%%", .fallback = "100"});
+       .help = "How strongly the look shows.", .type = SettingType::Number, .min = 0, .max = 100, .step = 5,
+       .suffix = "%%", .fallback = "100"});
   add({.key = "hud", .section = "Video", .label = "HUD placement",
-       .help = "With Widescreen on a wider screen: the compass at the left edge and the ammo at the right, or where "
-               "they are in the game's 4:3 shape.",
-       .type = SettingType::Choice, .choices = {{"edges", "At the screen's edges"}, {"center", "As in 4:3"}},
-       .fallback = "edges"});
+       .help = "Where the compass and the ammo sit when the picture is wider than 4:3.", .type = SettingType::Choice,
+       .choices = {{"edges", "At the screen's edges"}, {"center", "As in 4:3"}}, .fallback = "edges"});
   // Sound
   add({.key = "master_volume", .section = "Sound", .label = "Master volume",
-       .help = "All of the sound, after the game's mix: the effects and music volumes above are the game's own, "
-               "and this turns the result down. The PC's own setting; the game's menus don't have it.",
+       .help = "The volume of all the sound, on top of the effects and music volumes above.",
        .type = SettingType::Number, .min = 0, .max = 100, .step = 1, .fallback = "25"});
   // Controls
   add({.key = "mouse_sensitivity", .section = "Controls", .label = "Mouse sensitivity",
-       .help = "0.022 degrees a count for each unit, as in Quake and Source games, so the same number turns the same.",
+       .help = "How far the mouse turns the view. The same number turns as far as in Quake and Source games.",
        .type = SettingType::Number, .min = 0.1, .max = 20, .step = 0.05, .fallback = "1.5"});
   add({.key = "aim_sensitivity", .section = "Controls", .label = "Aim sensitivity",
-       .help = "How far the mouse turns while aiming, times its turn when not aiming: 1x turns the same. The game "
-               "slows aiming for the controller's stick, not for the mouse.",
+       .help = "How far the mouse turns while you aim. 1x turns as far as when you don't.",
        .type = SettingType::Number, .min = 0.05, .max = 2, .step = 0.05, .fallback = "0.75", .suffix = "x"});
   add({.key = "scope_sensitivity", .section = "Controls", .label = "Scope sensitivity",
-       .help = "The same through a sniper scope, at any zoom: 1x turns as far as when not aiming.",
+       .help = "How far the mouse turns through a sniper scope, at any zoom. 1x turns as far as when you don't aim.",
        .type = SettingType::Number, .min = 0.05, .max = 2, .step = 0.05, .fallback = "0.75", .suffix = "x"});
   add({.key = "invert_mouse", .section = "Controls", .label = "Invert mouse",
-       .help = "Moving the mouse forward looks down. The PC's own setting, for the mouse alone. The game's own "
-               "Invert look (its Options, controller settings) turns the controller's look and the mouse over "
-               "too, from the next level it loads: with both on, they cancel out and the mouse looks as normal.",
+       .help = "On: pushing the mouse forward looks down. The game's own Invert look does this too, so with both "
+               "on they cancel out.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
   add({.key = "button_prompts", .section = "Controls", .label = "Button prompts",
-       .help = "What the menus and hints show for buttons. Automatic follows what you use: keys while you use the "
-               "keyboard and mouse, the GameCube's buttons once you use a controller.",
-       .type = SettingType::Choice,
-       .choices = {{"auto", "Automatic"}, {"keyboard", "Keyboard and mouse"}, {"gamecube", "GameCube buttons"}},
+       .help = "Which buttons the menus and hints show.", .type = SettingType::Choice,
+       .choices = {{"auto", "Automatic",
+                    "Keys while you play with the keyboard and mouse, the GameCube's buttons once you use a "
+                    "controller."},
+                   {"keyboard", "Keyboard and mouse"}, {"gamecube", "GameCube buttons"}},
        .fallback = "auto"});
   // settings.ini's keyboard_layout: lean (the Lean keys layout, removed) is read as classic (main.cpp moves its keys
   // back).
   add({.key = "keyboard_layout", .section = "Layout", .label = "Lean",
-       .help = "What moving while aiming does. Lean (classic): as on the GameCube, strafing leans round a corner, the "
-               "player held where aiming began. No lean: you walk forward, back and to the sides as when not "
-               "aiming, and nothing leans.",
-       .type = SettingType::Choice, .choices = {{"classic", "Lean (classic)"}, {"nolean", "No lean"}},
+       .help = "What moving while you aim does.", .type = SettingType::Choice,
+       .choices = {{"classic", "Lean (classic)",
+                    "As on the GameCube: you stay in place. Stepping to the side leans round a corner; forward and "
+                    "back rise and duck."},
+                   {"nolean", "No lean", "You walk while aiming just as when you don't. Nothing leans or ducks."}},
        .fallback = "classic"});
   add({.key = "crouch_mode", .section = "Layout", .label = "Crouch",
-       .help = "Toggle: as on the GameCube, a press crouches and the next stands. Hold: crouched while the key is "
-               "held; let go and you stand as soon as there's room.",
-       .type = SettingType::Choice, .choices = {{"toggle", "Toggle (original)"}, {"hold", "Hold"}},
+       .help = "How the crouch key works.", .type = SettingType::Choice,
+       .choices = {{"toggle", "Toggle (original)", "One press crouches, the next stands up, as on the GameCube."},
+                   {"hold", "Hold", "Crouched while the key is held. Let go and you stand once there's room."}},
        .fallback = "toggle"});
   return list;
 }
