@@ -42,7 +42,9 @@ No lean: strafing while aiming steps, and nothing leans. Keys you changed yourse
 Crouch (F1, Controls): Toggle (original), a press crouches and the next stands; or Hold, crouched while held.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
-Or the mouse: point at an item, left-click to accept, right-click to go back, the wheel to scroll.
+Or the mouse: point at an item, left-click to accept, right-click to go back, the wheel to scroll. An item
+stays selected until you point at another. On the few screens with nothing to point at (subtitles, the records
+pages), a click accepts.
 On the codename and password screens, type the name: letters, Backspace to delete, Enter to send. Or click
 the keys with the mouse.
 

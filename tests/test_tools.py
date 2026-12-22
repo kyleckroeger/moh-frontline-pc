@@ -17,6 +17,8 @@ import golden  # noqa: E402
 import layout_check  # noqa: E402
 import level_smoke  # noqa: E402
 import make_icon  # noqa: E402
+import menu_mouse_check  # noqa: E402
+import menu_screens  # noqa: E402
 import package  # noqa: E402
 import parity_check  # noqa: E402
 import pipeline_seed  # noqa: E402
@@ -617,6 +619,52 @@ class ParityTraceCopy(unittest.TestCase):
         if not theirs.exists():
             self.skipTest("the pinned decomp has no parity_trace.cpp yet")
         self.assertEqual(ours.read_text(), theirs.read_text())
+
+
+
+class MenuScreens(unittest.TestCase):
+    def test_generated_table_is_current(self):
+        inc = ROOT / "pc" / "main" / "menu_screens.inc"
+        self.assertEqual(inc.read_text(), menu_screens.generate(), "run tools/menu_screens.py")
+
+    def test_descriptions_are_whole(self):
+        files = [s.file.lower() for s in menu_screens.SCREENS]
+        self.assertEqual(len(files), len(set(files)))
+        for s in menu_screens.SCREENS:
+            for g in s.groups:
+                self.assertTrue(g.items, (s.file, g.name))
+                values = [it.value for it in g.items if it.area.kind != "extra"]
+                self.assertEqual(len(values), len(set(values)), (s.file, g.name))
+                # A list moved by the control pad names both events; the typewriter's keys move by name_entry.cpp.
+                self.assertEqual(bool(g.prev), bool(g.next), (s.file, g.name))
+                if not g.prev:
+                    self.assertTrue(all(it.area.kind == "key" for it in g.items), (s.file, g.name))
+
+
+class MenuMouseCheck(unittest.TestCase):
+    def test_presses_and_checkpoints(self):
+        steps = [("at", 100), ("press", "a"), ("check", "X.SCR"), ("click",), ("check", "Y.SCR", 40)]
+        presses, checks, clicks, end = menu_mouse_check.build_presses(steps)
+        self.assertEqual(checks, [(200, "X.SCR", menu_mouse_check.STEP), (900, "Y.SCR", 40)])
+        self.assertEqual(clicks, [500])
+        self.assertIn("500:a", presses)
+        presses, _, _, _ = menu_mouse_check.build_presses(steps, {"click500": [(500, 10, 20, "0.1")]})
+        self.assertNotIn("500:a", presses)
+        self.assertIn("500:pointer=10/20", presses)
+        self.assertIn("502:key=Mouse1", presses)
+        self.assertEqual(end, 1300)
+
+    def test_log_and_empty_space(self):
+        log = menu_mouse_check.Log("menu check: 5 screen A.SCR described\n"
+                                   "menu check: 5 items 0.0 10 10 50 30 30 20; 0.1 10 40 50 60 30 50;\n"
+                                   "menu check: 7 selected 0.1 \"b\"\nmenu check: 9 missed 0.0\n")
+        self.assertEqual(log.at(log.screens, 6), "A.SCR described")
+        self.assertEqual(log.at(log.selected, 6, "none"), "none")
+        self.assertEqual(log.at(log.selected, 8), "0.1")
+        self.assertEqual(log.missed, [(9, "0.0")])
+        items = log.at(log.items, 5)
+        x, y = menu_mouse_check.empty_point(items)
+        self.assertFalse(any(r[0] - 4 <= x <= r[2] + 4 and r[1] - 4 <= y <= r[3] + 4 for _, r in items))
 
 
 if __name__ == "__main__":
