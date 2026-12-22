@@ -403,19 +403,6 @@ std::vector<pages::CardRow> cardRows() {
       {"hint", "CALL HQ"},        {"pause", "PAUSE"},
   };
   for (const auto& row : kRows) {
-    // Lean keys: the lean keys in place of levelling the view, which that layout leaves unbound.
-    if (std::string_view{row.action} == "center_view" && keyboardLayout() == PC_LAYOUT_LEAN) {
-      keycaps::Image pair;
-      pair.width = pages::kCardKeyWidth;
-      pair.height = pages::kCardKeyHeight;
-      pair.rgba.assign(static_cast<size_t>(pair.width) * pair.height * 4, 0);
-      const int size = pages::kCardKeyWidth / 2 - 2;
-      keycaps::blit(pair, inputPicture(firstInput("lean_left", true), size, size), 0, (pair.height - size) / 2);
-      keycaps::blit(pair, inputPicture(firstInput("lean_right", true), size, size), pair.width - size,
-                    (pair.height - size) / 2);
-      rows.push_back({std::move(pair), "LEAN LEFT/RIGHT (Aim mode)"});
-      continue;
-    }
     if (std::string_view{row.action} == "zoom_in" && firstInput("zoom_in", true) == kInputWheelUp &&
         firstInput("zoom_out", true) == kInputWheelDown) {
       rows.push_back({keycaps::drawMouse(3, pages::kCardKeyHeight, pages::kCardKeyHeight), row.label});
@@ -426,20 +413,17 @@ std::vector<pages::CardRow> cardRows() {
   return rows;
 }
 
-// The keyboard layout card's title and the line under it (the layout's lean, and where to change it).
+// The keyboard layout card's title and the line under it (the lean setting, and where to change it).
 std::string cardHeading() {
   const int layout = keyboardLayout();
-  return layout == PC_LAYOUT_LEAN      ? "KEYBOARD: LEAN KEYS"
-         : layout == PC_LAYOUT_NO_LEAN ? "KEYBOARD: NO LEAN"
-                                       : "KEYBOARD: CLASSIC";
+  return layout == PC_LAYOUT_NO_LEAN ? "KEYBOARD: NO LEAN" : "KEYBOARD: CLASSIC";
 }
 
 std::string cardFooter() {
   const int layout = keyboardLayout();
-  const char* lean = layout == PC_LAYOUT_LEAN      ? "Aiming, strafe steps; the lean keys lean."
-                     : layout == PC_LAYOUT_NO_LEAN ? "Aiming, strafe steps; no lean."
-                                                   : "Aim and strafe to lean round corners.";
-  return std::string{lean} + " Layout and keys: Settings (F1), Controls.";
+  const char* lean =
+      layout == PC_LAYOUT_NO_LEAN ? "Aiming, strafe steps; no lean." : "Aim and strafe to lean round corners.";
+  return std::string{lean} + " Lean and keys: Settings (F1), Controls.";
 }
 
 // The picture for a journal page or layout, as the prompts are now; null if it can't be made.

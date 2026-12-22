@@ -470,7 +470,7 @@ bool applySetting(const std::string& key, const std::string& value) {
     if (!pc::parseKeyboardLayout(value, &layout)) {
       return false;
     }
-    pc::setKeyboardLayout(layout, true);
+    pc::setKeyboardLayout(layout);
   } else if (key == "crouch_mode") {
     pc::setCrouchHold(value == "hold");
   } else if (key == "button_prompts") {
@@ -766,11 +766,18 @@ int main(int argc, char** argv) {
   pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
   pc::initMenuMouse(g_options.headless ? nullptr : info.window, scripted);
   pc::initPauseSettings(scripted);
-  int keyboardLayout = PC_LAYOUT_CLASSIC;  // before the bindings: missing keys get the layout's defaults
+  int keyboardLayout = PC_LAYOUT_CLASSIC;
   pc::parseKeyboardLayout(model.get("keyboard_layout"), &keyboardLayout);
-  pc::setKeyboardLayout(keyboardLayout, false);
+  pc::setKeyboardLayout(keyboardLayout);
   pc::setCrouchHold(model.get("crouch_mode") == "hold");
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
+  // The Lean keys layout was removed: settings.ini's lean is read as classic (user_settings.cpp), and the keys it
+  // moved go back to the defaults.
+  if (pc::settings().get("keyboard_layout") == "lean") {
+    pc::migrateLeanKeys();
+    model.set("keyboard_layout", "classic");
+    std::fprintf(stderr, "settings.ini: keyboard_layout lean (Lean keys, removed) is now classic\n");
+  }
   if (g_options.screenSkip) {
     pc::setScreenSkip(true);
   }

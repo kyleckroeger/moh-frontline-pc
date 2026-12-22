@@ -60,7 +60,7 @@
      }
      m_deviceMgr.UpdateActuators(dt);
  }
-@@ -260,3 +289,135 @@
+@@ -260,3 +289,132 @@
          }
      }
  }
@@ -186,9 +186,6 @@
 +
 +// PC: the keyboard's crouch key held at the last input update, in play (pc/input.h).
 +int PCCrouchHeld() { return s_pcCrouchHeld; }
-+
-+// PC: the PC actions held at the last input update (PC_ACTION_*).
-+unsigned int PCHeldActions() { return s_pcHeld; }
 +
 +// PC: sets a key of the first controller for this update, for the actions the GameCube had no key for.
 +void PCSetKey(unsigned int key, int value) {

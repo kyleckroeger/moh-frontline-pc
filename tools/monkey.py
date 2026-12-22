@@ -90,7 +90,7 @@ PLAY_ACTIONS = ["forward", "back", "strafe_left", "strafe_right", "turn_left", "
                 "previous_weapon", "weapon_1", "weapon_3", "weapon_4", "zoom_in", "zoom_out", "center_view", "hint",
                 "pause"]
 MENU_ACTIONS = ["up", "down", "left", "right", "accept", "back", "start", "x", "y", "z", "l", "r"]
-TABS = ["Video", "Sound", "Controls", "Game", "Nope"]
+TABS = ["Video", "Sound", "Controls", "Cheats", "Game", "Nope"]
 # Each setting's values: valid ones, and some it must refuse.
 SETTINGS = {
     "preset": ["modern", "gamecube", "custom", "ps2"],
@@ -115,6 +115,7 @@ SETTINGS = {
     "aim_sensitivity": ["0.05", "1", "2", "0.5", "0.01", "3", "nan"],
     "scope_sensitivity": ["0.05", "1", "2", "0.25", "0", "2.5", "x"],
     "invert_mouse": ["on", "off", "yes", "no", "2"],
+    "keyboard_layout": ["classic", "nolean", "lean", "sideways"],
     "crouch_mode": ["toggle", "hold", "Hold", "press"],
     "button_prompts": ["auto", "keyboard", "gamecube", "xbox"],
     "pause_on_focus_loss": ["on", "off"],

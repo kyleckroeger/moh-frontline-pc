@@ -29,12 +29,15 @@ std::vector<SettingInfo> makeInfos() {
   std::vector<SettingInfo> list;
   const auto add = [&](SettingInfo info) { list.push_back(std::move(info)); };
   // Video
+  add({.key = "pause_on_focus_loss", .section = "Video", .label = "Pause when the window loses focus",
+       .help = "Alt+Tab or a click on another window opens the game's pause screen.", .type = SettingType::Toggle,
+       .choices = kOnOff, .fallback = "on"});
   // Not kept in settings.ini: it shows which preset the settings it sets match, else Custom (kPresets).
   add({.key = "preset", .section = "Video", .label = "Preset",
        .help = "Sets the picture settings at once. Modern: the sharpest picture, filling the screen, smooth at "
-               "your display's rate. GameCube: as the original drew it: 640x448, 4:3, no anti-aliasing, the "
-               "textures filtered as the game asks, 60 frames a second, softened as the GameCube softened each "
-               "frame. Changing any of them afterwards shows Custom.",
+               "your display's rate, the frame rate shown. GameCube: as the original drew it: 640x448, 4:3, no "
+               "anti-aliasing, the textures filtered as the game asks, 60 frames a second, softened as the "
+               "GameCube softened each frame, no frame rate shown. Changing any of them afterwards shows Custom.",
        .type = SettingType::Choice, .choices = {{"modern", "Modern (recommended)"}, {"gamecube", "GameCube"}},
        .fallback = "modern"});
   // The labels here are for a 16:9 screen; the overlay names each with the picture's own shape (resolutionLabel).
@@ -67,7 +70,7 @@ std::vector<SettingInfo> makeInfos() {
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on", .restart = true});
   add({.key = "fps_counter", .section = "Video", .label = "Show frame rate",
        .help = "Frames a second, in the top right corner.", .type = SettingType::Toggle, .choices = kOnOff,
-       .fallback = "off"});
+       .fallback = "on"});
   add({.key = "msaa", .section = "Video", .label = "Anti-aliasing (MSAA)",
        .help = "Smooths jagged edges. Off draws as the GameCube did.", .type = SettingType::Choice,
        .choices = {{"1", "Off"}, {"4", "4x"}}, .fallback = "4", .restart = true});
@@ -142,21 +145,18 @@ std::vector<SettingInfo> makeInfos() {
        .type = SettingType::Choice,
        .choices = {{"auto", "Automatic"}, {"keyboard", "Keyboard and mouse"}, {"gamecube", "GameCube buttons"}},
        .fallback = "auto"});
-  add({.key = "keyboard_layout", .section = "Layout", .label = "Keyboard layout",
-       .help = "What strafing while aiming does. Classic: as on the GameCube, it leans round a corner, the player "
-               "held where aiming began. Lean keys: it steps, and Q and E lean instead (use moves to F, melee to V, "
-               "the grenade to G; keys you changed yourself stay). No lean: it steps, and nothing leans.",
-       .type = SettingType::Choice,
-       .choices = {{"classic", "Classic"}, {"lean", "Lean keys"}, {"nolean", "No lean"}}, .fallback = "classic"});
+  // settings.ini's keyboard_layout: lean (the Lean keys layout, removed) is read as classic (main.cpp moves its keys
+  // back).
+  add({.key = "keyboard_layout", .section = "Layout", .label = "Lean",
+       .help = "What strafing while aiming does. Lean (classic): as on the GameCube, it leans round a corner, the "
+               "player held where aiming began. No lean: it steps, as when not aiming, and nothing leans.",
+       .type = SettingType::Choice, .choices = {{"classic", "Lean (classic)"}, {"nolean", "No lean"}},
+       .fallback = "classic"});
   add({.key = "crouch_mode", .section = "Layout", .label = "Crouch",
        .help = "Toggle: as on the GameCube, a press crouches and the next stands. Hold: crouched while the key is "
                "held; let go and you stand as soon as there's room.",
        .type = SettingType::Choice, .choices = {{"toggle", "Toggle (original)"}, {"hold", "Hold"}},
        .fallback = "toggle"});
-  // Game
-  add({.key = "pause_on_focus_loss", .section = "Game", .label = "Pause when the window loses focus",
-       .help = "Alt+Tab or a click on another window opens the game's pause screen.", .type = SettingType::Toggle,
-       .choices = kOnOff, .fallback = "on"});
   return list;
 }
 
@@ -169,10 +169,10 @@ const std::vector<Preset>& presets() {
   static const std::vector<Preset> list = {
       {"modern",
        {{"resolution", "window"}, {"msaa", "4"}, {"aniso", "16"}, {"aspect", "fill"}, {"fps", "display"},
-        {"smooth_motion", "on"}, {"deflicker", "off"}}},
+        {"smooth_motion", "on"}, {"deflicker", "off"}, {"fps_counter", "on"}}},
       {"gamecube",
        {{"resolution", "original"}, {"msaa", "1"}, {"aniso", "1"}, {"aspect", "original"}, {"fps", "60"},
-        {"smooth_motion", "off"}, {"deflicker", "on"}}},
+        {"smooth_motion", "off"}, {"deflicker", "on"}, {"fps_counter", "off"}}},
   };
   return list;
 }
@@ -246,6 +246,9 @@ std::string SettingsModel::normalize(const SettingInfo& info, const std::string&
     }
     if (std::string(info.key) == "fps" && text == "0") {
       return "max";
+    }
+    if (std::string(info.key) == "keyboard_layout" && text == "lean") {
+      return "classic";  // the Lean keys layout, removed
     }
     return info.valid != nullptr && info.valid(text) ? text : std::string();
   }

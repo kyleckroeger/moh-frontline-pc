@@ -7,7 +7,7 @@
 +#include <pc/input.h>  // PC
 +#include <pc/view.h>  // PC
 +class CPlayerObject;
-+static void PCAimStrafeOrLean(CPlayerObject* player, bool onGround);  // PC
++static void PCAimStrafe(CPlayerObject* player, bool onGround);  // PC
  #include "game/CPlayerWeaponObject.h"
  #include "game/CWeapon.h"
  #include "game/WeaponProperties.h"
@@ -164,7 +164,7 @@
 +                if (pcKeyboardLayout() == PC_LAYOUT_CLASSIC)
 +                    PeekLeftRight();
 +                else
-+                    PCAimStrafeOrLean(this, onGround);  // PC: the keyboard layouts that step while aiming
++                    PCAimStrafe(this, onGround);  // PC: the No lean keyboard layout steps while aiming
 +            }
          } else {
              m_lastGroundPosition = m_tm.GetPos();
@@ -359,67 +359,14 @@
      }
      m_deathTime = 180.0f;
      m_flag396_01 = false;
-@@ -3288,6 +3359,12 @@
-     m_heightSpeed = -(g_bInMultiplayerMode ? 0.02666667f : 0.07333334f);
- }
- 
-+// PC: the Lean keys and No lean keyboard layouts (pc/input.h). PeekLeftRight's lean is then the lean keys', not the
-+// strafe's (s_pcPeekSet), from where the lean began; strafing steps as when not aiming.
-+PC_HOST_STATIC bool s_pcPeekSet;
-+PC_HOST_STATIC float s_pcPeek;
-+PC_HOST_STATIC bool s_pcLeaning;  // leaning, or going back to where the lean began
-+
- void CPlayerObject::PeekLeftRight() {
-     CVector3 dir;
-     CVector3 local;
-@@ -3296,6 +3373,8 @@
-     float peek;
-     float len;
-     peek = 0.0078125f * g_inputMgr.GetValue(m_controller, 8);
-+    if (s_pcPeekSet)  // PC: the lean keys' lean
-+        peek = s_pcPeek;
-     m_peekStarted = false;
-     if ((float)fabs(peek) > 0.01f) {
-         if (!m_peeking)
-@@ -3331,6 +3410,47 @@
+@@ -3331,6 +3402,16 @@
      m_localVelocity.d.v[1] = local.d.v[1];
  }
  
-+// PC: while aiming in the Lean keys and No lean layouts. A lean key held peeks as PeekLeftRight does for the
-+// strafe on the GameCube, from where the lean began; let go, the player goes back there as there. Otherwise the
-+// strafe steps at the walking speed, as when not aiming.
-+unsigned int PCHeldActions();
-+
-+static void PCAimStrafeOrLean(CPlayerObject* player, bool onGround) {
-+    float lean = 0.0f;
-+    if (pcKeyboardLayout() == PC_LAYOUT_LEAN && player->m_controller == 0) {
-+        unsigned int held = PCHeldActions();
-+        if (held & PC_ACTION_LEAN_LEFT)
-+            lean -= 0.9921875f;  // as far as a stick held over: 127 / 128
-+        if (held & PC_ACTION_LEAN_RIGHT)
-+            lean += 0.9921875f;
-+    }
++// PC: while aiming in the No lean layout: the strafe steps at the walking speed, as when not aiming, and nothing
++// peeks.
++static void PCAimStrafe(CPlayerObject* player, bool onGround) {
 +    float strafe = 0.0078125f * (float)g_inputMgr.GetValue(player->m_controller, 8);
-+    CVector3 pos = player->m_tm.GetPos();
-+    if (!player->m_flag394_04)
-+        s_pcLeaning = false;  // aiming just began
-+    if (lean != 0.0f && !s_pcLeaning) {
-+        player->m_lastGroundPosition = pos;
-+        s_pcLeaning = true;
-+    }
-+    if (s_pcLeaning && lean == 0.0f) {
-+        float dx = pos.d.v[0] - player->m_lastGroundPosition.d.v[0];
-+        float dy = pos.d.v[1] - player->m_lastGroundPosition.d.v[1];
-+        if (strafe != 0.0f || dx * dx + dy * dy < 0.0025f)
-+            s_pcLeaning = false;  // back, or stepping away instead
-+    }
-+    if (s_pcLeaning) {
-+        s_pcPeekSet = true;
-+        s_pcPeek = lean;
-+        player->PeekLeftRight();
-+        s_pcPeekSet = false;
-+        return;
-+    }
 +    player->m_peeking = false;
 +    player->m_peekStarted = false;
 +    if (onGround)
@@ -429,7 +376,7 @@
  void CPlayerObject::PeekUp(float t) {
      float low = g_bInMultiplayerMode ? 0.7f : 0.0f;
      float high = 1.1f;
-@@ -3400,7 +3520,7 @@
+@@ -3400,7 +3481,7 @@
              m_landTimer = 0;
          }
      }
@@ -438,7 +385,7 @@
      if (m_onPath || speed < 1e-05f) {
          if (m_footstepTimer > 0.0f && (moving || m_climbing)) {
              PlayerSoundEvent event;
-@@ -3547,3 +3667,230 @@
+@@ -3547,3 +3628,230 @@
  bool GelziabarStone::Visit(ISceneNode& node) {
      return true;
  }

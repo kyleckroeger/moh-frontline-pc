@@ -72,18 +72,18 @@ void setBoundInputs(int action, const std::vector<int>& inputs);
 void resetBindings();
 // Writes bindings.ini as it stands. False if it can't.
 bool saveBindings();
-// The keyboard layout (pc/input.h's PC_LAYOUT_*: Classic, Lean keys, No lean), settings.ini's keyboard_layout
-// (classic, lean, nolean). Set it before loadBindings at start-up, so missing keys get the layout's defaults. With
-// moveKeys (the player switching layouts), each action still on the old layout's default keys gets the new
-// layout's; keys the player chose are kept. bindings.ini is written if any changed.
+// The keyboard layout (pc/input.h's PC_LAYOUT_*: Classic, No lean), settings.ini's keyboard_layout (classic,
+// nolean): what strafing while aiming does. The keys are the same in both.
 bool parseKeyboardLayout(const std::string& text, int* layout);
 const char* keyboardLayoutName(int layout);
 int keyboardLayout();
-void setKeyboardLayout(int layout, bool moveKeys);
+void setKeyboardLayout(int layout);
+// settings.ini's keyboard_layout was lean, the removed Lean keys layout: after loadBindings, the keys it moved that
+// are still at its defaults (use F, melee V, grenade G, level the view unbound) go back to the defaults; keys the
+// player chose stay. bindings.ini is written, without the lean keys.
+void migrateLeanKeys();
 // The crouch setting (crouch_mode): hold, or toggle as the game does (pcCrouchHold, pc/input.h).
 void setCrouchHold(bool hold);
-// An action's default keys in a layout.
-std::vector<int> layoutDefaultInputs(int action, int layout);
 
 // Changes whenever a binding does.
 unsigned bindingsVersion();

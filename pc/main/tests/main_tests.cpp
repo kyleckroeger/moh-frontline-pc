@@ -127,6 +127,19 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("msaa", "8"), std::string());
   CHECK_EQ(norm("backend", "metal"), std::string());
   CHECK_EQ(norm("button_prompts", "keyboard"), std::string("keyboard"));
+  CHECK_EQ(norm("keyboard_layout", "nolean"), std::string("nolean"));
+  CHECK_EQ(norm("keyboard_layout", "lean"), std::string("classic"));  // the Lean keys layout, removed
+  CHECK_EQ(std::string(SettingsModel::info("keyboard_layout")->section), std::string("Layout"));
+  CHECK_EQ(std::string(SettingsModel::info("pause_on_focus_loss")->section), std::string("Video"));
+  CHECK_EQ(std::string(SettingsModel::infos().front().key), std::string("pause_on_focus_loss"));
+  // The defaults on first start.
+  for (const auto& [key, value] : std::vector<std::pair<const char*, const char*>>{
+           {"resolution", "window"}, {"fullscreen", "on"}, {"vsync", "on"}, {"fps", "display"},
+           {"smooth_motion", "on"}, {"fps_counter", "on"}, {"msaa", "4"}, {"aniso", "16"}, {"backend", "auto"},
+           {"aspect", "fill"}, {"deflicker", "off"}, {"sharpen", "0"}, {"brightness", "1"},
+           {"keyboard_layout", "classic"}, {"crouch_mode", "toggle"}}) {
+    CHECK_EQ(std::string(SettingsModel::info(key)->fallback), std::string(value));
+  }
   CHECK(SettingsModel::info("wide_pass") == nullptr);  // the sides are always drawn in full: no setting
 
   // Resolutions are named with the picture's shape: the window's with Widescreen, else 4:3.
@@ -164,6 +177,8 @@ TEST_NAMED(settings_presets, "settings.presets_set_and_show") {
     return true;
   });
   CHECK_EQ(model.get("preset"), std::string("modern"));  // the defaults
+  CHECK_EQ(model.get("fps_counter"), std::string("on"));
+  CHECK_EQ(model.get("pause_on_focus_loss"), std::string("on"));
   CHECK(model.set("preset", "gamecube"));
   CHECK_EQ(model.get("preset"), std::string("gamecube"));
   CHECK_EQ(model.get("resolution"), std::string("original"));
@@ -173,9 +188,10 @@ TEST_NAMED(settings_presets, "settings.presets_set_and_show") {
   CHECK_EQ(model.get("fps"), std::string("60"));
   CHECK_EQ(model.get("smooth_motion"), std::string("off"));
   CHECK_EQ(model.get("deflicker"), std::string("on"));
+  CHECK_EQ(model.get("fps_counter"), std::string("off"));
   CHECK(model.restartNeeded("msaa"));  // MSAA, filtering and smooth motion at the next start, as ever
   CHECK(!model.restartNeeded("preset"));
-  CHECK_EQ(applied, std::string("resolution=original;aspect=original;fps=60;deflicker=on;"));
+  CHECK_EQ(applied, std::string("resolution=original;aspect=original;fps=60;deflicker=on;fps_counter=off;"));
   CHECK(model.set("look", "newsreel"));  // not one of the presets' settings
   CHECK_EQ(model.get("preset"), std::string("gamecube"));
   CHECK(model.set("msaa", "4"));
@@ -370,36 +386,39 @@ TEST_NAMED(bindings_round_trip, "bindings.rebinding_round_trips_through_bindings
   CHECK_EQ(pc::inputLabel(pc::inputFromName("Mouse1")), std::string("Left Mouse Button"));
 }
 
-// Switching to the Lean keys layout moves the keys still at Classic's defaults (use to F, melee to V, the grenade to G,
-// Q and E to lean) and keeps the player's own; switching back returns them. No lean keeps Classic's keys.
-TEST_NAMED(bindings_layouts, "bindings.layouts_move_default_keys_and_keep_the_players") {
+// settings.ini's lean (the Lean keys layout, removed): the keys it moved that are still at its defaults go back to
+// the defaults, the player's own stay, and its lean keys' lines are dropped. No lean keeps the default keys.
+TEST_NAMED(bindings_layouts, "bindings.lean_keys_layout_migrates_to_classic") {
   const std::filesystem::path dir = freshDir("bindings_layouts");
-  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC, false);
+  {
+    std::ofstream file{dir / "bindings.ini"};
+    file << "[play]\nuse = F\nmelee = V\ngrenade = X\ncenter_view =\nlean_left = Q\nlean_right = E\nreload = T\n";
+  }
+  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC);
   pc::loadBindings(dir.string());
   const auto keys = [](const char* action) { return pc::boundInputs(pc::findBinding(action, true)); };
   const auto one = [](const char* name) { return std::vector<int>{pc::inputFromName(name)}; };
-  CHECK(keys("use") == one("E"));
-  CHECK(keys("lean_left").empty());
-  pc::setBoundInputs(pc::findBinding("grenade", true), one("X"));  // the player's own
-  pc::setKeyboardLayout(PC_LAYOUT_LEAN, true);
-  CHECK_EQ(pc::keyboardLayout(), PC_LAYOUT_LEAN);
   CHECK(keys("use") == one("F"));
-  CHECK(keys("melee") == one("V"));
-  CHECK(keys("lean_left") == one("Q"));
-  CHECK(keys("lean_right") == one("E"));
-  CHECK(keys("center_view").empty());
-  CHECK(keys("grenade") == one("X"));
-  CHECK(keys("reload") == one("R"));
+  CHECK(pc::findBinding("lean_left", true) < 0);
+  pc::migrateLeanKeys();
+  CHECK(keys("use") == one("E"));
+  CHECK(keys("melee") == one("Q"));
+  CHECK(keys("center_view") == one("V"));
+  CHECK(keys("grenade") == one("X"));  // the player's own
+  CHECK(keys("reload") == one("T"));
+  CHECK(readFile(dir / "bindings.ini").find("lean_left") == std::string::npos);
   pc::loadBindings(dir.string());  // written to bindings.ini
-  CHECK(keys("use") == one("F"));
-  pc::setKeyboardLayout(PC_LAYOUT_NO_LEAN, true);
   CHECK(keys("use") == one("E"));
-  CHECK(keys("lean_left").empty());
   CHECK(keys("grenade") == one("X"));
+  pc::setKeyboardLayout(PC_LAYOUT_NO_LEAN);
+  CHECK_EQ(pc::keyboardLayout(), PC_LAYOUT_NO_LEAN);
+  CHECK(keys("use") == one("E"));
   int layout = -1;
   CHECK(pc::parseKeyboardLayout("nolean", &layout) && layout == PC_LAYOUT_NO_LEAN);
+  CHECK(!pc::parseKeyboardLayout("lean", &layout));
   CHECK(!pc::parseKeyboardLayout("sideways", &layout));
-  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC, true);
+  CHECK_EQ(std::string(pc::keyboardLayoutName(PC_LAYOUT_NO_LEAN)), std::string("nolean"));
+  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC);
   pc::resetBindings();
 }
 
@@ -844,7 +863,7 @@ int main(int argc, char** argv) {
     if (argc >= 6 && std::string(argv[3]) == "--layout" && pc::parseKeyboardLayout(argv[4], &layout)) {
       first = 5;
     }
-    pc::setKeyboardLayout(layout, false);
+    pc::setKeyboardLayout(layout);
     pc::loadBindings("");
     int bad = 0;
     for (int i = first; i < argc; ++i) {
