@@ -3480,7 +3480,7 @@ index 05a4a99..21345de 100644
      migration.emplace();
      detail::migrate_legacy(path, migrated, *migration);
 diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
-index 97f886f..4170d1a 100644
+index 97f886f..d361944 100644
 --- a/lib/webgpu/gpu.cpp
 +++ b/lib/webgpu/gpu.cpp
 @@ -3,8 +3,11 @@
@@ -3815,7 +3815,7 @@ index 97f886f..4170d1a 100644
 +        let n = hash12(grain_cell + vec2<f32>(film_frame * 17.0, film_frame * 29.0)) +
 +                hash12(grain_cell * 1.37 + vec2<f32>(film_frame * 3.0, 11.0)) - 1.0;
 +        let luma = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
-+        color += vec3<f32>(n * uniforms.effects.x * 0.12 * (0.35 + 2.6 * luma * (1.0 - luma)));
++        color += vec3<f32>(n * uniforms.effects.x * 0.07 * (0.35 + 2.6 * luma * (1.0 - luma)));
 +    }
 +    // A darkening towards the corners.
 +    if (uniforms.effects.y > 0.0) {

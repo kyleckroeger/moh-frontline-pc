@@ -20,13 +20,13 @@ struct Look {
 };
 
 constexpr Look kLooks[] = {
-    // Black and white film as the intro movies show it (measured from their frames: neutral grey, blacks at about
-    // a tenth, whites at about four fifths), with grain, a dark edge, flicker, scratches and dust.
-    {"newsreel", 0.f, 1.1f, {0.12f, 0.12f, 0.12f}, {0.8f, 0.8f, 0.8f}, 0.7f, 0.55f, 0.8f, 0.6f, 0.f, 0.f, false},
+    // Black and white film in the intro movies' neutral grey (their frames have no tint), its blacks lifted a
+    // little as theirs are, with grain, a dark edge, flicker, scratches and dust.
+    {"newsreel", 0.f, 1.2f, {0.07f, 0.07f, 0.07f}, {0.97f, 0.97f, 0.97f}, 0.6f, 0.5f, 0.8f, 0.6f, 0.f, 0.f, false},
     // A warm, faded colour print: browns for black and cream for white.
-    {"sepia", 0.25f, 0.92f, {0.10f, 0.06f, 0.03f}, {1.04f, 0.94f, 0.76f}, 0.3f, 0.35f, 0.3f, 0.f, 0.f, 0.f, false},
+    {"sepia", 0.2f, 1.0f, {0.08f, 0.05f, 0.02f}, {1.06f, 0.94f, 0.76f}, 0.3f, 0.35f, 0.3f, 0.f, 0.f, 0.f, false},
     // Drained, slightly cold colour, hard contrast and crushed blacks.
-    {"warfilm", 0.38f, 1.32f, {-0.05f, -0.05f, -0.04f}, {0.97f, 1.0f, 1.03f}, 0.3f, 0.3f, 0.f, 0.f, 0.f, 0.f,
+    {"warfilm", 0.4f, 1.22f, {-0.02f, -0.02f, -0.015f}, {0.99f, 1.02f, 1.05f}, 0.3f, 0.3f, 0.f, 0.f, 0.f, 0.f,
      false},
     // Cleaner and richer: a touch more saturation and contrast.
     {"vivid", 1.25f, 1.08f, {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f}, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, false},
