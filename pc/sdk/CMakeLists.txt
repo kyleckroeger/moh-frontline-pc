@@ -49,7 +49,7 @@ if (PC_BUILD_TESTS)
     dvd.callback_runs_as_interrupt dvd.finished_read_hidden_until_callback dvd.polling_without_callback
     dvd.cancel_queued_read dvd.callback_issues_next_read
     sys.sound_mode sys.aram_base sys.aram_request_completes_as_an_interrupt si.sampling_follows_each_retrace
-    card.init_takes_codes_from_disc
+    card.init_takes_codes_from_disc card.a_change_marks_the_card_busy_for_a_while
     ax.aux_callback_every_5_ms ax.late_frames_are_made_up ax.quit_and_init_again ax.voices_end
     ax.plays_pcm_at_its_volume ax.resamples_linearly ax.plays_adpcm ax.adpcm_loops_with_its_context
     ax.ramps_volume ax.effect_send_returns_two_frames_late ax.cut_off_voice_fades_on_the_effect_buses

@@ -26,6 +26,7 @@
 #include "options.hpp"
 #include "parity.hpp"
 #include "game_keys.hpp"
+#include "mission_names.hpp"
 #include "prompts.hpp"
 #include "screen_skip.hpp"
 
@@ -682,6 +683,7 @@ int main(int argc, char** argv) {
   pc::PromptStyle prompts = pc::PromptStyle::Automatic;
   pc::parsePromptStyle(g_options.prompts, &prompts);
   pc::loadGameKeys();  // the keys the prompts draw, cut from the disc's own (game_keys.hpp)
+  pc::loadMissionNames();  // the level select's names, in the game's words (mission_names.hpp)
   pc::initPrompts(prompts, !g_options.headless && !scripted && !pc::scriptedInput());
   // What runs where the command line overrode settings.ini: settings that need a restart show it only when
   // settings.ini has something else.

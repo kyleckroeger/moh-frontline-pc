@@ -20,4 +20,8 @@ struct VivEntry {
 };
 bool readVivDirectory(const uint8_t* data, size_t size, std::vector<VivEntry>* out);
 
+// One file of data/shell/shell.viv (its name in lower case), read through the game's disc access. False if it can't
+// be.
+bool readShellFile(const char* name, std::vector<uint8_t>* out);
+
 }  // namespace pc

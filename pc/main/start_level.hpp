@@ -13,9 +13,13 @@ bool parseLevel(const std::string& text, int* mission, int* stage);
 
 void initStartLevel(const Options& options);
 
-// The campaign's levels, numbered 1 to 19 as --level numbers them; the label is the number, MISSION_STAGE and the
-// game's name for the level (when the game had its text loaded at start-up).
+// The campaign's levels, numbered 1 to 19 as --level numbers them, named in the game's words (mission_names.hpp):
+// level n's mission in the order they're played, 1 (D-Day) to 6; its heading, "Mission 1: D-Day"; the level in its
+// mission, "1. Your Finest Hour"; and the two together. Without the game's names, the level's code (6_1) shows.
 constexpr int kCampaignLevels = 19;
+int campaignMission(int n);
+std::string campaignMissionLabel(int n);
+std::string campaignStageLabel(int n);
 std::string campaignLevelLabel(int n);
 
 // Game updates so far in levels (for --frame-log), counted on across a level's end in test runs; 0 before

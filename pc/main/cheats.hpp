@@ -18,4 +18,7 @@ void restoreCheatFlags(unsigned flags);
 // The settings overlay's Cheats page, inside its tab (ImGui, game thread).
 void drawCheatsPage();
 
+// The overlay closed: Start's first click is forgotten.
+void cheatsPageHidden();
+
 }  // namespace pc

@@ -109,9 +109,12 @@ void addFonts(ImGuiIO& io) {
   const std::string path = fontPath(kBodyFonts);
   const std::string typePath = fontPath(kTypeFonts);
   for (int i = 0; i < kFontCount; ++i) {
+    // Latin-1 and the em dash (the Cheats page's level names).
+    static const ImWchar kRanges[] = {0x0020, 0x00ff, 0x2014, 0x2014, 0};
     ImFontConfig config;
     config.OversampleH = 2;
     config.OversampleV = 1;
+    config.GlyphRanges = kRanges;
     g_fonts[i] = path.empty() ? nullptr : io.Fonts->AddFontFromFileTTF(path.c_str(), kFontSizes[i], &config);
     if (g_fonts[i] == nullptr) {
       config.SizePixels = kFontSizes[i];
@@ -278,6 +281,7 @@ void setOpen(bool open) {
     listenForInput(false);
     g_listenSlot = -1;
     g_listenAction = -1;
+    cheatsPageHidden();  // cheats.cpp: Start's first click is forgotten
   }
 }
 

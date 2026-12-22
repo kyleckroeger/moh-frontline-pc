@@ -23,6 +23,15 @@ extern "C" void CARDInit(const char* game, const char* maker) {
   ++g_calls;
 }
 
+// The calls that change the card: each does nothing and succeeds.
+extern "C" s32 CARDCreateAsync(s32, const char*, u32, CARDFileInfo*, CARDCallback) { return CARD_RESULT_READY; }
+extern "C" s32 CARDDelete(s32, const char*) { return CARD_RESULT_READY; }
+extern "C" s32 CARDFormatAsync(s32, CARDCallback) { return CARD_RESULT_READY; }
+extern "C" s32 CARDSetAttributes(s32, s32, u8) { return CARD_RESULT_READY; }
+extern "C" s32 CARDSetStatus(s32, s32, const CARDStat*) { return CARD_RESULT_READY; }
+extern "C" s32 CARDWrite(const CARDFileInfo*, const void*, s32, s32) { return CARD_RESULT_READY; }
+extern "C" s32 CARDWriteAsync(const CARDFileInfo*, const void*, s32, s32, CARDCallback) { return CARD_RESULT_READY; }
+
 namespace fake_card {
 int initCalls() { return g_calls; }
 const std::string& game() { return g_game; }

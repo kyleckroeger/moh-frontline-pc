@@ -6,6 +6,7 @@
 #include "../bindings.hpp"
 #include "../name_entry.hpp"
 #include "../keycaps.hpp"
+#include "../mission_names.hpp"
 #include "../prompts.hpp"
 #include "../screen_skip.hpp"
 
@@ -30,9 +31,10 @@
 
 #include <windows.h>
 
-// parity.cpp's, which needs the game: no route script here.
+// parity.cpp's, which needs the game: no route script here. game_keys.cpp's, which needs the disc: no disc here.
 namespace pc {
 bool parityInput() { return false; }
+bool readShellFile(const char*, std::vector<uint8_t>*) { return false; }
 }  // namespace pc
 
 namespace {
@@ -575,6 +577,58 @@ TEST_NAMED(game_key_cut, "prompts.game_key_cut_from_a_picture") {
   CHECK(key.rgba[(static_cast<size_t>(c) * key.width + c) * 4] < 40);  // the letter is gone from the face
   CHECK(label[0] > 180);                                                // and its colour kept for the labels
   CHECK(face > 0.2f && face < 0.45f);
+}
+
+TEST_NAMED(mission_names, "mission_names.read_from_the_mission_log") {
+  // missionlog.scr's text as the screen lays it out: each string from a 4-byte boundary, its 0 and one to four bytes
+  // of 0xff; other data around it. The names are made up, but laid out as the disc's: D-Day (its title, its opening,
+  // two levels), then missions 1-5 (a title, the briefing, the levels).
+  std::vector<uint8_t> file(64, 0x3c);
+  const auto add = [&](const std::string& text) {
+    file.insert(file.end(), text.begin(), text.end());
+    file.push_back(0);
+    do {
+      file.push_back(0xff);
+    } while (file.size() % 4 != 0);
+  };
+  add("Medal Awarded!");
+  add(" ");
+  add("Beach");
+  add("Beach opening");
+  add("Sand");
+  add("Dunes\xe9");  // Latin-1, as the game's text is
+  const int stages[] = {4, 3, 3, 3, 4};
+  for (int m = 1; m <= 5; ++m) {
+    add("Mission " + std::to_string(m));
+    add("Orders");
+    for (int k = 1; k <= stages[m - 1]; ++k) {
+      add("Level " + std::to_string(m) + "." + std::to_string(k));
+    }
+  }
+  add("Matt E rules!");
+  file.insert(file.end(), {1, 2, 3, 0, 0, 0, 0, 0});
+  pc::MissionNames names;
+  CHECK(pc::parseMissionLog(file.data(), file.size(), &names));
+  CHECK(names.mission[6] == "Beach");
+  CHECK(names.stage[6][0] == "Sand");
+  CHECK(names.stage[6][1] == "Dunes\xc3\xa9");  // in UTF-8
+  CHECK(names.mission[1] == "Mission 1" && names.stage[1][3] == "Level 1.4");
+  CHECK(names.mission[5] == "Mission 5" && names.stage[5][3] == "Level 5.4");
+  CHECK(names.stage[2][3].empty());
+  // A mission whose second string isn't the briefing the others have: not the mission list.
+  file.assign(64, 0x3c);
+  add("Beach");
+  add("Beach opening");
+  add("Sand");
+  add("Dunes");
+  for (int m = 1; m <= 5; ++m) {
+    add("Mission " + std::to_string(m));
+    add(m == 3 ? "Other" : "Orders");
+    for (int k = 1; k <= stages[m - 1]; ++k) {
+      add("Level");
+    }
+  }
+  CHECK(!pc::parseMissionLog(file.data(), file.size(), &names));
 }
 
 TEST_NAMED(keycaps_draw, "keycaps.draw_and_encode") {
