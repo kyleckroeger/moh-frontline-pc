@@ -117,6 +117,8 @@ first run (README: Controls).
   --no-pause-on-focus-loss  keep playing when the window loses focus (Alt+Tab). By default the game's
                      pause screen opens, as if START were pressed. Also set by pause_on_focus_loss = off in
                      settings.ini in the user folder
+  --screen-skip      for tests: go past the new game's controller layout pick as real play does (with
+                     keyboard prompts), with --press or --lockstep
   --focus-loss-at N  for tests: at frame N, act as if the window lost focus (even with --lockstep or --press)
   --crash-test N[,abort]  for tests: crash at frame N (an access violation, or abort()), to check the
                      log, the crash dump and the message
@@ -576,6 +578,8 @@ Options parseOptions(int argc, char** argv) {
       o.crashTest = static_cast<int>(n);
     } else if (arg == "--window-test") {
       o.windowTest = number();
+    } else if (arg == "--screen-skip") {
+      o.screenSkip = true;
     } else if (arg == "--focus-loss-at") {
       o.focusLossAt = number();
     } else if (arg == "--lockstep") {

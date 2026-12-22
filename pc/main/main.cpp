@@ -26,6 +26,7 @@
 #include "parity.hpp"
 #include "game_keys.hpp"
 #include "prompts.hpp"
+#include "screen_skip.hpp"
 
 #include <pc/input.h>
 #include "settings_overlay.hpp"
@@ -189,7 +190,8 @@ void onFrame(void*, BOOL black) {
   // apart are shown, so they never wait for the display.
   static auto lastShown = std::chrono::steady_clock::time_point{};
   const auto now = std::chrono::steady_clock::now();
-  const bool skipped = pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16);
+  // While a screen is being gone past for the player (screen_skip.hpp), the picture before it stays.
+  const bool skipped = (pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16)) || pc::screenSkipHolding();
   if (skipped) {
     aurora_skip_present();
   } else {
@@ -658,6 +660,9 @@ int main(int argc, char** argv) {
   pc::parseKeyboardLayout(model.get("keyboard_layout"), &keyboardLayout);
   pc::setKeyboardLayout(keyboardLayout, false);
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
+  if (g_options.screenSkip) {
+    pc::setScreenSkip(true);
+  }
   if (!g_options.headless && !scripted) {
     pc::initBindings();
   }

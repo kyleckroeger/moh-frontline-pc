@@ -6,6 +6,7 @@
 #include <pc/screen_skip.h>
 
 #include <atomic>
+#include <cstdio>
 
 namespace pc {
 namespace {
@@ -24,13 +25,32 @@ constexpr int kRetriesMost = 6;
 std::atomic_bool g_on{false};
 std::atomic_bool g_activated{false};  // the screen was made current since the last input update
 std::atomic_bool g_current{false};    // and is still the current screen
+std::atomic_bool g_loaded{false};     // it was loaded, and no other screen has become current since
+int g_heldUpdates = 0;                // input updates the picture has been held for (input thread)
+constexpr int kHoldMost = 600;        // never longer than 10 seconds
 int g_updates = -1;                   // input updates since, while it is current (input thread)
 
 }  // namespace
 
 void setScreenSkip(bool on) { g_on = on; }
 
+bool screenSkipHolding() {
+  const int last = kTaps[sizeof(kTaps) / sizeof(kTaps[0]) - 1];
+  const bool holding = g_on.load() && keyboardPrompts() && (g_loaded.load() || g_current.load()) &&
+                       g_heldUpdates < kHoldMost &&
+                       (g_activated.load() || g_updates < 0 || g_updates <= last + kRetryEvery * kRetriesMost);
+  static bool was = false;
+  if (holding != was) {
+    std::fprintf(stderr, "screen skip: %s the picture\n", holding ? "holding" : "showing again");
+    was = holding;
+  }
+  return holding;
+}
+
 int screenSkipKey(int context) {
+  if (g_loaded.load() || g_current.load()) {
+    ++g_heldUpdates;
+  }
   if (g_activated.exchange(false)) {
     g_updates = 0;
   }
@@ -56,9 +76,19 @@ int screenSkipKey(int context) {
 
 }  // namespace pc
 
+extern "C" void pcScreenLoaded(u32 group, u32 id) {
+  if (group == pc::kShell && id == pc::kConfigPick) {
+    pc::g_loaded = true;
+    pc::g_heldUpdates = 0;
+  }
+}
+
 extern "C" void pcScreenActivated(u32 group, u32 id) {
   const bool pick = group == pc::kShell && id == pc::kConfigPick;
   pc::g_current = pick;
+  if (!pick) {
+    pc::g_loaded = false;
+  }
   if (pick) {
     pc::g_activated = true;
   }
