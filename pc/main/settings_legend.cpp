@@ -3,14 +3,17 @@
 #include "game_keys.hpp"
 #include "keycaps.hpp"
 #include "loading_text.hpp"
+#include "pause_settings.hpp"
 #include "settings_overlay.hpp"
 
 #include <imgui.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <string>
 
 namespace pc {
@@ -39,6 +42,18 @@ bool g_fontMade = false;
 ImTextureID g_keyTexture{};
 bool g_keyMade = false;
 keycaps::Style g_keyStyle{};
+
+// Where the hint was last drawn, for clicks (game thread): its key's picture and its word, and when.
+std::mutex g_areaLock;
+MenuRect g_area{};
+std::chrono::steady_clock::time_point g_areaDrawn{};
+constexpr auto kAreaFresh = std::chrono::milliseconds(250);  // not drawn since: gone (another screen, the overlay)
+constexpr float kClickMargin = 2.0f;  // as the menu mouse gives the game's legends
+
+// The sound a click plays, as message 530 numbers it: the choose sound of the front end's lists (A in the Mission
+// Log) and of the pause screen. The main menu's desk plays each object's own as A goes into it, none of them the
+// settings'; the results and after-mission screens choose with 1 (0 is their move).
+constexpr int kChooseSound = 0;
 
 bool overlaps(const MenuRect& a, const MenuRect& b) {
   return std::min(a.x1, b.x1) > std::max(a.x0, b.x0) && std::min(a.y1, b.y1) > std::max(a.y0, b.y0);
@@ -146,6 +161,13 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
       last = line;
     }
   }
+  {
+    std::lock_guard lock{g_areaLock};
+    g_area = place.shown ? MenuRect{place.key.x0, std::min(place.key.y0, place.textY), place.textX + textWidth,
+                                    std::max(place.key.y1, place.textY + textHeight)}
+                         : MenuRect{};
+    g_areaDrawn = std::chrono::steady_clock::now();
+  }
   if (!place.shown) {
     return;
   }
@@ -190,6 +212,24 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
                    at(place.textX + p.x + g.width, place.textY + p.y + g.height), ImVec2(g.u * iw, g.v * ih),
                    ImVec2((g.u + g.width) * iw, (g.v + g.height) * ih), color);
   }
+}
+
+bool clickSettingsLegend(float x, float y) {
+  {
+    std::lock_guard lock{g_areaLock};
+    if (g_area.x1 <= g_area.x0 || std::chrono::steady_clock::now() - g_areaDrawn > kAreaFresh ||
+        x < g_area.x0 - kClickMargin || x > g_area.x1 + kClickMargin || y < g_area.y0 - kClickMargin ||
+        y > g_area.y1 + kClickMargin) {
+      return false;
+    }
+  }
+  const int sound = kChooseSound;
+  if (g_log || std::getenv("PC_MENU_MOUSE_LOG") != nullptr) {
+    std::fprintf(stderr, "settings hint: clicked at %.0f,%.0f: the settings open (sound %d)\n", x, y, sound);
+  }
+  playPauseScreenSound(sound);
+  openOverlay();
+  return true;
 }
 
 }  // namespace pc

@@ -27,6 +27,7 @@
 #include "menu_mouse.hpp"
 
 #include "name_entry.hpp"
+#include "settings_legend.hpp"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_mouse.h>
@@ -1949,6 +1950,10 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
     stopSeek("back");
     press(kKeyB, "right button");
     return g_pressKey;
+  }
+  if (pressed[0] && inside && clickSettingsLegend(x, y)) {  // the F1 SETTINGS legend's (taken: the game's not)
+    stopSeek("settings");
+    return -1;
   }
   if (pressed[0] && inside) {
     for (const Button& b : screen.buttons) {

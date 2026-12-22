@@ -172,6 +172,10 @@ extern "C" BOOL pcFontBoxFor(const void* run, unsigned size, f32 out[5]) {
   return FALSE;
 }
 
+namespace pc {
+void playPauseScreenSound(int sound) { g_sound = sound; }
+}  // namespace pc
+
 extern "C" int pcPauseSettingsSound(void) {
   const int sound = g_sound;
   g_sound = -1;

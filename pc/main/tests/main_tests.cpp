@@ -33,9 +33,11 @@
 #include <windows.h>
 
 // parity.cpp's, which needs the game: no route script here. game_keys.cpp's, which needs the disc: no disc here.
+// settings_legend.cpp's, which draws in the game's window: no F1 SETTINGS legend here.
 namespace pc {
 bool parityInput() { return false; }
 bool readShellFile(const char*, std::vector<uint8_t>*) { return false; }
+bool clickSettingsLegend(float, float) { return false; }
 }  // namespace pc
 
 namespace {
