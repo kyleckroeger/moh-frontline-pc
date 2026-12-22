@@ -32,6 +32,7 @@
 #include <pc/menu_mouse.h>
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -1426,6 +1427,19 @@ void addMenuExtraText(float x0, float y0, float x1, float y1, const float settle
   const int index = static_cast<int>(g_building.nodes.size()) - 1;
   g_building.draws.push_back({PC_MENU_TEXT, x0, y0, x1, y1, {settled[0], settled[1], settled[2], settled[3]},
                               text, index});
+}
+
+void menuPointer(float* x, float* y, unsigned* moves) {
+  std::lock_guard lock{g_lock};
+  *x = g_x;
+  *y = g_y;
+  *moves = g_moves;
+}
+
+bool menuScreenIs(const char* file) {
+  const std::string name = currentScreen().file;
+  return !name.empty() && name.size() == std::strlen(file) &&
+         std::equal(name.begin(), name.end(), file, [](char a, char b) { return std::tolower(a) == std::tolower(b); });
 }
 
 bool takeMenuExtraPoint(const char* text, bool* select, bool* sound) {

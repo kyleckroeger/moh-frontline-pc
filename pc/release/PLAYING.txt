@@ -64,6 +64,7 @@ screen: a change in either shows in the other), and the master volume. Controls:
 sensitivity (how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert
 mouse (the game's own Invert look flips the mouse too), button prompts, lean or no lean, crouch (toggle or hold) and
 every key, two for each action. Changes apply at once, except those marked "Restart to apply".
+To quit: Esc on the main menu (then YES), or Quit game at the bottom right of the settings (F1), beside Close.
 Cheats: the original's cheats as switches (no codes), Give ammo, Full health and a level select. The cheats
 are off each time the game starts and stay on from one level to the next. The level select lists the levels by
 mission, with the game's names; Start asks again before leaving the game, and waits while the game is saving to

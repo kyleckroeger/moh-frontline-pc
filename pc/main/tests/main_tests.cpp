@@ -9,6 +9,7 @@
 #include "../loading_text.hpp"
 #include "../mission_names.hpp"
 #include "../prompts.hpp"
+#include "../quit_game.hpp"
 #include "../screen_skip.hpp"
 
 #include <pc/input.h>
@@ -38,6 +39,9 @@ namespace pc {
 bool parityInput() { return false; }
 bool readShellFile(const char*, std::vector<uint8_t>*) { return false; }
 bool clickSettingsLegend(float, float, int) { return false; }
+// quit_game.cpp's, which quits the game: no question here.
+bool quitConfirmInput(int, const QuitConfirmKeys&) { return false; }
+bool quitConfirmOpen() { return false; }
 }  // namespace pc
 // IStudio.cpp's, which needs the game: no studio here.
 extern "C" const void* pcMenuStudioControl(const void*, unsigned int) { return nullptr; }

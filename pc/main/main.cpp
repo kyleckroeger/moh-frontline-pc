@@ -24,6 +24,7 @@
 #include "keyboard.hpp"
 #include "menu_mouse.hpp"
 #include "pause_settings.hpp"
+#include "quit_game.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
 #include "parity.hpp"
@@ -33,6 +34,7 @@
 #include "prompts.hpp"
 #include "screen_skip.hpp"
 
+#include <pc/card.h>
 #include <pc/input.h>
 #include "settings_legend.hpp"
 #include "settings_overlay.hpp"
@@ -162,6 +164,11 @@ void pumpEvents() {
     if (e->type == AURORA_EXIT) {
       quit(0);
     }
+  }
+  // Quit from the main menu or the settings (quit_game.hpp): as closing the window, once a save has been written.
+  if (pc::quitRequested() && !pcCARDBusy()) {
+    std::fprintf(stderr, "quitting (asked for in %s)\n", pc::quitRequestedFrom());
+    quit(0);
   }
   pc::updateKeyboardPad(g_frames);
   pc::updateMouseCapture();
@@ -766,6 +773,7 @@ int main(int argc, char** argv) {
   pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
   pc::initMenuMouse(g_options.headless ? nullptr : info.window, scripted);
   pc::initPauseSettings(scripted);
+  pc::initQuitGame(scripted);
   int keyboardLayout = PC_LAYOUT_CLASSIC;
   pc::parseKeyboardLayout(model.get("keyboard_layout"), &keyboardLayout);
   pc::setKeyboardLayout(keyboardLayout);

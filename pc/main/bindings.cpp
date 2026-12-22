@@ -10,6 +10,7 @@
 // runs stay reproducible.
 
 #include "bindings.hpp"
+#include "quit_game.hpp"
 #include "menu_mouse.hpp"
 #include "parity.hpp"
 #include "name_entry.hpp"
@@ -886,6 +887,40 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   // The name entry screens: letters, Backspace and Enter type there (name_entry.cpp), not what they're bound to.
   bool typing[kInputs]{};
   const int typed = nameEntryKey(context, now, typing);
+  // The main menu's quit question (quit_game.hpp): while it's open the game gets nothing.
+  {
+    QuitConfirmKeys keys{};
+    {
+      std::lock_guard lock{g_lock};
+      static bool before[6]{};
+      static bool clickBefore = false;
+      static constexpr int kQuitActions[6] = {findAction("up", false),    findAction("down", false),
+                                              findAction("left", false),  findAction("right", false),
+                                              findAction("accept", false), findAction("back", false)};
+      bool* const pressed[6] = {&keys.up, &keys.down, &keys.left, &keys.right, &keys.accept, &keys.back};
+      for (int i = 0; i < 6; ++i) {
+        bool down = false;
+        for (int input : g_bound[kQuitActions[i]]) {
+          down |= now[input] && !g_suppressed[input];
+        }
+        *pressed[i] = down && !before[i];
+        before[i] = down;
+      }
+      const bool click = now[kMouse] && !g_suppressed[kMouse];
+      keys.click = click && !clickBefore;
+      clickBefore = click;
+    }
+    const bool wasOpen = quitConfirmOpen();
+    const bool taken = quitConfirmInput(context, keys);
+    if (wasOpen && !quitConfirmOpen()) {
+      std::lock_guard lock{g_lock};
+      g_resuppress = true;  // keys held as it closes wait to be let go
+    }
+    if (taken) {
+      menuMouseUpdate(context, MenuMouseButtons{false, false, false, false, false, true});
+      return FALSE;
+    }
+  }
   {
     std::lock_guard lock{g_lock};
     if (context != g_context || g_resuppress) {

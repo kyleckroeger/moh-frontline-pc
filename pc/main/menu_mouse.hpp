@@ -56,6 +56,12 @@ void addMenuExtraText(float x0, float y0, float x1, float y1, const float settle
 // move sound is to play (the screen's own selection didn't move, so it plays none).
 bool takeMenuExtraPoint(const char* text, bool* select, bool* sound);
 
+// The pointer in the game's 640x448 (negative: not known yet), and a count that changes as it moves. Any thread.
+void menuPointer(float* x, float* y, unsigned* moves);
+// Game thread, after menuMouseFrame: whether the screen with the pad is screen file `file` (any case:
+// "Master_Main.SCR", the main menu's desk).
+bool menuScreenIs(const char* file);
+
 // PC_MENU_MOUSE_DEBUG=1: draws the menus' hover areas (cyan; the one the pointer is in magenta), the legend buttons
 // (yellow) and the pointer (red) on a dumped frame (--dump-frames), RGBA. Does nothing otherwise.
 void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height);

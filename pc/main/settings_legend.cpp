@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <string>
 
@@ -215,6 +216,42 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
     list->AddImage(g_fontTexture, at(place.textX + p.x, place.textY + p.y),
                    at(place.textX + p.x + g.width, place.textY + p.y + g.height), ImVec2(g.u * iw, g.v * ih),
                    ImVec2((g.u + g.width) * iw, (g.v + g.height) * ih), color);
+  }
+}
+
+void legendTextSize(const char* text, float size, float* width, float* height) {
+  if (!g_loaded) {
+    const float fallback = 13.0f * size;  // about the legends' height
+    *width = 0.6f * fallback * static_cast<float>(std::strlen(text));
+    *height = fallback;
+    return;
+  }
+  float w = 0.0f, h = 0.0f;
+  for (const PlacedGlyph& p : layoutText(g_font, text, &w)) {
+    h = std::max(h, p.y + g_font.glyphs[p.code].height);
+  }
+  *width = w * size;
+  *height = h * size;
+}
+
+void drawLegendText(ImDrawList* list, const char* text, float size, float x, float y, float unit, unsigned color) {
+  if (!g_loaded) {
+    list->AddText(nullptr, 13.0f * size * unit, ImVec2(x, y), color, text);
+    return;
+  }
+  if (!g_fontMade) {
+    g_fontTexture = overlayTexture(g_font.width, g_font.height, g_font.rgba.data());
+    g_fontMade = true;
+  }
+  float width = 0.0f;
+  const float iw = 1.0f / g_font.width, ih = 1.0f / g_font.height, k = size * unit;
+  for (const PlacedGlyph& p : layoutText(g_font, text, &width)) {
+    const GameFont::Glyph& g = g_font.glyphs[p.code];
+    if (g.width == 0 || g.height == 0) {
+      continue;
+    }
+    list->AddImage(g_fontTexture, ImVec2(x + p.x * k, y + p.y * k), ImVec2(x + (p.x + g.width) * k, y + (p.y + g.height) * k),
+                   ImVec2(g.u * iw, g.v * ih), ImVec2((g.u + g.width) * iw, (g.v + g.height) * ih), color);
   }
 }
 

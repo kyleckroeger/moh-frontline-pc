@@ -41,4 +41,10 @@ bool clickSettingsLegend(float x, float y, int context);
 // Draws it into `list` (the overlay's, under its windows) for a window `width` x `height`.
 void drawSettingsLegend(ImDrawList* list, float width, float height);
 
+// Any text in the legends' font (the main menu's quit question, quit_game.cpp): its width and height in the game's
+// 640x448 units at `size` times the font's own, and drawn with its pen's top left at `at` in window pixels, `unit`
+// window pixels to a game unit. The overlay's font stands in if the font couldn't be read.
+void legendTextSize(const char* text, float size, float* width, float* height);
+void drawLegendText(ImDrawList* list, const char* text, float size, float x, float y, float unit, unsigned color);
+
 }  // namespace pc

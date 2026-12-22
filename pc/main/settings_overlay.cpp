@@ -8,6 +8,7 @@
 #include "overlay_theme.hpp"
 #include "pause_settings.hpp"
 #include "prompts.hpp"
+#include "quit_game.hpp"
 #include "settings_legend.hpp"
 #include "user_settings.hpp"
 
@@ -95,6 +96,7 @@ struct Click {
 std::vector<Click> g_clicks;  // pending scripted clicks, in picture pixels
 int g_clickPhase = 0;
 bool g_dumpNow = false;
+bool g_askQuit = false;  // the Quit game button's question is up
 int g_dumpEvery = 60;
 
 // --- fonts and style ---
@@ -289,6 +291,7 @@ void setOpen(bool open) {
     g_listenSlot = -1;
     g_listenAction = -1;
     cheatsPageHidden();  // cheats.cpp: Start's first click is forgotten
+    g_askQuit = false;
   }
 }
 
@@ -668,6 +671,51 @@ void bindingsTable(bool play) {
 
 // --- the window ---
 
+// The Quit game button's question: YES quits as closing the window does (quit_game.hpp), NO (or Esc) goes back.
+void quitQuestion() {
+  constexpr const char* kId = "##quitgame";
+  if (g_askQuit && !ImGui::IsPopupOpen(kId)) {
+    ImGui::OpenPopup(kId);
+  }
+  const ImVec2 centre{ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f};
+  ImGui::SetNextWindowPos(centre, ImGuiCond_Always, {0.5f, 0.5f});
+  if (!ImGui::BeginPopupModal(kId, nullptr,
+                              ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
+                                  ImGuiWindowFlags_NoSavedSettings)) {
+    return;
+  }
+  if (!g_askQuit) {
+    ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return;
+  }
+  ImGui::PushFont(typeFont());
+  ImGui::TextColored(kInkBright, "QUIT THE GAME?");
+  ImGui::PopFont();
+  const int context = bindingsContext();
+  if (context == PC_INPUT_PLAY || context == PC_INPUT_PAUSE) {
+    ImGui::TextColored(kInk, "Progress since your last save is lost.");
+  }
+  ImGui::Spacing();
+  ImGui::Spacing();
+  const float w = ImGui::GetFontSize() * 6;
+  ImGui::PushFont(typeFont());
+  if (ImGui::Button("YES", {w, 0})) {
+    g_askQuit = false;
+    requestQuit("the settings");
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("NO", {w, 0})) {
+    g_askQuit = false;
+  }
+  ImGui::SetItemDefaultFocus();
+  ImGui::PopFont();
+  if (!g_askQuit) {
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
+}
+
 void drawWindow(float scale) {
   ImGuiIO& io = ImGui::GetIO();
   const ImVec2 size{std::min(io.DisplaySize.x * 0.92f, 1180 * scale), std::min(io.DisplaySize.y * 0.9f, 820 * scale)};
@@ -767,12 +815,20 @@ void drawWindow(float scale) {
   }
   {
     const char* label = "Close";
-    const float w = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 4;
-    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - w);
+    const char* quitLabel = "Quit game";
+    const float pad = ImGui::GetStyle().FramePadding.x * 4;
+    const float w = ImGui::CalcTextSize(label).x + pad;
+    const float qw = ImGui::CalcTextSize(quitLabel).x + pad;
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - w - ImGui::GetStyle().ItemSpacing.x - qw);
+    if (ImGui::Button(quitLabel, {qw, 0})) {
+      g_askQuit = true;
+    }
+    ImGui::SameLine();
     if (ImGui::Button(label, {w, 0})) {
       g_toggle = true;
     }
   }
+  quitQuestion();
   ImGui::End();
 }
 
@@ -799,6 +855,8 @@ void drawHints(float scale) {
     // F1 SETTINGS as one of the game's own legends, in the picture's bottom right (settings_legend.hpp).
     drawSettingsLegend(ImGui::GetBackgroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
   }
+  // The main menu's quit question (quit_game.hpp), over everything.
+  drawQuitConfirm(ImGui::GetForegroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
 }
 
 std::atomic_bool g_fpsCounter = false;
@@ -942,6 +1000,15 @@ void runScript(const std::string& item) {
     userSettings().resetAll();
   } else if (item == "dump") {
     g_dumpNow = true;
+  } else if (item == "quit") {
+    g_askQuit = g_open;  // the Quit game button
+  } else if (item == "quit:no" || item == "quit:yes") {
+    if (g_askQuit) {
+      g_askQuit = false;
+      if (item == "quit:yes") {
+        requestQuit("the settings");
+      }
+    }
   }
 }
 
@@ -1165,7 +1232,11 @@ void overlayFrame(int frame) {
     setOpen(!g_open);
   }
   if (g_escape.exchange(false) && g_open) {
-    setOpen(false);
+    if (g_askQuit) {
+      g_askQuit = false;  // Esc answers the quit question NO
+    } else {
+      setOpen(false);
+    }
   }
   // A scripted click's press is heard as the real one is: by the event watch (bindings.cpp), in the same frame as
   // the overlay sees it.
@@ -1214,7 +1285,7 @@ void setFpsCounter(bool on) { g_fpsCounter.store(on, std::memory_order_relaxed);
 
 bool addOverlayScript(int frame, const std::string& action) {
   static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "set:", "game:", "rebind:", "hear:", "clear:",
-                                       "reset-keys", "reset-settings", "dump"};
+                                       "reset-keys", "reset-settings", "dump", "quit"};
   for (const char* known : kKnown) {
     if (action.rfind(known, 0) == 0) {
       g_script.push_back({frame, action});
