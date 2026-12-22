@@ -397,7 +397,7 @@ std::vector<pages::CardRow> cardRows() {
       {"fire", "FIRE"},           {"aim", "AIM"},
       {"jump", "JUMP"},           {"crouch", "CROUCH"},
       {"use", "ACTION"},          {"reload", "RELOAD"},
-      {"melee", "MELEE ATTACK"},  {"grenade", "GRENADE"},
+      {"melee", "MELEE ATTACK"},
       {"next_weapon", "NEXT WEAPON"}, {"previous_weapon", "PREV. WEAPON"},
       {"zoom_in", "SNIPER ZOOM (Aim mode)"}, {"center_view", "CENTER VIEW"},
       {"hint", "CALL HQ"},        {"pause", "PAUSE"},

@@ -86,7 +86,7 @@ HEAR_KEYS = (["%c" % c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"] + ["%d" % d for d 
                 "Up", "Down", "Left", "Right", "Keypad 1", "Keypad Enter", "Home", "Delete", "Mouse1", "Mouse2",
                 "Mouse3", "Mouse4", "Mouse5", "Wheel Up", "Wheel Down"])
 PLAY_ACTIONS = ["forward", "back", "strafe_left", "strafe_right", "turn_left", "turn_right", "look_up", "look_down",
-                "fire", "aim", "jump", "crouch", "use", "reload", "melee", "grenade", "next_weapon",
+                "fire", "aim", "jump", "crouch", "use", "reload", "melee", "next_weapon",
                 "previous_weapon", "weapon_1", "weapon_3", "weapon_4", "zoom_in", "zoom_out", "center_view", "hint",
                 "pause"]
 MENU_ACTIONS = ["up", "down", "left", "right", "accept", "back", "start", "x", "y", "z", "l", "r"]

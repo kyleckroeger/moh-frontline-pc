@@ -40,7 +40,6 @@ There is no release to download yet: for now the game has to be built (see [Buil
 | Crouch | Ctrl or C (toggles; F1 can make it hold) |
 | Jump | Space |
 | Melee | Q |
-| Grenade | F: switches to a grenade, throws when you let go, switches back |
 | Weapons | 1 rifle or submachine gun, 2 pistol, 3 sniper rifle or heavy weapon, 4 grenades (again: the next of that kind), or the mouse wheel |
 | Level the view / hint from HQ | V / Tab |
 | Pause | Esc |
@@ -154,7 +153,6 @@ Keys and mouse buttons drive the game's own actions (reload, jump, next weapon..
 | Melee | Q | hits with the weapon in hand; not with grenades |
 | Crouch | Ctrl, C | toggles, as on the GameCube, or crouches while held (the Crouch setting) |
 | Jump | Space | |
-| Grenade | F | see below |
 | Next / previous weapon | Mouse wheel down / up | |
 | Main weapon | 1 | the rifle, submachine gun or machine gun (Garand, Thompson, BAR, STG44...) |
 | Pistol | 2 | |
@@ -179,7 +177,7 @@ On the name screens (CHOOSE CODENAME before saving, and the password screen in O
 
 A key held when play pauses or resumes does nothing until it is let go, so the Escape that pauses doesn't also resume.
 
-The GameCube game has no grenade button and no weapon number keys: a grenade is a weapon you switch to. **F** does what a player would: it presses next or previous weapon until a grenade is up, holds fire until the pin is pulled, throws when F is let go (hold F to wait before throwing), then switches back to the weapon you had. The number keys switch the same way, each to a kind of weapon (the game's weapon types: its pistols, its rifles and automatic weapons, its scoped rifles and launchers, its grenades): from another kind to the one of that kind you last held, and pressed again to the next of that kind you carry. Mounted guns, the knife and the wrench are only on the mouse wheel. Each switch is the game's own: the key presses next or previous weapon once, and the switch the player's script then makes goes straight to the weapon wanted (as its own `PlayerForceToWeapon` does), with its put-away and draw animations, so it takes as long as one switch by hand. They do nothing while you can't switch weapons (on a ladder, on a mounted gun, aiming or zoomed, with the weapon put away) or have no grenades.
+The GameCube game has no weapon number keys, and no grenade button: a grenade is a weapon you switch to (4, or the mouse wheel) and throw with fire, as in the original. The number keys do what a player would, each to a kind of weapon (the game's weapon types: its pistols, its rifles and automatic weapons, its scoped rifles and launchers, its grenades): from another kind to the one of that kind you last held, and pressed again to the next of that kind you carry. Mounted guns, the knife and the wrench are only on the mouse wheel. Each switch is the game's own: the key presses next or previous weapon once, and the switch the player's script then makes goes straight to the weapon wanted (as its own `PlayerForceToWeapon` does), with its put-away and draw animations, so it takes as long as one switch by hand. They do nothing while you can't switch weapons (on a ladder, on a mounted gun, aiming or zoomed, with the weapon put away). An earlier version had a grenade key (F) that switched to a grenade, threw it and switched back; a `grenade` line in `bindings.ini` is dropped, and F is free.
 
 #### Changing the keys
 
@@ -189,7 +187,7 @@ The settings (F1, Controls) change them: click a key, then press the new one. Th
 [play]
 reload = R
 crouch = Ctrl, C
-grenade = F, Mouse4
+melee = Q, Mouse4
 
 [menu]
 accept = Enter, Space
@@ -206,7 +204,7 @@ The GameCube game holds the player still while aiming: strafing leans round corn
 | Lean (classic) (`classic`, the default) | strafing leans and forward and back rise or duck, as on the GameCube |
 | No lean (`nolean`) | walks forward, back and to the sides at the game's walking speeds (a quarter of them crouched), as when not aiming; nothing leans, rises or ducks |
 
-Classic changes nothing in the game. No lean changes only the player's movement while aiming on foot (the game has no speed of its own for moving while aiming, so it is the walking one). The keys are the same in both. The game's own controller layout (Options, Controller) is a separate setting and stays as it is. An earlier version had a third layout, Lean keys (`lean`: Q and E leaned, use on F, melee on V, the grenade on G); a `settings.ini` with it starts as Classic, and the keys it moved that are still where it put them go back to the defaults (keys you chose yourself stay).
+Classic changes nothing in the game. No lean changes only the player's movement while aiming on foot (the game has no speed of its own for moving while aiming, so it is the walking one). The keys are the same in both. The game's own controller layout (Options, Controller) is a separate setting and stays as it is. An earlier version had a third layout, Lean keys (`lean`: Q and E leaned, use on F, melee on V, the removed grenade key on G); a `settings.ini` with it starts as Classic, and the keys it moved that are still where it put them go back to the defaults (keys you chose yourself stay).
 
 #### Crosshair
 
@@ -294,7 +292,7 @@ Everything below is about the project's plans, how the port works, and how it is
 - Done: a mouse sensitivity that behaves the same at any frame rate, set in the settings (F1)
 - Done: fully remappable keybinds, with mouse buttons and wheel support, in the settings (F1) or `bindings.ini`
 - Done: button prompts that show your keys while you play with the keyboard and mouse
-- Done: a dedicated grenade button and direct weapon-slot keys
+- Done: direct weapon-slot keys (no grenade button: grenades are switched to and thrown, as in the original)
 - Widescreen and ultrawide with the HUD at the screen's edges (Picture shape: Widescreen, in the settings): the default
 - Not yet: FOV control
 - After version 1: full controller support, including rebinding and dead zones. Version 1 is for keyboard and mouse; a controller already works with the game's own button layouts, but nothing about it is tested or adjustable

@@ -161,7 +161,7 @@ if (PC_BUILD_TESTS)
   set_target_properties(pc_main_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/pc_main_tests")
   aurora_copy_runtime_dlls(pc_main_tests)
   foreach (name IN ITEMS settings.values_are_checked settings.round_trip_through_settings_ini settings.presets_set_and_show settings.first_start_asks_once_and_sets_the_choice
-      bindings.rebinding_round_trips_through_bindings_ini bindings.mouse_buttons_as_named bindings.two_keys_and_one_ctrl bindings.lean_keys_layout_migrates_to_classic name_entry.every_key_reached_as_the_script_moves
+      bindings.rebinding_round_trips_through_bindings_ini bindings.mouse_buttons_as_named bindings.two_keys_and_one_ctrl bindings.lean_keys_layout_migrates_to_classic bindings.removed_grenade_key_is_dropped name_entry.every_key_reached_as_the_script_moves
       name_entry.key_caps_in_rows_apart loading_text.reads_and_lays_out_a_game_font
       settings.help_is_short_and_per_choice
       prompts.text_names_the_bound_keys
