@@ -523,8 +523,9 @@ std::string padCardHeading() {
 }
 
 std::string padCardFooter() {
-  return "The game's layout on your controller. " + padglyphs::name(padFamily(), padglyphs::kBack) +
-         " opens the settings.";
+  const std::string back =
+      padFamily() == PadFamily::Nintendo ? std::string("The - button") : padglyphs::name(padFamily(), padglyphs::kBack);
+  return "The game's layout on your controller. " + back + " opens the settings.";
 }
 
 // The layout number in a picture's name: Config_3 -> 3 (1 if there's none).
