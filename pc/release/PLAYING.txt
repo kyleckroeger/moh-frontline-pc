@@ -51,7 +51,8 @@ the keys with the mouse.
 F1 opens the settings in any menu or while playing. Alt+Enter switches between a window and full screen.
 On the pause screen, SETTINGS (in a white box, between CONTINUE and QUIT) opens them too.
 In the menus, a click on F1 SETTINGS (beside the game's own legends, at the bottom right) opens them as well.
-Version 1 is for the keyboard and mouse; controllers aren't supported yet.
+Version 1 is for the keyboard and mouse; controllers aren't supported yet. (Test builds of controller support:
+the prompts show your controller's buttons once you use it, and its Back/View/Create button opens the settings.)
 
 Settings (F1)
 -------------

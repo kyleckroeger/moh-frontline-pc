@@ -169,7 +169,10 @@ first run (README: Controls).
                      move the mouse: FRAME:mousex=N or FRAME:mousey=N, N counts at once (x right, y down),
                      and drive the settings overlay: FRAME:ui=ACTION (open, close, tab:Video, click:X/Y,
                      set:KEY=VALUE, game:OPTION=VALUE, rebind:play.reload:0, hear:KEY,
-                     clear:play.reload:1, reset-keys, reset-settings, dump; see settings_overlay.hpp).
+                     clear:play.reload:1, reset-keys, reset-settings, dump; see settings_overlay.hpp),
+                     and plug in a virtual controller: FRAME:pad=attach:KIND (xbox ps5 ps4 switch
+                     gamecube), FRAME:pad=BUTTON (south east west north start back up down left right
+                     lb rb ls rs lt rt, leftx+ lefty- rightx+..., drift), FRAME:pad=detach.
                      @FILE reads the list from FILE, items on lines or separated by commas
   --ui-dump DIR      for tests: draw the settings overlay (F1) in software over the frames --dump-frames
                      writes, into DIR as ui_FRAME.png at 1920x1080 (or --window-size's size), so it can
