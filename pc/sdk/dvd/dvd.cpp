@@ -22,15 +22,19 @@
 #include <dolphin/dvd.h>
 #include <dolphin/os.h>
 #include <pc/dvd.h>
+#include <pc/game_types.h>
 #include <pc/os.h>
 #include <pc/reboot.h>
 
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
+#include <cstring>
 #include <deque>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -43,6 +47,7 @@ struct Read {
   u32 fileLength = 0;
   bool completed = false;  // Aurora is done; the interrupt hasn't run yet
   s32 result = 0;
+  std::vector<u8> bytes;  // --check-disc-reads: as Aurora brought them
 };
 
 // Shared with Aurora's worker thread.
@@ -60,6 +65,8 @@ int g_statOutstanding = 0;
 std::chrono::steady_clock::time_point g_statBusySince;
 std::chrono::steady_clock::duration g_statBusy{};
 u64 g_lastPosted = 0;              // its serial
+bool g_checkReads = false;
+u32 g_changedReads = 0;
 
 struct Delivery {
   DVDFileInfo* fileInfo;
@@ -110,6 +117,33 @@ void deliver(void* arg) {
     }
     callback = it->second.callback;
     result = it->second.result;
+    const Read& r = it->second;
+    if (g_checkReads && !r.bytes.empty() && std::memcmp(r.addr, r.bytes.data(), r.bytes.size()) != 0) {
+      size_t at = 0;
+      while (static_cast<const u8*>(r.addr)[at] == r.bytes[at]) {
+        ++at;
+      }
+      size_t to = r.bytes.size();
+      while (static_cast<const u8*>(r.addr)[to - 1] == r.bytes[to - 1]) {
+        --to;
+      }
+      ++g_changedReads;
+      // Where: game memory, or a game global (by its offset in .gdata or .gbss, for the map file).
+      const auto where = reinterpret_cast<uintptr_t>(r.addr);
+      const pc::GameGlobals& globals = pc::gameGlobals();
+      char place[64];
+      if (where - reinterpret_cast<uintptr_t>(globals.bss) < globals.bssSize) {
+        std::snprintf(place, sizeof place, ".gbss+0x%zx", static_cast<size_t>(where - reinterpret_cast<uintptr_t>(globals.bss)));
+      } else if (where - reinterpret_cast<uintptr_t>(globals.data) < globals.dataSize) {
+        std::snprintf(place, sizeof place, ".gdata+0x%zx", static_cast<size_t>(where - reinterpret_cast<uintptr_t>(globals.data)));
+      } else {
+        std::snprintf(place, sizeof place, "game memory+0x%zx", static_cast<size_t>(where - OSBaseAddress));
+      }
+      std::fprintf(stderr,
+                   "dvd: a read's bytes changed before the game saw it end: %zu bytes at %s, from file offset %d; "
+                   "they differ from +%zu to +%zu\n",
+                   r.bytes.size(), place, static_cast<int>(r.offset), at, to);
+    }
     reads().erase(it);
   }
   if (g_parityEnded != nullptr) {
@@ -146,6 +180,10 @@ void completed(s32 result, DVDFileInfo* fileInfo) {
     }
     it->second.completed = true;
     it->second.result = result;
+    if (g_checkReads && it->second.addr != nullptr && result > 0) {
+      const auto* from = static_cast<const u8*>(it->second.addr);
+      it->second.bytes.assign(from, from + result);
+    }
     serial = it->second.serial;
     if (g_parityDue != nullptr && pcOSIsLockstep()) {
       g_held.push_back(new Delivery{fileInfo, serial});
@@ -194,6 +232,16 @@ void pcDVDReleaseHeld(void) {
 }
 
 void pcDVDSetIssueHook(void (*issued)(u32 offset, u32 length)) { g_issued = issued; }
+
+void pcDVDSetCheckReads(BOOL on) {
+  std::lock_guard lk{g_lock};
+  g_checkReads = on != FALSE;
+}
+
+u32 pcDVDChangedReads(void) {
+  std::lock_guard lk{g_lock};
+  return g_changedReads;
+}
 
 // pc/reboot.h: no reads. One still under way in Aurora's worker is waited for first, so that it doesn't write into
 // game memory once that has been put back; its interrupt was dropped with the rest.
@@ -298,11 +346,13 @@ s32 pcDVDCancel(volatile DVDCommandBlock* block) {
 }  // extern "C"
 
 // The wide pass (pc/main/wide_pass.cpp): the memory reads still under way may write at any moment, from Aurora's
-// worker, so it must not be rolled back.
+// worker, so it must not be rolled back. That includes reads Aurora has finished whose interrupt hasn't run: one
+// may have finished just after the pass took the pages it wrote, and the game hasn't seen it yet, so its bytes are
+// the disc's either way.
 extern "C" void pcDVDReadsUnderWay(void (*range)(void* context, void* addr, s32 length), void* context) {
   std::lock_guard lk{g_lock};
   for (const auto& [fileInfo, read] : reads()) {
-    if (!read.completed && read.addr != nullptr && read.length > 0) {
+    if (read.addr != nullptr && read.length > 0) {
       range(context, read.addr, read.length);
     }
   }
