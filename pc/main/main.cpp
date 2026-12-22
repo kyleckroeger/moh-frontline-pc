@@ -469,17 +469,17 @@ int settingsChoice(const char* key, int (*parse)(const std::string&), int fallba
   return choice;
 }
 
-// master_volume = 0 to 100 from settings.ini; 100 if it's missing or not that.
+// master_volume = 0 to 100 from settings.ini; 25 if it's missing or not that (the settings menu's fallback).
 int settingsMasterVolume() {
   const std::string value = pc::settings().get("master_volume");
   if (value.empty()) {
-    return 100;
+    return 25;
   }
   char* end = nullptr;
   const long volume = std::strtol(value.c_str(), &end, 10);
   if (*end != '\0' || volume < 0 || volume > 100) {
     std::fprintf(stderr, "settings.ini: master_volume is not 0 to 100: %s\n", value.c_str());
-    return 100;
+    return 25;
   }
   return static_cast<int>(volume);
 }
