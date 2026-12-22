@@ -4,6 +4,7 @@
 // those with typewriter keys, --game-keys SAVE_MASTER.gsh I_HL.gsh with the game's own keys cut from the disc's
 // name-entry screen.
 #include "../bindings.hpp"
+#include "../name_entry.hpp"
 #include "../keycaps.hpp"
 #include "../prompts.hpp"
 #include "../screen_skip.hpp"
@@ -343,6 +344,37 @@ TEST_NAMED(bindings_layouts, "bindings.layouts_move_default_keys_and_keep_the_pl
   pc::resetBindings();
 }
 
+// The name entry screens' typewriter: each letter's key, and the control pad reaches every key from every key, by
+// the scripts' own moves.
+TEST_NAMED(name_entry_keys, "name_entry.every_key_reached_as_the_script_moves") {
+  CHECK_EQ(pc::nameKeyOf('Q'), 0);
+  CHECK_EQ(pc::nameKeyOf('a'), 9);
+  CHECK_EQ(pc::nameKeyOf('P'), 19);
+  CHECK_EQ(pc::nameKeyOf('M'), 26);
+  CHECK_EQ(pc::nameKeyOf('1'), -1);
+  CHECK_EQ(pc::nameKeyMove(0, 2), 8);     // Q left wraps to O
+  CHECK_EQ(pc::nameKeyMove(18, 2), 27);   // delete left wraps to SEND
+  CHECK_EQ(pc::nameKeyMove(27, 3), 18);
+  CHECK_EQ(pc::nameKeyMove(0, 0), 18);    // Q up to delete
+  CHECK_EQ(pc::nameKeyMove(26, 1), 8);    // M down to O
+  CHECK_EQ(pc::nameKeyMove(27, 0), 17);   // SEND up to L
+  for (int from = 0; from < pc::kNameKeys; ++from) {
+    for (int to = 0; to < pc::kNameKeys; ++to) {
+      int at = from;
+      int steps = 0;
+      for (; steps < 12; ++steps) {
+        const int key = pc::nameKeyStep(at, to);
+        CHECK(key >= 123 && key <= 128 && key != 127);
+        if (key == 128) {
+          break;
+        }
+        at = pc::nameKeyMove(at, key - 123);
+      }
+      CHECK(at == to && steps < 12);
+    }
+  }
+}
+
 // Two keys an action; left and right Ctrl (Shift, Alt) are one key, as are Enter and the keypad's Enter.
 TEST_NAMED(bindings_two_keys, "bindings.two_keys_and_one_ctrl") {
   const std::filesystem::path dir = freshDir("bindings_two_keys");
@@ -558,6 +590,63 @@ int main(int argc, char** argv) {
     pc::keycaps::setStyle(pc::keycaps::Style::Typewriter);
     --argc;
     ++argv;
+  }
+  if (argc == 3 && std::string(argv[1]) == "--key-sheet") {  // FILE.png: keys and mouse buttons on the menus' paper
+    using namespace pc::keycaps;
+    const int size = 64, gap = 10, wide = 132;
+    struct Item {
+      Image picture;
+    };
+    std::vector<Image> row1, row2;
+    for (const char* label : {"W", "A", "S", "D", "E", "R", "Q", "F", "G", "V", "1", "4"}) {
+      row1.push_back(drawKey({label}, size, size));
+    }
+    row1.push_back(drawKey({"W", kNoArrow, true}, size, size));
+    for (const char* label : {"SPACE", "CTRL", "ENTER"}) {
+      row2.push_back(drawKey({label}, wide, size));
+    }
+    for (const char* label : {"ESC", "TAB"}) {
+      row2.push_back(drawKey({label}, size, size));
+    }
+    for (int arrow : {kUp, kLeft, kDown, kRight}) {
+      row2.push_back(drawKey({"", arrow}, size, size));
+    }
+    std::vector<Image> row3;
+    for (int button = 0; button <= 7; ++button) {
+      row3.push_back(drawMouse(button, size, size));
+    }
+    Face cluster[4] = {{"W"}, {"A"}, {"S"}, {"D"}};
+    row3.push_back(drawCluster(cluster, size * 3 / 2, size));
+    const auto rowWidth = [&](const std::vector<Image>& row) {
+      int w = gap;
+      for (const Image& i : row) {
+        w += i.width + gap;
+      }
+      return w;
+    };
+    Image sheet;
+    sheet.width = std::max({rowWidth(row1), rowWidth(row2), rowWidth(row3)});
+    sheet.height = gap + 3 * (size + gap);
+    sheet.rgba.resize(static_cast<size_t>(sheet.width) * sheet.height * 4);
+    for (size_t i = 0; i < sheet.rgba.size(); i += 4) {  // the menus' paper
+      sheet.rgba[i] = 150;
+      sheet.rgba[i + 1] = 146;
+      sheet.rgba[i + 2] = 136;
+      sheet.rgba[i + 3] = 255;
+    }
+    int y = gap;
+    for (const auto* row : {&row1, &row2, &row3}) {
+      int x = gap;
+      for (const Image& i : *row) {
+        blit(sheet, i, x, y);
+        x += i.width + gap;
+      }
+      y += size + gap;
+    }
+    const std::vector<uint8_t> bytes = encodePng(sheet);
+    std::ofstream file(argv[2], std::ios::binary);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return file ? 0 : 1;
   }
   if (argc == 3 && std::string(argv[1]) == "--pictures") {
     pc::loadBindings("");

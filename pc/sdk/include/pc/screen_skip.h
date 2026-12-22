@@ -16,6 +16,12 @@ extern "C" {
  * after its activation handlers ran. */
 void pcScreenActivated(u32 group, u32 id);
 
+/* IStudio::iSirenEventProcessFnc, before a studio's pad events each update:
+ * its current screen (0xffff for none), the screen's first control (its
+ * script's variables follow it: the name entry screens keep the selected
+ * key there) and how many modal screens are open over it. */
+void pcStudioScreen(const void* studio, u32 group, u32 id, const void* control, u32 modals);
+
 #ifdef __cplusplus
 }
 #endif

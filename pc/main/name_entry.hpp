@@ -1,0 +1,36 @@
+// Typing on the game's name entry screens: CHOOSE CODENAME (Save_Main.SCR, the shell's screen 6) and the password
+// screen (opt_Password_Main.SCR, screen 7). Both show a typewriter's keys, 26 letters with delete and SEND, picked
+// with the control pad and A; the screen's script adds the letter, as the GameCube's player does it.
+//
+// A letter typed on the keyboard moves the screen's highlight to that letter's key with control pad presses, as the
+// arrow keys would, and presses A on it; Backspace does the same with the delete key. Enter after typing goes to SEND
+// and presses it; Enter before typing (or after the highlight was moved with the arrows or the mouse) is A, on the
+// highlighted key, as before. While such a screen is current with no message over it, the letter keys, Backspace
+// and Enter don't do what they're bound to in menus (W A S D the control pad, Q and E L and R, P START, Backspace
+// back); arrows, Space and Esc do. The names' length and letters are the screen's own: it ignores a letter once the
+// name is full, as it does a press of A.
+#pragma once
+
+namespace pc {
+
+// The keys of the typewriter, in the screens' order (the script's key index): 18 is delete, 27 SEND.
+constexpr int kNameKeys = 28;
+constexpr int kNameDelete = 18;
+constexpr int kNameSend = 27;
+
+// The key a letter ('A'..'Z', either case) is on, or -1.
+int nameKeyOf(char letter);
+
+// Where the screen's script moves the highlight from key `from` for control pad direction 0 up, 1 down, 2 left,
+// 3 right.
+int nameKeyMove(int from, int direction);
+
+// The game key (the menus' control pad, 123..126, or A, 128) that takes the highlight from `from` one step nearer
+// `to`, or A if it's there.
+int nameKeyStep(int from, int to);
+
+// Once per input update in menus, from pcInputKeys: `now` is each input held. Marks in `consumed` the inputs that
+// type on the screen now (their bindings then do nothing), and returns the game key to press, or -1.
+int nameEntryKey(int context, const bool* now, bool* consumed);
+
+}  // namespace pc
