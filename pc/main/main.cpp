@@ -806,7 +806,8 @@ int main(int argc, char** argv) {
   const bool scripted = pc::scriptedInput() || pc::parityInput();
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse == 1,
                 scripted);
-  pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
+  pc::setAimSensitivity(g_options.aimSensitivity > 0 ? g_options.aimSensitivity : model.number("aim_sensitivity"),
+                        g_options.scopeSensitivity > 0 ? g_options.scopeSensitivity : model.number("scope_sensitivity"));
   pc::initMenuMouse(g_options.headless ? nullptr : info.window, scripted);
   pc::initPauseSettings(scripted);
   pc::initQuitGame(scripted);

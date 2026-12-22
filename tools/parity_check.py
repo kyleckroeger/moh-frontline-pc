@@ -9,6 +9,9 @@ original without starting Dolphin.
       writes the reference trace REF/ROUTE.txt (only the PT and SLIP lines) and the digest
       tests/parity/ROUTE.txt.
 
+# The mouse turns the recordings were made with, whatever settings.ini defaults to now.
+PINNED_MOUSE = ["--mouse-sensitivity", "2.5", "--aim-sensitivity", "1", "--scope-sensitivity", "1"]
+
   tools/parity_check.py check --exe EXE --disc DISC --runs DIR [--ref REF] [--routes ...] [--jobs 3]
       Plays each route on the port (headless, lockstep, the route's script and level, each disc read
       ending at the update it ended at in Dolphin and each frame taking as many retraces: --dvd-schedule) and compares its trace with REF's
@@ -294,7 +297,7 @@ def run_route(args, route, run, schedule_path, frames):
     shutil.copy(script_path(args, route), os.path.join(run, "route.txt"))
     shutil.copy(schedule_path, os.path.join(run, "schedule.txt"))
     run_win = windows_path(run)
-    cmd = [args.exe, "--headless", "--lockstep", "--user", run_win + "\\user", "--exit-after", str(frames),
+    cmd = [args.exe, "--headless", "--lockstep", *PINNED_MOUSE, "--user", run_win + "\\user", "--exit-after", str(frames),
            "--input-script", run_win + "\\route.txt", "--trace", run_win + "\\trace.txt",
            "--dvd-schedule", run_win + "\\schedule.txt"]
     if level:

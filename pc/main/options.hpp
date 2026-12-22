@@ -65,6 +65,8 @@ struct Options {
   std::vector<float> blendTest;    // redraw every frame at these alphas and compare (smooth_view.hpp)
   int blendTestFrom = 0;           // from this frame on
   double mouseSensitivity = -1;  // mouse.hpp: 0.022 degrees a count for each unit; -1: settings.ini, else 2.5
+  double aimSensitivity = -1;    // --aim-sensitivity, --scope-sensitivity: -1: settings.ini (the checks pin them)
+  double scopeSensitivity = -1;
   int invertMouse = -1;          // flip the mouse's up and down, on top of the game's inverted look setting;
                                  // -1: settings.ini, else off
   std::string prompts;           // button prompts: auto, keyboard or gamecube; empty: settings.ini, else auto
