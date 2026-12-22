@@ -271,7 +271,21 @@ struct Seek {
   int keepKey = -1;       // pictures: the press the seek keeps to (their order goes round, as on a desk)
   float lastFx = 0, lastFy = 0;
   int unknown = 0;  // updates in a row the highlight couldn't be told
+  bool jumped = false;  // a desk: the object was asked for in one update (g_jump)
 } g_seek;
+// A desk object to go to in one update (pcMenuJumpWanted): the studio's pad event, the object's control, the control
+// in use, the most presses.
+struct Jump {
+  bool wanted = false;
+  unsigned event = 0, control = 0, from = 0, most = 0;
+} g_jump;
+// The sounds of a jump's presses (pcMenuSoundHeld): held back while holding, the last press's played once after.
+struct HeldSound {
+  unsigned short group, id;
+  int sound;
+};
+bool g_holdSounds = false;
+std::vector<HeldSound> g_heldSounds;
 // The item the pointer is in (its hover area), by its text and place: the pointer selects an item when it enters its
 // area, and nothing else selects one, so the highlight stays put while the mouse doesn't move or moves inside it.
 struct Under {
@@ -857,6 +871,9 @@ std::vector<bool> boxTexts(const Frame& frame) {
   return text;
 }
 
+// A legend's button picture is about 24 pixels square (in the game's 640x448).
+constexpr float kLegendMost = 64.0f;
+
 Screen analyse(const Frame& frame) {
   Screen screen;
   const auto& nodes = frame.nodes;
@@ -870,6 +887,9 @@ Screen analyse(const Frame& frame) {
     const int key = legendKey(d.text);
     if (key < 0) {
       continue;
+    }
+    if (d.x1 - d.x0 > kLegendMost || d.y1 - d.y0 > kLegendMost) {
+      continue;  // not a legend's button: a picture that size drawn over the menu (a stray prompt) takes no clicks
     }
     const auto named = [&](const char* name) { return d.text.find(name) != std::string::npos; };
     screen.padUpDown |= named("DPad_UpHL") || named("DPad_DownHL");
@@ -1581,6 +1601,19 @@ void seekStep(const Screen& screen) {
   }
   ++g_seek.steps;
   g_seek.wait = kStepUpdates - 1;
+  // A desk: the object pointed at becomes the one in use in one update, by the screen's own presses sent one after
+  // another (IStudio's PCMenuJump), so it doesn't turn through the objects between, and one press's sound plays.
+  const List& list = screen.lists[screen.items[target].list];
+  if (!g_seek.jumped && focus >= 0 && screen.items[focus].list == screen.items[target].list && list.ring &&
+      screen.items[target].order >= 0 && screen.items[focus].order >= 0 && key >= kKeyUp && key <= kKeyRight) {
+    g_seek.jumped = true;
+    g_jump = {true, static_cast<unsigned>(key - kKeyStart), static_cast<unsigned>(screen.items[target].order),
+              static_cast<unsigned>(screen.items[focus].order), static_cast<unsigned>(list.items.size() + 1)};
+    if (g_log) {
+      std::fprintf(stderr, "menu mouse: jump to control %d with event %u\n", screen.items[target].order, g_jump.event);
+    }
+    return;
+  }
   press(key, "pointing");
 }
 
@@ -1920,6 +1953,54 @@ using namespace pc;
 extern "C" {
 
 void pcMenuDrawBegin(const void*) { g_open.clear(); }
+
+BOOL pcMenuJumpWanted(unsigned int* event, unsigned int* control, unsigned int* from, unsigned int* most) {
+  if (!g_jump.wanted) {
+    return FALSE;
+  }
+  g_jump.wanted = false;
+  *event = g_jump.event;
+  *control = g_jump.control;
+  *from = g_jump.from;
+  *most = g_jump.most;
+  return TRUE;
+}
+
+void pcMenuHoldSounds(BOOL on) {
+  g_holdSounds = on != FALSE;
+  if (g_holdSounds) {
+    g_heldSounds.clear();  // a new press: only the last press's sounds play
+  }
+}
+
+BOOL pcMenuSoundHeld(unsigned short group, unsigned short id, int sound) {
+  if (!g_holdSounds) {
+    return FALSE;
+  }
+  g_heldSounds.push_back({group, id, sound});
+  return TRUE;
+}
+
+BOOL pcMenuHeldSound(unsigned int index, unsigned short* group, unsigned short* id, int* sound) {
+  if (index >= g_heldSounds.size()) {
+    return FALSE;
+  }
+  *group = g_heldSounds[index].group;
+  *id = g_heldSounds[index].id;
+  *sound = g_heldSounds[index].sound;
+  return TRUE;
+}
+
+void pcMenuJumped(unsigned int presses, BOOL reached) {
+  if (g_log) {
+    std::fprintf(stderr, "menu mouse: jumped with %u presses, %zu sounds (the last press's) played: %s\n", presses,
+                 reached ? g_heldSounds.size() : size_t{0}, reached ? "there" : "not there (back where it was)");
+  }
+  if (!reached && g_seek.on) {
+    g_unreachable.push_back(g_seek.text);  // the desk's object isn't in use now (Next Mission without a game)
+  }
+  g_heldSounds.clear();
+}
 
 void pcMenuControlBegin(const void* studio, u32 screen, u32 control, u32 flags) {
   const int parent = g_open.empty() ? -1 : g_open.back();

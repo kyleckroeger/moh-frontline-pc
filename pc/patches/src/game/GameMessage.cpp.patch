@@ -1,21 +1,27 @@
 --- a/src/game/GameMessage.cpp
 +++ b/src/game/GameMessage.cpp
-@@ -65,7 +65,13 @@
+@@ -65,9 +65,18 @@
  extern int g_PauseScreenLockedController;
  extern int g_NumPlayers;
  
 -#define PARAM_STRING(n) ((UISString_t*)in[n].value)
 +#define PARAM_STRING(n) in[n].string
-+
+ 
+-void GameMessage(unsigned int message, unsigned short, unsigned short, unsigned int count, UISParam_t* in, UISParam_t* out) {
 +// PC: the words a parameter points to are big-endian (UISParam_t.h).
 +static inline void PassWords(UISWord* out, const unsigned int* values, int count) {
 +    for (int i = 0; i < count; i++)
 +        out[i] = values[i];
 +}
- 
- void GameMessage(unsigned int message, unsigned short, unsigned short, unsigned int count, UISParam_t* in, UISParam_t* out) {
++
++#include <pc/menu_mouse.h>  // PC
++
++void GameMessage(unsigned int message, unsigned short pcGroup, unsigned short pcId, unsigned int count, UISParam_t* in,
++                 UISParam_t* out) {
      switch (message) {
-@@ -167,7 +173,7 @@
+     case 1: {
+         DebugMsg("PAUSE_QUIT_GAME\n");
+@@ -167,7 +176,7 @@
          break;
      case 220:
          out->value = g_Shell.MemoryCardIsFormated(in[0].value - 1);
@@ -24,7 +30,7 @@
          break;
      case 230: {
          int volume = g_Shell.FadeTheVolume(0);
-@@ -197,38 +203,38 @@
+@@ -197,38 +206,38 @@
          break;
      case 270: {
          unsigned int unused;
@@ -72,7 +78,7 @@
          }
          out->value = 21;
          break;
-@@ -251,7 +257,7 @@
+@@ -251,7 +260,7 @@
          g_Shell.m_moviePlaying = false;
          break;
      case 170:
@@ -81,7 +87,7 @@
          break;
      case 165:
          DebugMsg("Getting Evaluation messages\n");
-@@ -259,10 +265,10 @@
+@@ -259,10 +268,10 @@
          strcpy(PARAM_STRING(1)->chars, g_Shell.GetEvalMessage());
          break;
      case 190:
@@ -94,7 +100,7 @@
          break;
      case 350:
          out->value = 1;
-@@ -280,11 +286,15 @@
+@@ -280,11 +289,15 @@
          g_Shell.PlayRewardMovie(in[0].value);
          break;
      case 30:
@@ -112,7 +118,7 @@
          for (int i = 0; i < 10; i++) {
              int secret = i + 1;
              if (secrets[i].unlocked == 0)
-@@ -297,7 +307,7 @@
+@@ -297,7 +310,7 @@
          break;
      }
      case 300:
@@ -121,7 +127,7 @@
          break;
      case 290:
          g_Shell.PlayGalleryMovie(in[0].value, in[1].value, in[2].value, in[3].value);
-@@ -322,8 +332,8 @@
+@@ -322,8 +335,8 @@
          unsigned int stage = g_Shell.m_nextLevel;
          g_Shell.Set_currentMission(mission);
          g_Shell.Set_currentStage(stage);
@@ -132,7 +138,7 @@
          out->value = 1;
          break;
      }
-@@ -335,10 +345,10 @@
+@@ -335,10 +348,10 @@
          out->value = 1;
          break;
      case 100:
@@ -145,7 +151,7 @@
          break;
      case 120:
          out->value = g_Shell.Get_currentDifficulty();
-@@ -360,8 +370,8 @@
+@@ -360,8 +373,8 @@
          DebugMsg("Getting level to retry again\n");
          unsigned int mission = g_Shell.Get_currentMission();
          unsigned int stage = g_Shell.Get_currentStage();
@@ -156,7 +162,7 @@
          out->value = g_Shell.m_complete != 0;
          break;
      }
-@@ -393,10 +403,10 @@
+@@ -393,10 +406,10 @@
          g_Pause.m_hideObjectives = false;
          break;
      case 80:
@@ -169,7 +175,16 @@
          break;
      case 394:
          out->value = g_inputMgr.IsReady(in[0].value - 1);
-@@ -502,10 +512,10 @@
+@@ -429,6 +442,8 @@
+         break;
+     case 530: {
+         int sound = in[0].value;
++        if (pcMenuSoundHeld(pcGroup, pcId, sound))  // PC: a desk turned for the mouse plays its last press's only
++            break;
+         if (g_Shell.bIsShellOn()) {
+             g_Shell.PlayShellSound(sound);
+         } else if (g_Pause.bIsGamePaused()) {
+@@ -502,10 +517,10 @@
          PARAM_STRING(0)->length = strlen(PARAM_STRING(0)->chars);
          break;
      case 367:
@@ -182,7 +197,7 @@
          break;
      case 382:
          g_Shell.PassPlayersMultiPlayerName(in[0].value - 1, PARAM_STRING(1)->chars);
-@@ -514,10 +524,10 @@
+@@ -514,10 +529,10 @@
          g_Shell.SetupPlayersMultiPlayerName(in[0].value - 1, PARAM_STRING(1)->chars);
          break;
      case 386:
@@ -195,7 +210,7 @@
          break;
      case 390:
          out->value = g_Shell.PassPlayersMultiPlayerControllerValue(in[0].value - 1);
-@@ -532,10 +542,10 @@
+@@ -532,10 +547,10 @@
          break;
      }
      case 396:
@@ -208,7 +223,7 @@
          break;
      case 422:
          g_Shell.m_mp.mission = in[0].value;
-@@ -544,16 +554,16 @@
+@@ -544,16 +559,16 @@
          break;
      case 412:
      case 418:
