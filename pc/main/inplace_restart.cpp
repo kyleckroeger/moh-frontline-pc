@@ -30,6 +30,7 @@ extern "C" void aurora_reboot_os_alloc(bool capture);
 extern "C" void aurora_reboot_ar(bool capture);
 extern "C" void aurora_reboot_card(bool capture);
 extern "C" void aurora_reboot_gx(bool capture);
+extern "C" void aurora_reboot_dvd(bool capture);
 
 namespace {
 
@@ -87,6 +88,7 @@ void capture() {
   aurora_reboot_ar(true);
   aurora_reboot_card(true);
   aurora_reboot_gx(true);
+  aurora_reboot_dvd(true);
   std::fegetenv(&g_fenv);
 }
 
@@ -123,8 +125,30 @@ void logUsage(int restarts) {
     }
     factory->Release();
   }
-  std::fprintf(stderr, "restart in place %d: private %llu bytes, %lu handles, graphics memory %llu bytes\n", restarts,
-               static_cast<unsigned long long>(memory.PrivateUsage), static_cast<unsigned long>(handles), gpu);
+  // The heaps (the CRT's malloc and new use the process heap): bytes and blocks in use, and the bytes committed.
+  unsigned long long heapBytes = 0, heapBlocks = 0, heapCommitted = 0;
+  std::vector<HANDLE> heaps(GetProcessHeaps(0, nullptr) + 16);
+  heaps.resize(GetProcessHeaps(static_cast<DWORD>(heaps.size()), heaps.data()));
+  for (HANDLE heap : heaps) {
+    if (!HeapLock(heap)) {
+      continue;
+    }
+    PROCESS_HEAP_ENTRY entry{};
+    while (HeapWalk(heap, &entry)) {
+      if ((entry.wFlags & PROCESS_HEAP_ENTRY_BUSY) != 0) {
+        heapBytes += entry.cbData;
+        ++heapBlocks;
+      } else if ((entry.wFlags & PROCESS_HEAP_REGION) != 0) {
+        heapCommitted += entry.Region.dwCommittedSize;
+      }
+    }
+    HeapUnlock(heap);
+  }
+  std::fprintf(stderr,
+               "restart in place %d: private %llu bytes, %lu handles, graphics memory %llu bytes; heaps: %llu bytes in "
+               "%llu blocks, %llu committed\n",
+               restarts, static_cast<unsigned long long>(memory.PrivateUsage), static_cast<unsigned long>(handles), gpu,
+               heapBytes, heapBlocks, heapCommitted);
 }
 
 void reboot() {
@@ -136,6 +160,7 @@ void reboot() {
   // as one still under way would write into game memory once it has been put back.
   aurora_reboot_gx(false);
   pcDVDReboot();
+  aurora_reboot_dvd(false);  // after the reads: closes the files the program before left open
   pcOSReboot();
   pcVIReboot();
   pcAXReboot();
