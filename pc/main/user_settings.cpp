@@ -127,7 +127,7 @@ std::vector<SettingInfo> makeInfos() {
   add({.key = "master_volume", .section = "Sound", .label = "Master volume",
        .help = "All of the sound, after the game's mix: the effects and music volumes above are the game's own, "
                "and this turns the result down. The PC's own setting; the game's menus don't have it.",
-       .type = SettingType::Number, .min = 0, .max = 100, .step = 1, .fallback = "100"});
+       .type = SettingType::Number, .min = 0, .max = 100, .step = 1, .fallback = "25"});
   // Controls
   add({.key = "mouse_sensitivity", .section = "Controls", .label = "Mouse sensitivity",
        .help = "0.022 degrees a count for each unit, as in Quake and Source games, so the same number turns the same.",

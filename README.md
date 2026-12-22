@@ -241,7 +241,7 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | `brightness` | 0.5 to 2 | a gamma: above 1 lifts the dark and middle tones (1 by default: the game's own) |
 | `look` | `off`, `newsreel`, `sepia`, `warfilm`, `vivid`, `tv` | a look over the whole picture (off by default) |
 | `look_strength` | 0 to 100 | how strongly the look shows, in percent (100 by default) |
-| `master_volume` | 0 to 100 | |
+| `master_volume` | 0 to 100 | all of the sound, after the game's mix (25 by default) |
 | `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see Sound below; `shared` by default) |
 | `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (1.5 by default) |
 | `aim_sensitivity` | 0.05 to 2 | how far the mouse turns while aiming, times its turn when not aiming (0.75 by default) |
