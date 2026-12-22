@@ -67,6 +67,8 @@ constexpr float kGameHeight = 448.0f;
 constexpr int kStepUpdates = 3;
 // Presses to give up after.
 constexpr int kMaxSteps = 16;
+// Input updates to wait for a highlight that can't be told before giving up on the item pointed at.
+constexpr int kUnknownUpdates = 30;
 
 struct Node {
   const void* studio;
@@ -172,13 +174,15 @@ struct Seek {
   bool otherWay = false;  // going round in a circle: the other axis (pictures)
   int keepKey = -1;       // pictures: the press the seek keeps to (their order goes round, as on a desk)
   float lastFx = 0, lastFy = 0;
+  int unknown = 0;  // updates in a row the highlight couldn't be told
 } g_seek;
-// The item last pointed at, while the highlight can't be told (it blinks, or the screen is still coming in).
-struct Hover {
+// The item the pointer is in (its hover area), by its text and place: the pointer selects an item when it enters its
+// area, and nothing else selects one, so the highlight stays put while the mouse doesn't move or moves inside it.
+struct Under {
+  bool on = false;
   std::string text;
   float cx = 0, cy = 0;
-  int ttl = 0;  // input updates left to try
-} g_hover;
+} g_under;
 // Input updates the legend's control pad still counts as lit for: up or down, left or right.
 int g_padUpDown = 0;
 int g_padLeftRight = 0;
@@ -740,14 +744,21 @@ Screen analyse(const Frame& frame) {
   return screen;
 }
 
-// The item at a point, or -1; the hit area takes in half the gap to the item above and below.
-// Desk objects the highlight went round without reaching (the main menu's desk has a control it never turns to):
-// not pointable until the screen has no desk.
+// Desk objects the highlight went round without reaching: not pointable until the screen has no desk.
 std::vector<std::string> g_unreachable;
 
-int itemAt(const Screen& screen, float x, float y) {
-  int found = -1;
-  float nearest = 1e9f;
+// An item's hover area: where the pointer selects it. A text: its box (the line's full height, so no gaps between
+// letters) and a few pixels round it. A picture (a desk object, a knob): its rectangle.
+constexpr float kTextMargin = 3.0f;
+
+struct Area {
+  float x0, y0, x1, y1;
+  int item;
+};
+
+// The items that can be pointed at and their areas.
+std::vector<Area> hoverAreas(const Screen& screen) {
+  std::vector<Area> areas;
   for (size_t i = 0; i < screen.items.size(); ++i) {
     const Item& item = screen.items[i];
     const List& list = screen.lists[item.list];
@@ -760,15 +771,34 @@ int itemAt(const Screen& screen, float x, float y) {
     if (list.ring && std::find(g_unreachable.begin(), g_unreachable.end(), item.text) != g_unreachable.end()) {
       continue;
     }
-    const float pad = 0.25f * (item.y1 - item.y0) + 2.0f;
-    if (x >= item.x0 - 6.0f && x <= item.x1 + 6.0f && y >= item.y0 - pad && y <= item.y1 + pad) {
-      // Rows: the nearest; pictures (overlapping on a desk): the smallest.
-      const float d = item.picture ? 1000.0f + (item.x1 - item.x0) * (item.y1 - item.y0) * 1e-3f
-                                   : std::fabs(y - item.cy());
-      if (d < nearest) {
-        nearest = d;
-        found = static_cast<int>(i);
-      }
+    const float m = item.picture ? 0.0f : kTextMargin;
+    areas.push_back({item.x0 - m, item.y0 - m, item.x1 + m, item.y1 + m, static_cast<int>(i)});
+  }
+  return areas;
+}
+
+bool inArea(const Area& a, float x, float y) { return x >= a.x0 && x <= a.x1 && y >= a.y0 && y <= a.y1; }
+
+int findItem(const Screen& screen, const std::string& text, float cx, float cy);
+
+// The item whose area the pointer is in, or -1 (empty space, between items). Where areas overlap (a desk's objects),
+// the item the pointer is already in stays; otherwise the smallest area.
+int itemAt(const Screen& screen, float x, float y) {
+  const std::vector<Area> areas = hoverAreas(screen);
+  const int kept = g_under.on ? findItem(screen, g_under.text, g_under.cx, g_under.cy) : -1;
+  int found = -1;
+  float smallest = 1e18f;
+  for (const Area& a : areas) {
+    if (!inArea(a, x, y)) {
+      continue;
+    }
+    if (a.item == kept) {
+      return kept;
+    }
+    const float size = (a.x1 - a.x0) * (a.y1 - a.y0);
+    if (size < smallest) {
+      smallest = size;
+      found = a.item;
     }
   }
   return found;
@@ -782,16 +812,6 @@ int findItem(const Screen& screen, const std::string& text, float cx, float cy) 
     }
   }
   return -1;
-}
-
-// Whether any list can be pointed at: one with two or more items and its highlight known.
-bool pointable(const Screen& screen) {
-  for (const List& list : screen.lists) {
-    if (list.items.size() > 1 && list.focus >= 0) {
-      return true;
-    }
-  }
-  return false;
 }
 
 // Whether an item has a value beside it: another visible text on its row, in another list.
@@ -984,6 +1004,14 @@ void seekStep(const Screen& screen) {
     return;
   }
   const int focus = screen.focus();
+  if (focus < 0) {
+    // The highlight can't be told (it blinks, the screen is coming in): wait for it a little, press nothing.
+    if (++g_seek.unknown > kUnknownUpdates) {
+      stopSeek("the highlight can't be told");
+    }
+    return;
+  }
+  g_seek.unknown = 0;
   if (highlighted(screen, target)) {
     if (g_seek.accept) {
       press(kKeyA, "click");
@@ -1043,6 +1071,69 @@ void seekStep(const Screen& screen) {
 
 }  // namespace
 
+// PC_MENU_MOUSE_DEBUG=1: the hover areas drawn on dumped frames (--dump-frames), to check them.
+static const bool g_debug = std::getenv("PC_MENU_MOUSE_DEBUG") != nullptr;
+struct Outline {
+  float x0, y0, x1, y1;
+  int kind;  // 0 an item, 1 the item the pointer is in, 2 a legend button, 3 the pointer
+};
+static std::mutex g_outlineLock;
+static std::vector<Outline> g_outlines;
+
+static void keepOutlines(const Screen& screen, float x, float y) {
+  std::vector<Outline> outlines;
+  const int under = itemAt(screen, x, y);
+  for (const Area& a : hoverAreas(screen)) {
+    outlines.push_back({a.x0, a.y0, a.x1, a.y1, a.item == under ? 1 : 0});
+  }
+  for (const Button& b : screen.buttons) {
+    outlines.push_back({b.x0 - 2.0f, b.y0 - 2.0f, b.x1 + 2.0f, b.y1 + 2.0f, 2});
+  }
+  if (x >= 0.0f && y >= 0.0f) {
+    outlines.push_back({x - 4.0f, y - 4.0f, x + 4.0f, y + 4.0f, 3});
+  }
+  std::lock_guard lock{g_outlineLock};
+  g_outlines = std::move(outlines);
+}
+
+void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height) {
+  if (!g_debug) {
+    return;
+  }
+  std::vector<Outline> outlines;
+  {
+    std::lock_guard lock{g_outlineLock};
+    outlines = g_outlines;
+  }
+  // The game's picture: the largest centred rectangle of its shape, as toGame.
+  const float scale = std::min(width / kGameWidth, height / kGameHeight);
+  const float left = 0.5f * (width - kGameWidth * scale), top = 0.5f * (height - kGameHeight * scale);
+  static const unsigned char kColors[4][3] = {{0, 255, 255}, {255, 0, 255}, {255, 255, 0}, {255, 64, 64}};
+  const auto dot = [&](int px, int py, const unsigned char* c) {
+    if (px >= 0 && py >= 0 && px < static_cast<int>(width) && py < static_cast<int>(height)) {
+      unsigned char* p = rgba + (static_cast<size_t>(py) * width + px) * 4;
+      p[0] = c[0];
+      p[1] = c[1];
+      p[2] = c[2];
+    }
+  };
+  for (const Outline& o : outlines) {
+    const int x0 = static_cast<int>(left + o.x0 * scale), x1 = static_cast<int>(left + o.x1 * scale);
+    const int y0 = static_cast<int>(top + o.y0 * scale), y1 = static_cast<int>(top + o.y1 * scale);
+    const unsigned char* c = kColors[o.kind];
+    for (int t = 0; t < (o.kind == 1 ? 2 : 1); ++t) {
+      for (int px = x0; px <= x1; ++px) {
+        dot(px, y0 + t, c);
+        dot(px, y1 - t, c);
+      }
+      for (int py = y0; py <= y1; ++py) {
+        dot(x0 + t, py, c);
+        dot(x1 - t, py, c);
+      }
+    }
+  }
+}
+
 void initMenuMouse(SDL_Window* window, bool scripted) {
   g_window = window;
   g_scripted = scripted;
@@ -1097,6 +1188,9 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
   if (g_log) {
     logScreen(g_frame, screen);
   }
+  if (g_debug) {
+    keepOutlines(screen, x, y);
+  }
   if (std::none_of(screen.lists.begin(), screen.lists.end(), [](const List& list) { return list.ring; })) {
     g_unreachable.clear();
   }
@@ -1106,10 +1200,24 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
   g_padUpDown = screen.padUpDown ? 60 : std::max(g_padUpDown - 1, 0);
   g_padLeftRight = screen.padLeftRight ? 60 : std::max(g_padLeftRight - 1, 0);
   const bool inside = x >= 0.0f && y >= 0.0f && x < kGameWidth && y < kGameHeight;
-  if (g_log && moved) {
-    const int item = itemAt(screen, x, y);
-    std::fprintf(stderr, "menu mouse: pointer %.0f,%.0f on %s\n", x, y,
-                 item >= 0 ? screen.items[item].text.c_str() : "nothing");
+  // Only a moving pointer selects: entering an item's area makes it the target, once; the highlight is moved there
+  // and then left alone. Moving inside the area, leaving it for empty space, or not moving at all does nothing.
+  const int under = inside ? itemAt(screen, x, y) : -1;
+  if (moved) {
+    const bool entered =
+        under >= 0 && !(g_under.on && findItem(screen, g_under.text, g_under.cx, g_under.cy) == under);
+    if (g_log) {
+      std::fprintf(stderr, "menu mouse: pointer %.0f,%.0f in %s%s\n", x, y,
+                   under >= 0 ? screen.items[under].text.c_str() : "nothing", entered ? " (entered)" : "");
+    }
+    if (under >= 0) {
+      g_under = {true, screen.items[under].text, screen.items[under].cx(), screen.items[under].cy()};
+    } else {
+      g_under = {};
+    }
+    if (entered && !g_seek.accept && !highlighted(screen, under)) {
+      startSeek(screen, under, false);
+    }
   }
   if (pressed[1] || pressed[2]) {
     stopSeek("back");
@@ -1124,37 +1232,13 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
         return g_pressKey;
       }
     }
-    const int item = itemAt(screen, x, y);
-    if (item >= 0 && (screen.lists[screen.items[item].list].items.size() > 1 || screen.focus() != item) &&
-        screen.focus() >= 0) {
-      startSeek(screen, item, true);
-    } else if (item >= 0 || !pointable(screen)) {
+    if (under >= 0) {
+      startSeek(screen, under, true);  // to it, then A
+    } else if (hoverAreas(screen).empty()) {
+      // A screen with nothing to point at (the title's "press start", a message): a click is A.
       stopSeek("click");
       press(kKeyA, "click");
       return g_pressKey;
-    }
-  } else if (moved && inside && !g_seek.accept) {
-    const int item = itemAt(screen, x, y);
-    g_hover = {};
-    if (item >= 0) {
-      g_hover = {screen.items[item].text, screen.items[item].cx(), screen.items[item].cy(), 30};
-    } else {
-      stopSeek("pointing elsewhere");
-    }
-  }
-  if (g_hover.ttl > 0 && !g_seek.accept) {
-    --g_hover.ttl;
-    const int item = findItem(screen, g_hover.text, g_hover.cx, g_hover.cy);
-    if (item < 0) {
-      g_hover = {};
-    } else if (highlighted(screen, item)) {
-      stopSeek("there");
-      g_hover = {};
-    } else if (screen.focus() >= 0) {
-      if (!g_seek.on || findItem(screen, g_seek.text, g_seek.cx, g_seek.cy) != item) {
-        startSeek(screen, item, false);
-      }
-      g_hover = {};
     }
   }
   if (pressed[3] || pressed[4]) {

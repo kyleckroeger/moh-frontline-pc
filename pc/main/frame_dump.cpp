@@ -1,5 +1,6 @@
 #include "frame_dump.hpp"
 
+#include "menu_mouse.hpp"
 #include "settings_overlay.hpp"
 
 #include <dolphin/gx.h>
@@ -85,6 +86,7 @@ void collect() {
   }
   g_inFlight = false;
   overlayDumpedFrame(g_frame, rgba.data(), g_width, g_height);
+  drawMenuMouseOutlines(rgba.data(), g_width, g_height);
   char name[32];
   std::snprintf(name, sizeof name, "frame_%06d.ppm", g_frame);
   writePpm(g_directory / name, rgba, g_width, g_height);

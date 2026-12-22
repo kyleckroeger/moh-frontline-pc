@@ -26,4 +26,8 @@ struct MenuMouseButtons {
 // Then, with the bindings' context (PC_INPUT_*): the game key (pc/input.h) to press this update, or -1.
 int menuMouseUpdate(int context, const MenuMouseButtons& buttons);
 
+// PC_MENU_MOUSE_DEBUG=1: draws the menus' hover areas (cyan; the one the pointer is in magenta), the legend buttons
+// (yellow) and the pointer (red) on a dumped frame (--dump-frames), RGBA. Does nothing otherwise.
+void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height);
+
 }  // namespace pc
