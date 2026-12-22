@@ -1,4 +1,5 @@
 """Tests for the Python tools. Run: python3 -m unittest discover -s tests"""
+import argparse
 import json
 import re
 import struct
@@ -19,9 +20,11 @@ import level_smoke  # noqa: E402
 import make_icon  # noqa: E402
 import menu_mouse_check  # noqa: E402
 import menu_screens  # noqa: E402
+import monkey  # noqa: E402
 import package  # noqa: E402
 import parity_check  # noqa: E402
 import pipeline_seed  # noqa: E402
+import restart_soak  # noqa: E402
 import proto_check  # noqa: E402
 import route_bot  # noqa: E402
 import sdk_surface  # noqa: E402
@@ -191,6 +194,63 @@ class LayoutCheck(unittest.TestCase):
         self.assertTrue(field("class pc::Ptr32<const char *> m_name"))
         self.assertFalse(field("pc::BE<int> * envelope"))
         self.assertFalse(field("pc::GxTexture * m_gx"))
+
+class Monkey(unittest.TestCase):
+    """tools/monkey.py's memory finding: a leak goes on, caches filling level off."""
+
+    @staticmethod
+    def rows(frames, private):
+        return [(f, f * 10.0, private(f), 0.0, 400, 4, private(f) / 4) for f in range(1, frames + 1)]
+
+    @staticmethod
+    def args():
+        return argparse.Namespace(leak_mb=20.0, leak_handles=200, underruns=3, hitch_ms=1e9)
+
+    def finding(self, r):
+        return [x for x in monkey.findings(r, {"frames": 20000}, self.args()) if x.startswith("memory")]
+
+    def test_steady_growth_leaves_out_loading_steps(self):
+        # A level loaded at 15000 (+40 MB), otherwise flat: no growth.
+        flat = self.rows(20000, lambda f: 700.0 + (40.0 if f >= 15000 else 0.0))
+        self.assertEqual(monkey.steady_growth(flat, 10000), 0.0)
+        # 3 MB every 1000 frames: over --leak-mb (20) less the two biggest steps.
+        leak = self.rows(20000, lambda f: 700.0 + 3.0 * (f // 1000))
+        self.assertGreater(monkey.steady_growth(leak, 10000), 20.0)
+        self.assertGreater(monkey.steady_growth(leak, 10000, 6), 5.0)  # the heaps' column
+        self.assertIsNone(monkey.steady_growth(leak, 15000))  # under 10,000 frames
+
+    def test_growth_that_levels_off_in_the_longer_run_is_not_a_finding(self):
+        r = {"private_growth_mb_per_10k": 26.7, "heap_growth_mb_per_10k": 22.0}
+        self.assertEqual(len(self.finding(r)), 1)  # not confirmed (--confirm-frames 0): reported as before
+        filling = self.rows(60000, lambda f: 700.0 + 3.0 * min(f, 25000) // 1000)
+        r["longer"] = {"frames": 60000, "growth_mb_per_10k": monkey.steady_growth(filling, 40000)}
+        self.assertEqual(self.finding(r), [])
+        leak = self.rows(60000, lambda f: 700.0 + 3.0 * (f // 1000))
+        r["longer"] = {"frames": 60000, "growth_mb_per_10k": monkey.steady_growth(leak, 40000)}
+        self.assertEqual(len(self.finding(r)), 1)
+        self.assertIn("still", self.finding(r)[0])
+
+    def test_frame_logs_without_the_heap_column(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "frames.csv")
+            path.write_text("frame,wall_ms,private_mb,working_set_mb,handles,gdi_objects\n1,1.0,700.0,600.0,400,4\n")
+            self.assertEqual(monkey.read_frames(str(path)), [(1, 1.0, 700.0, 600.0, 400, 4, None)])
+            path.write_text("frame,wall_ms,private_mb,working_set_mb,handles,gdi_objects,heap_mb\n"
+                            "1,1.0,700.0,600.0,400,4,170.5\n")
+            self.assertEqual(monkey.read_frames(str(path))[0][6], 170.5)
+
+
+class RestartSoak(unittest.TestCase):
+    def test_pool_steps_are_left_out_of_private_bytes_but_not_a_leak(self):
+        # A pool that grows twice (512 KB, 128 KB) and stays: within the limit once the two steps are left out.
+        pool = [(i, 700 << 20 | (512 << 10 if i >= 44 else 0) + (128 << 10 if i >= 130 else 0), 480, 0, 0, 0, 0)
+                for i in range(1, 202)]
+        self.assertEqual(restart_soak.growth(pool, 20, 1), 640 << 10)
+        self.assertEqual(restart_soak.growth(pool, 20, 1, 2), 0)
+        # 8 KB at every restart: 1.4 MB over 180 restarts, still over 1 MB without its two biggest steps.
+        leak = [(i, (700 << 20) + i * (8 << 10), 480, 0, 0, 0, 0) for i in range(1, 202)]
+        self.assertGreater(restart_soak.growth(leak, 20, 1, 2), 1 << 20)
+
 
 class LevelSmoke(unittest.TestCase):
     def test_levels_by_number_or_name(self):

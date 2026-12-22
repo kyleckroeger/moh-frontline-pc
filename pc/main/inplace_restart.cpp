@@ -1,6 +1,7 @@
 #include "inplace_restart.hpp"
 
 #include "game_memory.hpp"
+#include "process_usage.hpp"
 
 #include <dolphin/os.h>
 #include <pc/game_types.h>
@@ -18,8 +19,6 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <dxgi1_4.h>
-#include <psapi.h>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;  // the linker's: the program's first byte
 
@@ -92,63 +91,13 @@ void capture() {
   std::fegetenv(&g_fenv);
 }
 
-// What the process holds, for the log (tools/restart_soak.py checks it stays flat across restarts): its private
-// bytes, its handles, and the graphics memory it uses (DXGI's count for this process, every adapter).
+// What the process holds, for the log: tools/restart_soak.py checks it stays flat across restarts.
 void logUsage(int restarts) {
-  PROCESS_MEMORY_COUNTERS_EX memory{};
-  memory.cb = sizeof memory;
-  GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory);
-  DWORD handles = 0;
-  GetProcessHandleCount(GetCurrentProcess(), &handles);
-  unsigned long long gpu = 0;
-  static auto* create = [] {
-    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
-    return dxgi != nullptr ? reinterpret_cast<HRESULT(WINAPI*)(REFIID, void**)>(
-                                 reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1")))
-                           : nullptr;
-  }();
-  IDXGIFactory1* factory = nullptr;
-  if (create != nullptr && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
-    IDXGIAdapter1* adapter = nullptr;
-    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
-      IDXGIAdapter3* adapter3 = nullptr;
-      if (SUCCEEDED(adapter->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter3)))) {
-        for (const auto group : {DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL}) {
-          DXGI_QUERY_VIDEO_MEMORY_INFO info{};
-          if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, group, &info))) {
-            gpu += info.CurrentUsage;
-          }
-        }
-        adapter3->Release();
-      }
-      adapter->Release();
-    }
-    factory->Release();
-  }
-  // The heaps (the CRT's malloc and new use the process heap): bytes and blocks in use, and the bytes committed.
-  unsigned long long heapBytes = 0, heapBlocks = 0, heapCommitted = 0;
-  std::vector<HANDLE> heaps(GetProcessHeaps(0, nullptr) + 16);
-  heaps.resize(GetProcessHeaps(static_cast<DWORD>(heaps.size()), heaps.data()));
-  for (HANDLE heap : heaps) {
-    if (!HeapLock(heap)) {
-      continue;
-    }
-    PROCESS_HEAP_ENTRY entry{};
-    while (HeapWalk(heap, &entry)) {
-      if ((entry.wFlags & PROCESS_HEAP_ENTRY_BUSY) != 0) {
-        heapBytes += entry.cbData;
-        ++heapBlocks;
-      } else if ((entry.wFlags & PROCESS_HEAP_REGION) != 0) {
-        heapCommitted += entry.Region.dwCommittedSize;
-      }
-    }
-    HeapUnlock(heap);
-  }
+  const pc::ProcessUsage u = pc::processUsage();
   std::fprintf(stderr,
                "restart in place %d: private %llu bytes, %lu handles, graphics memory %llu bytes; heaps: %llu bytes in "
                "%llu blocks, %llu committed\n",
-               restarts, static_cast<unsigned long long>(memory.PrivateUsage), static_cast<unsigned long>(handles), gpu,
-               heapBytes, heapBlocks, heapCommitted);
+               restarts, u.privateBytes, u.handles, u.graphicsBytes, u.heapBytes, u.heapBlocks, u.heapCommitted);
 }
 
 void reboot() {

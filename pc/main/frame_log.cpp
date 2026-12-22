@@ -1,5 +1,6 @@
 #include "frame_log.hpp"
 
+#include "process_usage.hpp"
 #include "start_level.hpp"
 
 #include <chrono>
@@ -21,6 +22,7 @@ double g_wallBase = 0.0;  // where this process's times start: the last process'
 double g_cpuBase = 0.0;
 double g_lastWall = 0.0;
 double g_lastCpu = 0.0;
+pc::ProcessUsage g_usage;  // the last sample of what a frame doesn't take each time
 
 }  // namespace
 
@@ -43,7 +45,8 @@ void initFrameLog(const std::string& path, bool append, double wallMs, double cp
     return;
   }
   std::fputs("frame,wall_ms,cpu_ms,working_set_mb,private_mb,level_updates,pipelines_compiled,pipeline_misses,"
-             "skipped_draws,compile_ms,max_compile_ms,wait_ms,max_wait_ms,pipelines_pending,handles,gdi_objects\n",
+             "skipped_draws,compile_ms,max_compile_ms,wait_ms,max_wait_ms,pipelines_pending,handles,gdi_objects,heap_mb,"
+             "heap_blocks,heap_committed_mb,graphics_mb\n",
              g_file);
 }
 
@@ -70,13 +73,20 @@ void logFrame(int frame) {
   DWORD handles = 0;
   GetProcessHandleCount(GetCurrentProcess(), &handles);
   const DWORD gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
-  std::fprintf(g_file, "%d,%.3f,%.3f,%.1f,%.1f,%d,%llu,%llu,%llu,%.1f,%.1f,%.1f,%.1f,%u,%lu,%lu\n", frame, g_lastWall,
+  // The heaps and graphics memory every 300 frames (walking the heaps takes a millisecond or two): private memory
+  // also holds pools that grow in steps and stay, and the heaps' bytes in use tell those from a leak (tools/monkey.py).
+  if (frame % 300 == 0 || g_usage.privateBytes == 0) {
+    g_usage = pc::processUsage();
+  }
+  std::fprintf(g_file, "%d,%.3f,%.3f,%.1f,%.1f,%d,%llu,%llu,%llu,%.1f,%.1f,%.1f,%.1f,%u,%lu,%lu,%.2f,%llu,%.1f,%.1f\n",
+               frame, g_lastWall,
                g_lastCpu,
                memory.WorkingSetSize / 1048576.0, memory.PrivateUsage / 1048576.0, levelUpdates(),
                static_cast<unsigned long long>(pipes.compiled), static_cast<unsigned long long>(pipes.misses),
                static_cast<unsigned long long>(pipes.skippedDraws), pipes.compileUs / 1000.0,
                pipes.maxCompileUs / 1000.0, pipes.waitUs / 1000.0, pipes.maxWaitUs / 1000.0, pipes.pending,
-               static_cast<unsigned long>(handles), static_cast<unsigned long>(gdi));
+               static_cast<unsigned long>(handles), static_cast<unsigned long>(gdi), g_usage.heapBytes / 1048576.0,
+               g_usage.heapBlocks, g_usage.heapCommitted / 1048576.0, g_usage.graphicsBytes / 1048576.0);
   if (frame % 60 == 0) {
     std::fflush(g_file);
   }

@@ -33,7 +33,10 @@ What counts as a finding, per run (RUNS/seed-N/result.json, all in RUNS/summary.
 - the log's errors: PANIC, fatal, assert, and [error] lines other than the expected ones (EXPECTED_ERRORS);
 - the parity trace: the player's position or view NaN, infinite or far outside any level (|x| > 1e6);
 - memory: private memory growing more than --leak-mb per 10,000 frames over the run's second half (runs of 20,000
-  frames or more: loading a level takes memory), or the handle count growing more than --leak-handles;
+  frames or more: loading a level takes memory) and still over the last third of the same seed run for
+  --confirm-frames (60,000: the texture caches and the driver's upload memory fill as the player reaches new places,
+  menus and levels, for 20,000 frames or so, then stop; a leak goes on), or the handle count growing more than
+  --leak-handles. The frame log's heap_mb (the heaps' bytes in use) says whether the growth is in the heaps;
 - short: the run ended before --frames (exit code 0 but frames missing);
 - nondeterminism (replay): a replay whose trace differs from the run's.
 """
@@ -361,38 +364,61 @@ def check_trace(path):
     return bad, {"levels": levels, "gamestates": sorted(states), "deaths": deaths, "player_records": positions}
 
 
-def check_frames(path, args):
-    """Memory and handle growth, and the last frame, from the frame log."""
+def read_frames(path):
+    """The frame log's rows: (frame, wall_ms, private_mb, working_set_mb, handles, gdi_objects, heap_mb); heap_mb is
+    None in logs from builds before the column."""
     rows = []
     try:
         with open(path) as f:
             for row in csv.DictReader(f):
                 try:
+                    heap = row.get("heap_mb")
                     rows.append((int(row["frame"]), float(row["wall_ms"]), float(row["private_mb"]),
                                  float(row["working_set_mb"]), int(row.get("handles") or 0),
-                                 int(row.get("gdi_objects") or 0)))
+                                 int(row.get("gdi_objects") or 0), float(heap) if heap else None))
                 except (ValueError, KeyError, TypeError):
                     pass
     except OSError:
-        return {}
+        pass
+    return rows
+
+
+def steady_growth(rows, start, column=2):
+    """MB per 10,000 frames that a column rises from frame `start` to the end, as steady growth rather than a step:
+    the rises between the 1000-frame marks without the two biggest (a level loaded, the resolution raised). None if
+    the stretch is under 10,000 frames."""
+    part = [r for r in rows if r[0] >= start and r[column] is not None]
+    if len(part) <= 100 or part[-1][0] - part[0][0] < 10000:
+        return None
+    n = len(part)
+    a, b = part[n // 10], part[-1]
+    frames = max(1, b[0] - a[0])
+    marks = [x for x in part[n // 10:] if x[0] % 1000 == 0]
+    steps = sorted(marks[i + 1][column] - marks[i][column] for i in range(len(marks) - 1))
+    rise = sum(steps[:-2]) if len(steps) > 2 else 0.0
+    return round(rise * 10000 / frames, 2)
+
+
+def check_frames(path, args):
+    """Memory and handle growth, and the last frame, from the frame log."""
+    rows = read_frames(path)
     if not rows:
         return {}
     out = {"last_frame": rows[-1][0], "peak_private_mb": max(r[2] for r in rows),
            "peak_working_set_mb": max(r[3] for r in rows), "handles_first": rows[len(rows) // 10][4],
            "handles_last": rows[-1][4], "handles_peak": max(r[4] for r in rows), "gdi_last": rows[-1][5]}
-    half = [r for r in rows if r[0] >= rows[-1][0] / 2]
-    if len(half) > 100 and half[-1][0] - half[0][0] >= 10000:
-        # A level's end starts a new process (memory starts over): use the longest stretch without one.
-        # Steady growth, not a step: the rise per 1000 frames, without the two biggest steps (a level loaded, the
-        # resolution raised).
-        n = len(half)
-        a, b = half[n // 10], half[-1]
-        frames = max(1, b[0] - a[0])
-        marks = [x for x in half[n // 10:] if x[0] % 1000 == 0]
-        steps = sorted(marks[i + 1][2] - marks[i][2] for i in range(len(marks) - 1))
-        rise = sum(steps[:-2]) if len(steps) > 2 else 0.0
-        out["private_growth_mb_per_10k"] = round(rise * 10000 / frames, 2)
-        out["handles_growth"] = b[4] - a[4]
+    # Over the run's second half: loading the first level takes memory.
+    half = rows[-1][0] / 2
+    growth = steady_growth(rows, half)
+    if growth is not None:
+        out["private_growth_mb_per_10k"] = growth
+        part = [r for r in rows if r[0] >= half]
+        out["handles_growth"] = part[-1][4] - part[len(part) // 10][4]
+        # The heaps' bytes in use (what malloc and new hold), beside private memory, which also holds the graphics
+        # driver's and Dawn's memory and the game's memory: where the growth is.
+        heap = steady_growth(rows, half, 6)
+        if heap is not None:
+            out["heap_growth_mb_per_10k"] = heap
     # The biggest gap between frames: a hitch or a stall (real-time runs).
     gaps = [(rows[i + 1][1] - rows[i][1], rows[i][0]) for i in range(len(rows) - 1)]
     if gaps:
@@ -541,10 +567,44 @@ def findings(r, plan, args):
         out.append("short: ended at frame %d of %d" % (last, plan["frames"]))
     growth = r.get("private_growth_mb_per_10k")
     if growth is not None and growth > args.leak_mb:
-        out.append("memory: private memory grows %.1f MB per 10k frames" % growth)
+        longer = r.get("longer")
+        if longer is None or longer.get("growth_mb_per_10k") is None:
+            out.append("memory: private memory grows %.1f MB per 10k frames%s" % (growth, heap_note(r)))
+        elif longer["growth_mb_per_10k"] > args.leak_mb:
+            out.append("memory: private memory grows %.1f MB per 10k frames%s, and still %.1f over the last third of "
+                       "%d frames" % (growth, heap_note(r), longer["growth_mb_per_10k"], longer["frames"]))
     if r.get("handles_growth") is not None and r["handles_growth"] > args.leak_handles:
         out.append("handles: +%d over the second half" % r["handles_growth"])
     return out
+
+
+def heap_note(r):
+    heap = r.get("heap_growth_mb_per_10k")
+    return " (the heaps %.1f)" % heap if heap is not None else ""
+
+
+def confirm_growth(args, run, plan, r):
+    """Memory that grows over a run's second half: a leak, or caches and pools filling (the graphics library's
+    texture caches, Dawn's and the driver's upload memory, as the player reaches new places and menus), which stop.
+    The same seed again for --confirm-frames (its script starts the same way, and goes on), into run/longer: a leak
+    still grows over that run's last third, a cache has levelled off. The finding stays only if it still grows."""
+    growth = r.get("private_growth_mb_per_10k")
+    frames = getattr(args, "confirm_frames", 0)
+    if growth is None or growth <= args.leak_mb or not frames or frames <= plan["frames"]:
+        return r
+    longer_plan = make_run(plan["seed"], argparse.Namespace(**{**vars(args), "frames": frames}))
+    longer_plan.update({k: plan[k] for k in ("template", "window_size") if k in plan})
+    lr = run_game(args, os.path.join(run, "longer"), longer_plan)
+    rows = read_frames(os.path.join(run, "longer", "frames.csv"))
+    last = rows[-1][0] if rows else 0
+    r["longer"] = {"frames": last, "growth_mb_per_10k": steady_growth(rows, last * 2 / 3) if rows else None,
+                   "heap_growth_mb_per_10k": steady_growth(rows, last * 2 / 3, 6) if rows else None,
+                   "findings": lr["findings"]}
+    r["findings"] = findings(r, plan, args) + ["longer run: " + x for x in lr["findings"]
+                                               if not x.startswith("memory:")]
+    with open(os.path.join(run, "result.json"), "w") as f:
+        json.dump(r, f, indent=1)
+    return r
 
 
 def parse_seeds(text):
@@ -582,12 +642,17 @@ def cmd_run(args):
         plan = make_run(seed, args)
         if args.window:
             plan["window_size"] = random.Random(seed * 7919).choice(["960x540", "800x600", "1280x720"])
-        r = run_game(args, os.path.join(args.runs, "seed-%d" % seed), plan)
+        run = os.path.join(args.runs, "seed-%d" % seed)
+        r = confirm_growth(args, run, plan, run_game(args, run, plan))
         with lock:
             results.append(r)
             print("seed %d (%s %s): %s, %s s%s" % (seed, r["scenario"], r["level"] or "", r.get("last_frame"),
                                                    r["seconds"],
                                                    "".join("\n    " + x for x in r["findings"]) or " ok"), flush=True)
+            if r.get("longer") and not any(x.startswith("memory") for x in r["findings"]):
+                print("    memory grew %.1f MB per 10k frames, then levelled off: %s over the last third of %d frames"
+                      % (r["private_growth_mb_per_10k"], r["longer"]["growth_mb_per_10k"], r["longer"]["frames"]),
+                      flush=True)
         return r
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(args.jobs, 3))) as pool:
@@ -813,6 +878,9 @@ def main():
         p.add_argument("--timeout", type=float, default=0)
         p.add_argument("--hang", type=float, default=60, help="seconds without a frame that count as a hang")
         p.add_argument("--leak-mb", type=float, default=20.0)
+        p.add_argument("--confirm-frames", type=int, default=60000,
+                       help="memory growing more than --leak-mb: the seed again for this many frames, and a finding "
+                            "only if it still grows over the last third (0: no second run)")
         p.add_argument("--leak-handles", type=int, default=200)
         p.add_argument("--underruns", type=int, default=3, help="sound underruns in a run that count as a finding")
         p.add_argument("--hitch-ms", type=float, default=1e9, help="a gap between frames that counts as a finding")
