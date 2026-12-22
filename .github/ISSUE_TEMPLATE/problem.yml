@@ -41,7 +41,7 @@ body:
     attributes:
       label: Version
       description: |
-        The first line of the log names it, for example `0.1.0-dev (fc022f0613, built ...)`. Or, in PowerShell in the
+        The first line of the log names it, for example `1.0.0 (fc022f0613, built ...)`. Or, in PowerShell in the
         game's folder: `.\moh_frontline.exe --version | Out-Host`.
     validations:
       required: true
