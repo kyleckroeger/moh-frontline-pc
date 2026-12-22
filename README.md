@@ -2,8 +2,25 @@
 
 An unofficial native Windows port of *Medal of Honor: Frontline* (GameCube, 2002). The game's own code, from the
 [moh-frontline-decomp](https://github.com/kyleckroeger/moh-frontline-decomp) decompilation, is compiled for 64-bit
-Windows and drawn through [Aurora](https://github.com/encounter/aurora): no emulator. It adds what you would expect
-from a PC game: keyboard and mouse, high frame rates, widescreen and a settings menu.
+Windows and drawn through [Aurora](https://github.com/encounter/aurora): no emulator.
+
+## Features
+
+- **Extraordinarily high frame rates.** Uncapped, or locked to your monitor's refresh rate (120, 144, 165, 240 Hz and
+  beyond), with soldiers, vehicles and the camera moving smoothly between the game's 60 updates a second. Hundreds of
+  frames a second on a modern PC.
+- **Native widescreen.** Fills 16:9, 16:10 and ultrawide screens with more of the world in view, never stretched, with
+  the HUD at the screen's edges. The original 4:3 is one setting away.
+- **Any resolution.** Your screen's own, up to 4K and supersampled beyond it, or the GameCube's 640x448 with crisp
+  pixels; with up to 8x anti-aliasing and 16x anisotropic filtering.
+- **Fully native keyboard and mouse.** Precise mouse aim with separate aim and scope sensitivity, every key
+  rebindable, hold or toggle crouch, the original lean or none, and point-and-click menus.
+- **Modern or Classic.** Choose at first start: a modern PC shooter feel, or the game as it played on the GameCube.
+- **An in-game settings menu (F1)** for video, sound, controls and cheats, with a level select.
+- **Picture extras.** Optional film looks (a black-and-white newsreel, a 1940s print, a war film), motion blur and
+  brightness.
+- **Your saves work with Dolphin's**, and the eight deathmatch maps can be played alone.
+- **Direct3D 12 or Vulkan**, fast loading, and no emulator overhead.
 
 **No game data is included.** The port reads everything from a disc image of your own copy of the game.
 
