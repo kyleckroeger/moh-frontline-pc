@@ -1,6 +1,7 @@
 #include "cheats.hpp"
 
 #include "bindings.hpp"
+#include "overlay_theme.hpp"
 #include "restart.hpp"
 #include "start_level.hpp"
 
@@ -50,16 +51,9 @@ int g_levelPicked = 1;    // the level select's choice
 bool g_confirm = false;   // Start was clicked once: the next click starts the level
 std::string g_status;     // what the page last did
 
-constexpr ImVec4 kHeading{184 / 255.f, 158 / 255.f, 92 / 255.f, 1.0f};
-constexpr ImVec4 kDim{150 / 255.f, 146 / 255.f, 124 / 255.f, 1.0f};
+constexpr ImVec4 kDim = pc::theme::kInkDim;
 
-void heading(const char* text) {
-  ImGui::Spacing();
-  ImGui::PushStyleColor(ImGuiCol_Text, kHeading);
-  ImGui::TextUnformatted(text);
-  ImGui::PopStyleColor();
-  ImGui::Separator();
-}
+void heading(const char* text) { pc::theme::heading(text); }
 
 void tooltip(const char* text) {
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
