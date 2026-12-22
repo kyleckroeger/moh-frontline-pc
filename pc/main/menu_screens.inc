@@ -11,7 +11,7 @@ constexpr MenuItemDesc s0_g0_items[] = {
     {5, 2, 10, nullptr, "Gallery"},
 };
 constexpr MenuGroupDesc s0_groups[] = {
-    {"desk", 0, 0x74, 4, 5, s0_g0_show, 1, nullptr, 0, nullptr, 0, s0_g0_items, 6},
+    {"desk", 0, 0x74, 4, 5, s0_g0_show, 1, nullptr, 0, nullptr, 0, s0_g0_items, 6, 0xffff, 0x0},
 };
 constexpr MenuCond s1_g0_show[] = {{2, 0, 0x0, 0}};
 constexpr MenuItemDesc s1_g0_items[] = {
@@ -23,32 +23,279 @@ constexpr MenuItemDesc s1_g0_items[] = {
     {5, 2, 11, nullptr, "Subtitles"},
 };
 constexpr MenuGroupDesc s1_groups[] = {
-    {"desk", 0, 0x74, 4, 5, s1_g0_show, 1, nullptr, 0, nullptr, 0, s1_g0_items, 6},
+    {"desk", 0, 0x74, 4, 5, s1_g0_show, 1, nullptr, 0, nullptr, 0, s1_g0_items, 6, 0xffff, 0x0},
 };
-constexpr MenuCond s2_g0_show[] = {{0, 217, 0x7c, 1}};
+constexpr MenuCond s2_g0_show[] = {{0, 217, 0x7c, 1}, {0, 2, 0x7c, 1}};
 constexpr MenuItemDesc s2_g0_items[] = {
     {0, 1, 2, nullptr, "the mission's page"},
 };
-constexpr MenuCond s2_g1_show[] = {{0, 217, 0x7c, 1}};
-constexpr MenuCond s2_g1_focus[] = {{0, 0, 0x74, 1}};
-constexpr MenuStep s2_g1_enter[] = {{5, 0, 0x74, 1}};
+constexpr MenuCond s2_g1_show[] = {{0, 217, 0x7c, 1}, {0, 2, 0x7c, 0}, {0, 2, 0x78, 0}};
+constexpr MenuCond s2_g1_focus[] = {{0, 0, 0x74, 0}};
+constexpr MenuStep s2_g1_enter[] = {{4, 0, 0x74, 0}};
 constexpr MenuItemDesc s2_g1_items[] = {
+    {1, 1, 4, nullptr, "level 1"},
+    {2, 1, 10, nullptr, "level 2"},
+    {3, 1, 16, nullptr, "level 3"},
+    {4, 1, 22, nullptr, "level 4"},
+};
+constexpr MenuCond s2_g2_show[] = {{0, 217, 0x7c, 1}, {0, 2, 0x7c, 0}, {0, 2, 0x78, 1}};
+constexpr MenuCond s2_g2_focus[] = {{0, 0, 0x74, 0}};
+constexpr MenuStep s2_g2_enter[] = {{4, 0, 0x74, 0}};
+constexpr MenuItemDesc s2_g2_items[] = {
+    {1, 1, 33, nullptr, "level 1"},
+    {2, 1, 39, nullptr, "level 2"},
+    {3, 1, 45, nullptr, "level 3"},
+    {4, 1, 51, nullptr, "level 4"},
+};
+constexpr MenuCond s2_g3_show[] = {{0, 217, 0x7c, 1}, {0, 2, 0x7c, 0}, {0, 2, 0x78, 2}};
+constexpr MenuCond s2_g3_focus[] = {{0, 0, 0x74, 0}};
+constexpr MenuStep s2_g3_enter[] = {{4, 0, 0x74, 0}};
+constexpr MenuItemDesc s2_g3_items[] = {
+    {1, 1, 62, nullptr, "level 1"},
+    {2, 1, 68, nullptr, "level 2"},
+    {3, 1, 74, nullptr, "level 3"},
+    {4, 1, 80, nullptr, "level 4"},
+};
+constexpr MenuCond s2_g4_show[] = {{0, 217, 0x7c, 1}, {0, 2, 0x7c, 0}, {0, 2, 0x78, 3}};
+constexpr MenuCond s2_g4_focus[] = {{0, 0, 0x74, 0}};
+constexpr MenuStep s2_g4_enter[] = {{4, 0, 0x74, 0}};
+constexpr MenuItemDesc s2_g4_items[] = {
+    {1, 1, 91, nullptr, "level 1"},
+    {2, 1, 97, nullptr, "level 2"},
+    {3, 1, 103, nullptr, "level 3"},
+    {4, 1, 109, nullptr, "level 4"},
+};
+constexpr MenuCond s2_g5_show[] = {{0, 217, 0x7c, 1}, {0, 2, 0x7c, 0}, {0, 2, 0x78, 4}};
+constexpr MenuCond s2_g5_focus[] = {{0, 0, 0x74, 0}};
+constexpr MenuStep s2_g5_enter[] = {{4, 0, 0x74, 0}};
+constexpr MenuItemDesc s2_g5_items[] = {
+    {1, 1, 120, nullptr, "level 1"},
+    {2, 1, 126, nullptr, "level 2"},
+    {3, 1, 132, nullptr, "level 3"},
+    {4, 1, 138, nullptr, "level 4"},
+};
+constexpr MenuCond s2_g6_show[] = {{0, 217, 0x7c, 1}, {0, 2, 0x7c, 0}, {0, 2, 0x78, 5}};
+constexpr MenuCond s2_g6_focus[] = {{0, 0, 0x74, 0}};
+constexpr MenuStep s2_g6_enter[] = {{4, 0, 0x74, 0}};
+constexpr MenuItemDesc s2_g6_items[] = {
+    {1, 1, 149, nullptr, "level 1"},
+    {2, 1, 155, nullptr, "level 2"},
+    {3, 1, 161, nullptr, "level 3"},
+    {4, 1, 167, nullptr, "level 4"},
+};
+constexpr MenuCond s2_g7_show[] = {{0, 217, 0x7c, 1}, {0, 2, 0x7c, 0}, {0, 2, 0x78, 6}};
+constexpr MenuCond s2_g7_focus[] = {{0, 0, 0x74, 0}};
+constexpr MenuStep s2_g7_enter[] = {{4, 0, 0x74, 0}};
+constexpr MenuItemDesc s2_g7_items[] = {
+    {1, 1, 188, nullptr, "level 1"},
+    {2, 1, 194, nullptr, "level 2"},
+    {3, 1, 200, nullptr, "level 3"},
+    {4, 1, 206, nullptr, "level 4"},
+};
+constexpr MenuCond s2_g8_show[] = {{0, 217, 0x7c, 1}};
+constexpr MenuCond s2_g8_focus[] = {{0, 0, 0x74, 1}};
+constexpr MenuStep s2_g8_enter[] = {{5, 0, 0x74, 1}};
+constexpr MenuItemDesc s2_g8_items[] = {
     {0, 1, 218, nullptr, "SAVE GAME"},
     {1, 1, 219, nullptr, "LOAD GAME"},
     {2, 1, 220, nullptr, "NEW GAME"},
 };
-constexpr MenuCond s2_g2_show[] = {{0, 217, 0x7c, 0}};
-constexpr MenuItemDesc s2_g2_items[] = {
+constexpr MenuCond s2_g9_show[] = {{0, 217, 0x7c, 0}};
+constexpr MenuItemDesc s2_g9_items[] = {
     {0, 1, 226, nullptr, "YES"},
     {1, 1, 227, nullptr, "NO"},
 };
 constexpr MenuGroupDesc s2_groups[] = {
-    {"page", 0, 0x74, 4, 5, s2_g0_show, 1, nullptr, 0, nullptr, 0, s2_g0_items, 1},
-    {"note", 217, 0x74, 2, 3, s2_g1_show, 1, s2_g1_focus, 1, s2_g1_enter, 1, s2_g1_items, 3},
-    {"new game?", 221, 0x70, 4, 5, s2_g2_show, 1, nullptr, 0, nullptr, 0, s2_g2_items, 2},
+    {"page", 0, 0x74, 4, 5, s2_g0_show, 2, nullptr, 0, nullptr, 0, s2_g0_items, 1, 0xffff, 0x0},
+    {"levels of mission 0", 3, 0xa0, 2, 3, s2_g1_show, 3, s2_g1_focus, 1, s2_g1_enter, 1, s2_g1_items, 4, 0xffff, 0x0},
+    {"levels of mission 1", 32, 0xa0, 2, 3, s2_g2_show, 3, s2_g2_focus, 1, s2_g2_enter, 1, s2_g2_items, 4, 0xffff, 0x0},
+    {"levels of mission 2", 61, 0xa0, 2, 3, s2_g3_show, 3, s2_g3_focus, 1, s2_g3_enter, 1, s2_g3_items, 4, 0xffff, 0x0},
+    {"levels of mission 3", 90, 0xa0, 2, 3, s2_g4_show, 3, s2_g4_focus, 1, s2_g4_enter, 1, s2_g4_items, 4, 0xffff, 0x0},
+    {"levels of mission 4", 119, 0xa0, 2, 3, s2_g5_show, 3, s2_g5_focus, 1, s2_g5_enter, 1, s2_g5_items, 4, 0xffff, 0x0},
+    {"levels of mission 5", 148, 0xa0, 2, 3, s2_g6_show, 3, s2_g6_focus, 1, s2_g6_enter, 1, s2_g6_items, 4, 0xffff, 0x0},
+    {"levels of mission 6", 187, 0xa0, 2, 3, s2_g7_show, 3, s2_g7_focus, 1, s2_g7_enter, 1, s2_g7_items, 4, 0xffff, 0x0},
+    {"note", 217, 0x74, 2, 3, s2_g8_show, 1, s2_g8_focus, 1, s2_g8_enter, 1, s2_g8_items, 3, 0xffff, 0x0},
+    {"new game?", 221, 0x70, 4, 5, s2_g9_show, 1, nullptr, 0, nullptr, 0, s2_g9_items, 2, 0xffff, 0x0},
+};
+constexpr MenuItemDesc s3_g0_items[] = {
+    {1, 1, 7, nullptr, "EASY"},
+    {2, 1, 4, nullptr, "NORMAL"},
+    {3, 1, 1, nullptr, "HARD"},
+};
+constexpr MenuGroupDesc s3_groups[] = {
+    {"level", 0, 0x70, 2, 3, nullptr, 0, nullptr, 0, nullptr, 0, s3_g0_items, 3, 0xffff, 0x0},
+};
+constexpr MenuItemDesc s4_g0_items[] = {
+    {0, 0, 2, nullptr, "Sound effects"},
+    {1, 0, 5, nullptr, "Music"},
+    {2, 0, 8, nullptr, "Stereo"},
+};
+constexpr MenuGroupDesc s4_groups[] = {
+    {"knob", 0, 0x78, 4, 5, nullptr, 0, nullptr, 0, nullptr, 0, s4_g0_items, 3, 0xffff, 0x0},
+};
+constexpr MenuItemDesc s5_g0_items[] = {
+    {0, 2, 4, nullptr, "Player Stats"},
+    {1, 2, 2, nullptr, "Medals"},
+};
+constexpr MenuGroupDesc s5_groups[] = {
+    {"records", 0, 0x78, 2, 3, nullptr, 0, nullptr, 0, nullptr, 0, s5_g0_items, 2, 0xffff, 0x0},
+};
+constexpr MenuItemDesc s6_g0_items[] = {
+    {0, 4, 0, nullptr, "key 0"},
+    {1, 4, 1, nullptr, "key 1"},
+    {2, 4, 2, nullptr, "key 2"},
+    {3, 4, 3, nullptr, "key 3"},
+    {4, 4, 4, nullptr, "key 4"},
+    {5, 4, 5, nullptr, "key 5"},
+    {6, 4, 6, nullptr, "key 6"},
+    {7, 4, 7, nullptr, "key 7"},
+    {8, 4, 8, nullptr, "key 8"},
+    {9, 4, 9, nullptr, "key 9"},
+    {10, 4, 10, nullptr, "key 10"},
+    {11, 4, 11, nullptr, "key 11"},
+    {12, 4, 12, nullptr, "key 12"},
+    {13, 4, 13, nullptr, "key 13"},
+    {14, 4, 14, nullptr, "key 14"},
+    {15, 4, 15, nullptr, "key 15"},
+    {16, 4, 16, nullptr, "key 16"},
+    {17, 4, 17, nullptr, "key 17"},
+    {18, 4, 18, nullptr, "key 18"},
+    {19, 4, 19, nullptr, "key 19"},
+    {20, 4, 20, nullptr, "key 20"},
+    {21, 4, 21, nullptr, "key 21"},
+    {22, 4, 22, nullptr, "key 22"},
+    {23, 4, 23, nullptr, "key 23"},
+    {24, 4, 24, nullptr, "key 24"},
+    {25, 4, 25, nullptr, "key 25"},
+    {26, 4, 26, nullptr, "key 26"},
+    {27, 4, 27, nullptr, "key 27"},
+};
+constexpr MenuGroupDesc s6_groups[] = {
+    {"keys", 0, 0x84, 0, 0, nullptr, 0, nullptr, 0, nullptr, 0, s6_g0_items, 28, 0xffff, 0x0},
+};
+constexpr MenuItemDesc s7_g0_items[] = {
+    {0, 4, 0, nullptr, "key 0"},
+    {1, 4, 1, nullptr, "key 1"},
+    {2, 4, 2, nullptr, "key 2"},
+    {3, 4, 3, nullptr, "key 3"},
+    {4, 4, 4, nullptr, "key 4"},
+    {5, 4, 5, nullptr, "key 5"},
+    {6, 4, 6, nullptr, "key 6"},
+    {7, 4, 7, nullptr, "key 7"},
+    {8, 4, 8, nullptr, "key 8"},
+    {9, 4, 9, nullptr, "key 9"},
+    {10, 4, 10, nullptr, "key 10"},
+    {11, 4, 11, nullptr, "key 11"},
+    {12, 4, 12, nullptr, "key 12"},
+    {13, 4, 13, nullptr, "key 13"},
+    {14, 4, 14, nullptr, "key 14"},
+    {15, 4, 15, nullptr, "key 15"},
+    {16, 4, 16, nullptr, "key 16"},
+    {17, 4, 17, nullptr, "key 17"},
+    {18, 4, 18, nullptr, "key 18"},
+    {19, 4, 19, nullptr, "key 19"},
+    {20, 4, 20, nullptr, "key 20"},
+    {21, 4, 21, nullptr, "key 21"},
+    {22, 4, 22, nullptr, "key 22"},
+    {23, 4, 23, nullptr, "key 23"},
+    {24, 4, 24, nullptr, "key 24"},
+    {25, 4, 25, nullptr, "key 25"},
+    {26, 4, 26, nullptr, "key 26"},
+    {27, 4, 27, nullptr, "key 27"},
+};
+constexpr MenuGroupDesc s7_groups[] = {
+    {"keys", 0, 0x7c, 0, 0, nullptr, 0, nullptr, 0, nullptr, 0, s7_g0_items, 28, 0xffff, 0x0},
+};
+constexpr MenuCond s8_g0_show[] = {{2, 1, 0x0, 0}};
+constexpr MenuItemDesc s8_g0_items[] = {
+    {0, 1, 2, nullptr, "CONTINUE"},
+    {-1, 3, 0, "SETTINGS", "SETTINGS"},
+    {1, 1, 3, nullptr, "QUIT"},
+};
+constexpr MenuCond s8_g1_show[] = {{2, 5, 0x0, 0}};
+constexpr MenuItemDesc s8_g1_items[] = {
+    {0, 1, 7, nullptr, "YES"},
+    {1, 1, 6, nullptr, "NO"},
+};
+constexpr MenuGroupDesc s8_groups[] = {
+    {"row", 1, 0x74, 4, 5, s8_g0_show, 1, nullptr, 0, nullptr, 0, s8_g0_items, 3, 0xffff, 0x0},
+    {"abort?", 5, 0x70, 4, 5, s8_g1_show, 1, nullptr, 0, nullptr, 0, s8_g1_items, 2, 0xffff, 0x0},
+};
+constexpr MenuCond s9_g0_show[] = {{0, 0, 0x8c, 0}};
+constexpr MenuItemDesc s9_g0_items[] = {
+    {0, 1, 18, nullptr, "Save"},
+    {1, 1, 17, nullptr, "Continue"},
+    {2, 1, 16, nullptr, "Replay Level"},
+    {3, 1, 15, nullptr, "Return to War Room"},
+};
+constexpr MenuCond s9_g1_show[] = {{0, 0, 0x8c, 1}};
+constexpr MenuItemDesc s9_g1_items[] = {
+    {0, 1, 2, nullptr, "Yes"},
+    {1, 1, 1, nullptr, "No"},
+};
+constexpr MenuGroupDesc s9_groups[] = {
+    {"menu", 0, 0x7c, 2, 3, s9_g0_show, 1, nullptr, 0, nullptr, 0, s9_g0_items, 4, 0xffff, 0x0},
+    {"without saving?", 0, 0x94, 2, 3, s9_g1_show, 1, nullptr, 0, nullptr, 0, s9_g1_items, 2, 0xffff, 0x0},
+};
+constexpr MenuCond s10_g0_show[] = {{2, 2, 0x0, 0}};
+constexpr MenuItemDesc s10_g0_items[] = {
+    {0, 5, 2, "Slot A", "Slot A"},
+};
+constexpr MenuCond s10_g1_show[] = {{2, 5, 0x0, 0}};
+constexpr MenuItemDesc s10_g1_items[] = {
+    {0, 1, 6, nullptr, "row 0"},
+    {1, 1, 7, nullptr, "row 1"},
+    {2, 1, 8, nullptr, "row 2"},
+    {3, 1, 9, nullptr, "row 3"},
+    {4, 1, 10, nullptr, "row 4"},
+    {5, 1, 11, nullptr, "row 5"},
+    {6, 1, 12, nullptr, "row 6"},
+};
+constexpr MenuCond s10_g2_show[] = {{2, 18, 0x0, 0}};
+constexpr MenuItemDesc s10_g2_items[] = {
+    {0, 5, 18, "YES", "YES"},
+    {1, 5, 18, "NO", "NO"},
+};
+constexpr MenuCond s10_g3_show[] = {{2, 19, 0x0, 0}};
+constexpr MenuItemDesc s10_g3_items[] = {
+    {0, 5, 19, "YES", "YES"},
+    {1, 5, 19, "NO", "NO"},
+};
+constexpr MenuGroupDesc s10_groups[] = {
+    {"card", 2, 0x8c, 2, 3, s10_g0_show, 1, nullptr, 0, nullptr, 0, s10_g0_items, 1, 0xffff, 0x0},
+    {"files", 5, 0x4d8, 2, 3, s10_g1_show, 1, nullptr, 0, nullptr, 0, s10_g1_items, 7, 0x5, 0x4f4},
+    {"overwrite?", 18, 0x90, 2, 3, s10_g2_show, 1, nullptr, 0, nullptr, 0, s10_g2_items, 2, 0xffff, 0x0},
+    {"exit without saving?", 19, 0x84, 2, 3, s10_g3_show, 1, nullptr, 0, nullptr, 0, s10_g3_items, 2, 0xffff, 0x0},
+};
+constexpr MenuCond s11_g0_show[] = {{2, 1, 0x0, 0}};
+constexpr MenuItemDesc s11_g0_items[] = {
+    {0, 5, 1, "Slot A", "Slot A"},
+};
+constexpr MenuCond s11_g1_show[] = {{2, 4, 0x0, 0}};
+constexpr MenuItemDesc s11_g1_items[] = {
+    {0, 1, 5, nullptr, "row 0"},
+    {1, 1, 6, nullptr, "row 1"},
+    {2, 1, 7, nullptr, "row 2"},
+    {3, 1, 8, nullptr, "row 3"},
+    {4, 1, 9, nullptr, "row 4"},
+    {5, 1, 10, nullptr, "row 5"},
+    {6, 1, 11, nullptr, "row 6"},
+};
+constexpr MenuGroupDesc s11_groups[] = {
+    {"card", 1, 0x8c, 2, 3, s11_g0_show, 1, nullptr, 0, nullptr, 0, s11_g0_items, 1, 0xffff, 0x0},
+    {"files", 4, 0x4d0, 2, 3, s11_g1_show, 1, nullptr, 0, nullptr, 0, s11_g1_items, 7, 0x4, 0x4ec},
 };
 constexpr MenuScreenDesc kMenuScreens[] = {
     {"Master_Main.SCR", "the main menu's desk", s0_groups, 1},
     {"Options_Main.SCR", "the Options desk", s1_groups, 1},
-    {"MissionLog.SCR", "the Mission Log", s2_groups, 3},
+    {"MissionLog.SCR", "the Mission Log", s2_groups, 10},
+    {"opt_Difficulty.SCR", "the difficulty", s3_groups, 1},
+    {"opt_Audio_Main.SCR", "the audio options", s4_groups, 1},
+    {"PersonalRecords_Main.SCR", "the Personal Records desk", s5_groups, 1},
+    {"Save_Main.SCR", "the codename typewriter", s6_groups, 1},
+    {"opt_Password_Main.SCR", "the password typewriter", s7_groups, 1},
+    {"PauseScr.SCR", "the pause screen", s8_groups, 2},
+    {"SaveContinueReplay.SCR", "the after-mission menu", s9_groups, 2},
+    {"Save_MEM_Main.SCR", "saving: the card, the files, overwrite and exit", s10_groups, 4},
+    {"Load_MEM_Main.SCR", "loading: the card and the files", s11_groups, 2},
 };

@@ -14,6 +14,7 @@ enum : uint8_t {
   kMenuAreaDesk = 2,   // a desk object: the control's highlight picture, drawn or not, in its shape
   kMenuAreaExtra = 3,  // the port's own item, by its text (the pause screen's SETTINGS)
   kMenuAreaKey = 4,    // a key of the name screens' typewriter (name_entry.cpp's key caps)
+  kMenuAreaLine = 5,   // a text the control itself draws, by its words (a message box's YES and NO)
 };
 
 // A condition on the screen's script variables.
@@ -42,7 +43,7 @@ struct MenuItemDesc {
   int32_t value;      // the selection's value when it is selected
   uint8_t area;       // kMenuArea*
   uint16_t control;   // the control drawing it, or the typewriter's key
-  const char* extra;  // kMenuAreaExtra: the item's text
+  const char* extra;  // kMenuAreaExtra, kMenuAreaLine: the item's text
   const char* name;
 };
 
@@ -61,6 +62,11 @@ struct MenuGroupDesc {
   uint8_t enterCount;
   const MenuItemDesc* items;
   uint8_t itemCount;
+  // A list of rows that scrolls (the memory card's files): the row the selection is on, as the word at
+  // `cursorOffset` in control `cursorControl`'s variables (0xffff: none). The items' values are rows: an item is
+  // selected when the cursor is on its row, and pointing at it moves the selection by the rows between.
+  uint16_t cursorControl;
+  uint16_t cursorOffset;
 };
 
 struct MenuScreenDesc {

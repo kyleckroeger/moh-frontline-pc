@@ -355,7 +355,7 @@ void logVars(const void* studio, const void* data) {
   }
   std::vector<std::vector<uint8_t>> now(controls.size());
   for (size_t i = 0; i < controls.size(); ++i) {
-    size_t size = 0x400;
+    size_t size = 0x3000;
     for (const uint8_t* other : controls) {
       if (other > controls[i] && static_cast<size_t>(other - controls[i]) < size) {
         size = static_cast<size_t>(other - controls[i]);
@@ -735,6 +735,15 @@ bool extraLit(const char* text) {
   return false;
 }
 
+// Whether a list has the pad and its selection holds the item's value (rows: the cursor is on its row).
+bool atValue(const Screen& screen, const MenuGroupDesc& g, const MenuItemDesc& it) {
+  int v = 0;
+  if (g.cursorControl != 0xffffu) {
+    return focused(screen, g) && readWord(screen, g.cursorControl, g.cursorOffset, &v) && v == it.value;
+  }
+  return focused(screen, g) && readWord(screen, g.control, g.offset, &v) && v == it.value;
+}
+
 // Whether an item is the selected one: its list has the pad and its selection holds the item's value (the port's
 // own item: it is lit; the others aren't selected while it is).
 bool isSelected(const Screen& screen, Ref ref) {
@@ -751,8 +760,7 @@ bool isSelected(const Screen& screen, Ref ref) {
       return false;
     }
   }
-  int v = 0;
-  return focused(screen, g) && readWord(screen, g.control, g.offset, &v) && v == it.value;
+  return atValue(screen, g, it);
 }
 
 // The selected item, if any.
@@ -842,6 +850,20 @@ Area areaOf(const Frame& frame, const MenuItemDesc& it) {
       a.y0 -= kShapeMargin;
       a.x1 += kShapeMargin;
       a.y1 += kShapeMargin;
+    }
+    break;
+  case kMenuAreaLine:
+    for (const Draw& d : frame.draws) {
+      if (d.node < 0 || d.kind != PC_MENU_TEXT || d.color[3] < 8.0f || frame.nodes[d.node].control != it.control ||
+          !(frame.nodes[d.node].flags & PC_MENU_CURRENT)) {
+        continue;
+      }
+      const size_t first = d.text.find_first_not_of(' '), last = d.text.find_last_not_of(' ');
+      if (first != std::string::npos && d.text.compare(first, last - first + 1, it.extra) == 0) {
+        float x0, x1;
+        textBox(d, &x0, &x1);
+        a.add(x0 - kTextMargin, d.y0 - kTextMargin, x1 + kTextMargin, d.y1 + kTextMargin);
+      }
     }
     break;
   case kMenuAreaExtra:
@@ -1038,8 +1060,15 @@ std::vector<JumpStep> stepsTo(const Screen& screen, Ref ref) {
     }
     return steps;
   }
-  steps.push_back({it.value > now ? g.next : g.prev, g.control, g.offset, it.value,
-                   static_cast<unsigned>(g.itemCount + 2)});
+  int value = it.value;
+  if (g.cursorControl != 0xffffu) {  // rows: as many entries on as the rows between
+    int cursor = 0;
+    if (!readWord(screen, g.cursorControl, g.cursorOffset, &cursor)) {
+      return {};
+    }
+    value = now - cursor + it.value;
+  }
+  steps.push_back({value > now ? g.next : g.prev, g.control, g.offset, value, static_cast<unsigned>(g.itemCount + 2)});
   return steps;
 }
 
@@ -1060,8 +1089,7 @@ void select(const Screen& screen, Ref ref) {
     }
     return;
   }
-  int now = 0;
-  const bool there = focused(screen, g) && readWord(screen, g.control, g.offset, &now) && now == it.value;
+  const bool there = atValue(screen, g, it);
   if (own != nullptr && extraLit(own->extra)) {
     g_extraPoint = {true, own->extra, false, there};
     if (there) {
@@ -1079,7 +1107,7 @@ void select(const Screen& screen, Ref ref) {
 
 // PC_MENU_MOUSE_LOG: what tools/menu_mouse_check.py reads, as it changes.
 struct CheckLog {
-  std::string screen, items, selected, under;
+  std::string screen, items, selected, under, values;
 } g_checkLog;
 
 std::string refName(const Screen& screen, Ref ref) {
@@ -1100,14 +1128,55 @@ void logCheck(const Screen& screen, const std::vector<Area>& list, Ref selected,
     g_checkLog.screen = line;
     std::fprintf(stderr, "menu check: %d screen %s\n", frame, line);
   }
+  // Each item's area, and a point in it that is in no other (nearest its middle), for the check to point at.
   std::string items;
   for (const Area& a : list) {
-    std::snprintf(line, sizeof line, " %d.%d %.0f %.0f %.0f %.0f;", a.ref.group, a.ref.item, a.x0, a.y0, a.x1, a.y1);
+    float px = -1.0f, py = -1.0f, best = 1e18f;
+    const float cx = 0.5f * (a.x0 + a.x1), cy = 0.5f * (a.y0 + a.y1);
+    for (float y = std::floor(a.y0) + 1.0f; y < a.y1; y += 2.0f) {
+      for (float x = std::floor(a.x0) + 1.0f; x < a.x1; x += 2.0f) {
+        const float d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        if (d >= best || !inArea(a, x, y)) {
+          continue;
+        }
+        bool alone = true;
+        for (const Area& other : list) {
+          alone &= &other == &a || !inArea(other, x, y);
+        }
+        if (alone) {
+          best = d;
+          px = x;
+          py = y;
+        }
+      }
+    }
+    std::snprintf(line, sizeof line, " %d.%d %.0f %.0f %.0f %.0f %.0f %.0f;", a.ref.group, a.ref.item, a.x0, a.y0,
+                  a.x1, a.y1, px, py);
     items += line;
   }
   if (items != g_checkLog.items) {
     g_checkLog.items = items;
     std::fprintf(stderr, "menu check: %d items%s\n", frame, items.c_str());
+  }
+  // Each shown list's selection: the item at its value (or row), whether or not the list has the pad.
+  std::string values;
+  for (int gi = 0; screen.desc != nullptr && gi < screen.desc->groupCount; ++gi) {
+    const MenuGroupDesc& g = screen.desc->groups[gi];
+    int v = 0;
+    const bool rows = g.cursorControl != 0xffffu;
+    if (!shown(screen, g) || !readWord(screen, rows ? g.cursorControl : g.control, rows ? g.cursorOffset : g.offset, &v)) {
+      continue;
+    }
+    for (int ii = 0; ii < g.itemCount; ++ii) {
+      if (g.items[ii].area != kMenuAreaExtra && g.items[ii].value == v) {
+        std::snprintf(line, sizeof line, " %d.%d", gi, ii);
+        values += line;
+      }
+    }
+  }
+  if (values != g_checkLog.values) {
+    g_checkLog.values = values;
+    std::fprintf(stderr, "menu check: %d lists%s\n", frame, values.c_str());
   }
   const std::string sel = refName(screen, selected);
   if (sel != g_checkLog.selected) {
@@ -1118,6 +1187,42 @@ void logCheck(const Screen& screen, const std::vector<Area>& list, Ref selected,
   if (at != g_checkLog.under) {
     g_checkLog.under = at;
     std::fprintf(stderr, "menu check: %d under %s\n", frame, at.c_str());
+  }
+}
+
+// PC_MENU_MOUSE_LOG=2: the controls of the screen with the pad and what they draw, as it changes (to describe a
+// screen: which control draws which item).
+void logFrame(const Frame& frame) {
+  static std::string logged;
+  std::string text;
+  char line[512];
+  for (size_t i = 0; i < frame.nodes.size(); ++i) {
+    const Node& n = frame.nodes[i];
+    if (!(n.flags & PC_MENU_CURRENT)) {
+      continue;
+    }
+    bool draws = false;
+    for (const Draw& d : frame.draws) {
+      draws |= d.node == static_cast<int>(i) && d.color[3] >= 8.0f;
+    }
+    if (!draws && !(n.flags & PC_MENU_ENABLED)) {
+      continue;
+    }
+    std::snprintf(line, sizeof line, "%*sctl %u%s\n", n.depth * 2, "", n.control,
+                  (n.flags & PC_MENU_ENABLED) ? " enabled" : "");
+    text += line;
+    for (const Draw& d : frame.draws) {
+      if (d.node == static_cast<int>(i) && d.color[3] >= 8.0f) {
+        std::snprintf(line, sizeof line, "%*s  %s %.0f,%.0f-%.0f,%.0f rgb %.0f %.0f %.0f \"%.40s\"\n", n.depth * 2, "",
+                      d.kind == PC_MENU_TEXT ? "text" : "poly", d.x0, d.y0, d.x1, d.y1, d.color[0], d.color[1],
+                      d.color[2], d.text.c_str());
+        text += line;
+      }
+    }
+  }
+  if (text != logged) {
+    logged = text;
+    std::fprintf(stderr, "menu frame: %d\n%s", bindingsFrame(), text.c_str());
   }
 }
 
@@ -1426,6 +1531,9 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
   const Ref pointed = inside ? itemAt(list, x, y) : Ref{};
   if (g_log) {
     logCheck(screen, list, selectedItem(screen), pointed);
+    if (std::getenv("PC_MENU_MOUSE_LOG")[0] == '2') {
+      logFrame(g_frame);
+    }
   }
   if (g_debug) {
     keepOutlines(screen, list, pointed, x, y);
@@ -1560,6 +1668,9 @@ void pcMenuJumped(unsigned int presses, BOOL reached) {
   if (g_log) {
     std::fprintf(stderr, "menu mouse: jumped with %u presses, %zu sounds (the last press's) played: %s\n", presses,
                  reached ? g_heldSounds.size() : size_t{0}, reached ? "there" : "not there");
+  }
+  if (!reached && g_jumpTo.valid() && g_log) {
+    std::fprintf(stderr, "menu check: %d missed %d.%d\n", bindingsFrame(), g_jumpTo.group, g_jumpTo.item);
   }
   if (!reached && g_jumpTo.valid()) {
     g_unreachable.push_back(g_jumpTo);  // not selectable now (the desk's Next Mission without a game)
