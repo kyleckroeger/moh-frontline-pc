@@ -36,14 +36,21 @@ void pcMenuControlEnd(void);
 #define PC_MENU_TEXT 0u
 #define PC_MENU_POLY 1u
 void pcMenuDrawn(u32 kind, f32 x0, f32 y0, f32 x1, f32 y1, const f32 color[4], const char* text);
+/* After pcMenuDrawn for a textured polygon: its sprite's shape file (SHPG) in
+ * game memory, read only while it is drawn (a backdrop the desks' objects are
+ * compared with). */
+void pcMenuDrawnFile(const void* file);
 
 /* _ParseObjects, after pcMenuControlBegin: the controls below the one just
  * begun that take A are measured, drawn or not (the main menu's desk draws
  * only the object in use), if pcMenuMeasureWanted: each polygon they would
  * draw, its bounds and texture name, and `control`, the index of the control
- * below the begun one that it belongs to. */
+ * below the begun one that it belongs to; `corners`, x and y where the
+ * texture's corners (0,0), (1,0), (1,1) and (0,1) land, and `file`, its
+ * sprite's shape file (SHPG) in game memory, or null. */
 BOOL pcMenuMeasureWanted(void);
-void pcMenuMeasured(f32 x0, f32 y0, f32 x1, f32 y1, u32 control, const char* name);
+void pcMenuMeasured(f32 x0, f32 y0, f32 x1, f32 y1, u32 control, const char* name, const f32 corners[8],
+                    const void* file);
 
 #ifdef __cplusplus
 }

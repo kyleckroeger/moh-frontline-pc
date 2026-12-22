@@ -38,7 +38,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -87,19 +89,109 @@ struct Draw {
   int node;  // the innermost control drawing it, or -1
 };
 
-// A polygon of a control that takes A but isn't drawn, where it would be (pcMenuMeasured).
+// A picture's shape: its pixels that show (alpha at least half), with the holes inside filled (a highlight drawn as
+// a glow round its object covers the object too).
+struct Mask {
+  int width = 0, height = 0;
+  std::vector<uint8_t> inside;
+  float filled = 1.0f;  // the share of the picture inside
+  bool at(int x, int y) const {
+    return x >= 0 && y >= 0 && x < width && y < height && inside[static_cast<size_t>(y) * width + x] != 0;
+  }
+};
+using MaskPtr = std::shared_ptr<const Mask>;
+
+// A polygon's place on the screen: its bounds, and where its texture's corners (0,0), (1,0), (1,1), (0,1) land.
+struct Shape {
+  MaskPtr mask;  // null: the whole rectangle
+  float corners[8]{};
+};
+
+// A polygon of a control that takes A, drawn or not, where it would be (pcMenuMeasured).
 struct Measured {
   int parent;  // the drawn control it is below
   u32 control;
   float x0, y0, x1, y1;
   std::string name;
+  Shape shape;
 };
 
 struct Frame {
   std::vector<Node> nodes;
   std::vector<Draw> draws;
   std::vector<Measured> measured;
+  int backdrop = -1;  // the draw that is the screen's backdrop, if its picture is known
 };
+
+const bool g_log = std::getenv("PC_MENU_MOUSE_LOG") != nullptr;
+
+// Pictures (the desks' highlight pictures and backdrops), by name, decoded from their shape files once. The shell's
+// pictures are CMPR: format 0x1e at +0x30, width and height at +0x34, the blocks from +0x40 in tiles of 8x8 however
+// big the picture.
+struct Picture {
+  int width = 0, height = 0;
+  std::vector<uint8_t> rgba;
+  const uint8_t* at(int x, int y) const { return rgba.data() + (static_cast<size_t>(y) * width + x) * 4; }
+};
+std::unordered_map<std::string, std::shared_ptr<const Picture>> g_pictures;
+
+void expand565(unsigned c, int* out) {
+  out[0] = (c >> 11 & 31) * 255 / 31;
+  out[1] = (c >> 5 & 63) * 255 / 63;
+  out[2] = (c & 31) * 255 / 31;
+}
+
+std::shared_ptr<const Picture> pictureOf(const std::string& name, const void* file) {
+  const auto found = g_pictures.find(name);
+  if (found != g_pictures.end()) {
+    return found->second;
+  }
+  std::shared_ptr<Picture> picture;
+  const uint8_t* data = static_cast<const uint8_t*>(file);
+  if (data != nullptr && data[0] == 'S' && data[1] == 'H' && data[2] == 'P' && data[3] == 'G' && data[0x30] == 0x1e) {
+    const int w = data[0x34] << 8 | data[0x35], h = data[0x36] << 8 | data[0x37];
+    if (w > 0 && h > 0 && w <= 1024 && h <= 1024) {
+      picture = std::make_shared<Picture>();
+      picture->width = w;
+      picture->height = h;
+      picture->rgba.assign(static_cast<size_t>(w) * h * 4, 0);
+      const uint8_t* b = data + 0x40;
+      for (int ty = 0; ty < h; ty += 8) {
+        for (int tx = 0; tx < w; tx += 8) {
+          for (int sub = 0; sub < 4; ++sub, b += 8) {
+            const int sx = tx + (sub % 2) * 4, sy = ty + (sub / 2) * 4;
+            const unsigned c0 = b[0] << 8 | b[1], c1 = b[2] << 8 | b[3];
+            int pal[4][4];
+            expand565(c0, pal[0]);
+            expand565(c1, pal[1]);
+            for (int k = 0; k < 3; ++k) {
+              pal[2][k] = c0 > c1 ? (2 * pal[0][k] + pal[1][k]) / 3 : (pal[0][k] + pal[1][k]) / 2;
+              pal[3][k] = c0 > c1 ? (pal[0][k] + 2 * pal[1][k]) / 3 : 0;
+            }
+            pal[0][3] = pal[1][3] = pal[2][3] = 255;
+            pal[3][3] = c0 > c1 ? 255 : 0;
+            const uint32_t bits = static_cast<uint32_t>(b[4]) << 24 | b[5] << 16 | b[6] << 8 | b[7];
+            for (int i = 0; i < 16; ++i) {
+              const int x = sx + i % 4, y = sy + i / 4;
+              if (x < w && y < h) {
+                uint8_t* o = picture->rgba.data() + (static_cast<size_t>(y) * w + x) * 4;
+                const int* c = pal[bits >> (30 - 2 * i) & 3];
+                for (int k = 0; k < 4; ++k) {
+                  o[k] = static_cast<uint8_t>(c[k]);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  if (g_log) {
+    std::fprintf(stderr, "menu mouse: picture %s: %s\n", name.c_str(), picture ? "decoded" : "not CMPR");
+  }
+  g_pictures.emplace(name, picture);
+  return picture;
+}
 
 struct Item {
   float x0, y0, x1, y1;
@@ -112,6 +204,7 @@ struct Item {
   bool picture = false;   // a picture, not a text
   int order = -1;         // on a desk: its control's index, the order the desk turns in
   int enabled = -1;       // the depth of the deepest enabled control above it, -1 for none (the screen's own excluded)
+  Shape shape;            // a desk object: its highlight picture's shape
   float cx() const { return 0.5f * (x0 + x1); }
   float cy() const { return 0.5f * (y0 + y1); }
 };
@@ -146,7 +239,6 @@ Frame g_building;
 Frame g_frame;            // the last frame drawn
 int g_frameAge = 0;       // input updates since it was drawn
 std::vector<int> g_open;  // the controls being drawn, innermost last
-const bool g_log = std::getenv("PC_MENU_MOUSE_LOG") != nullptr;
 std::string g_logged;
 
 // The pointer, in the game's 640x448, from the event watch (any thread) or a script.
@@ -376,6 +468,224 @@ void addPictureList(const Frame& frame, Screen& screen) {
 // Desks (the main menu, the Options screen): of the controls below one control that take A, only the one in use is
 // drawn, with its highlight picture (*_HL) over its object. The others' highlight pictures, measured where they would
 // be drawn, make a list with it, in the order the desk turns.
+// A desk object's shape, from its highlight picture: the pixels that show, if the picture has clear ones (the
+// folder, the pistol); else, as most highlight pictures are the object lit up in a rectangle of the backdrop, the
+// pixels that differ from the backdrop beneath them (the largest such patch). Holes are filled. Null: use the
+// rectangle.
+std::unordered_map<std::string, MaskPtr> g_masks;
+constexpr int kLitDifference = 40;  // the largest channel difference that is still the backdrop
+constexpr int kSpeck = 16;          // lit patches smaller than this are compression noise
+
+long long cross(const std::pair<int, int>& o, const std::pair<int, int>& a, const std::pair<int, int>& b) {
+  return static_cast<long long>(a.first - o.first) * (b.second - o.second) -
+         static_cast<long long>(a.second - o.second) * (b.first - o.first);
+}
+
+// The convex hull of points, anticlockwise (Andrew's monotone chain).
+std::vector<std::pair<int, int>> convexHull(std::vector<std::pair<int, int>> points) {
+  std::sort(points.begin(), points.end());
+  points.erase(std::unique(points.begin(), points.end()), points.end());
+  if (points.size() < 3) {
+    return points;
+  }
+  std::vector<std::pair<int, int>> hull(2 * points.size());
+  size_t k = 0;
+  for (size_t i = 0; i < points.size(); ++i) {
+    while (k >= 2 && cross(hull[k - 2], hull[k - 1], points[i]) <= 0) {
+      --k;
+    }
+    hull[k++] = points[i];
+  }
+  for (size_t i = points.size() - 1, t = k + 1; i > 0; --i) {
+    while (k >= t && cross(hull[k - 2], hull[k - 1], points[i - 1]) <= 0) {
+      --k;
+    }
+    hull[k++] = points[i - 1];
+  }
+  hull.resize(k - 1);
+  return hull;
+}
+
+bool insideHull(const std::vector<std::pair<int, int>>& hull, int x, int y) {
+  if (hull.size() < 3) {
+    return false;
+  }
+  for (size_t i = 0; i < hull.size(); ++i) {
+    if (cross(hull[i], hull[(i + 1) % hull.size()], {x, y}) < 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+MaskPtr shapeOf(const Frame& frame, const std::string& name, const float* corners) {
+  const Draw* backdrop = frame.backdrop >= 0 ? &frame.draws[frame.backdrop] : nullptr;
+  char key[512];
+  std::snprintf(key, sizeof key, "%s|%s|%.0f,%.0f,%.0f,%.0f,%.0f,%.0f", name.c_str(),
+                backdrop ? backdrop->text.c_str() : "", corners[0], corners[1], corners[2], corners[3], corners[6],
+                corners[7]);
+  const auto found = g_masks.find(key);
+  if (found != g_masks.end()) {
+    return found->second;
+  }
+  MaskPtr result;
+  const auto known = g_pictures.find(name);
+  const Picture* picture = known != g_pictures.end() ? known->second.get() : nullptr;
+  if (picture != nullptr) {
+    const int w = picture->width, h = picture->height;
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<uint8_t> shows(n, 0);
+    size_t showing = 0;
+    for (size_t i = 0; i < n; ++i) {
+      shows[i] = picture->rgba[i * 4 + 3] >= 128;
+      showing += shows[i];
+    }
+    const char* how = "its clear pixels";
+    bool lit = false;  // from the backdrop: the lit pixels may be only a glow round the object
+    if (showing > 0.95 * n) {
+      how = "the backdrop";
+      const auto back = backdrop ? g_pictures.find(backdrop->text) : g_pictures.end();
+      const Picture* b = back != g_pictures.end() ? back->second.get() : nullptr;
+      showing = 0;
+      if (b != nullptr) {
+        const float ax = corners[2] - corners[0], ay = corners[3] - corners[1];
+        const float bx = corners[6] - corners[0], by = corners[7] - corners[1];
+        for (int y = 0; y < h; ++y) {
+          for (int x = 0; x < w; ++x) {
+            const float u = (x + 0.5f) / w, v = (y + 0.5f) / h;
+            const float sx = corners[0] + u * ax + v * bx, sy = corners[1] + u * ay + v * by;
+            const int px = static_cast<int>((sx - backdrop->x0) / (backdrop->x1 - backdrop->x0) * b->width);
+            const int py = static_cast<int>((sy - backdrop->y0) / (backdrop->y1 - backdrop->y0) * b->height);
+            const size_t i = static_cast<size_t>(y) * w + x;
+            shows[i] = 0;
+            if (px < 0 || py < 0 || px >= b->width || py >= b->height) {
+              continue;
+            }
+            const uint8_t* p = picture->at(x, y);
+            const uint8_t* q = b->at(px, py);
+            int diff = 0;
+            for (int k = 0; k < 3; ++k) {
+              diff = std::max(diff, std::abs(p[k] - q[k]));
+            }
+            shows[i] = diff > kLitDifference;
+          }
+        }
+        // Patches of a few pixels are where the two pictures were compressed differently, not the object.
+        std::vector<int> label(n, 0);
+        std::vector<int> sizes{0};
+        int next = 0;
+        std::vector<size_t> stack;
+        for (size_t s0 = 0; s0 < n; ++s0) {
+          if (!shows[s0] || label[s0]) {
+            continue;
+          }
+          const int id = ++next;
+          int size = 0;
+          label[s0] = id;
+          stack.push_back(s0);
+          while (!stack.empty()) {
+            const size_t i = stack.back();
+            stack.pop_back();
+            ++size;
+            const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
+            for (int dy = -1; dy <= 1; ++dy) {
+              for (int dx = -1; dx <= 1; ++dx) {
+                const int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+                  continue;
+                }
+                const size_t j = static_cast<size_t>(ny) * w + nx;
+                if (shows[j] && !label[j]) {
+                  label[j] = id;
+                  stack.push_back(j);
+                }
+              }
+            }
+          }
+          sizes.push_back(size);
+        }
+        for (size_t i = 0; i < n; ++i) {
+          shows[i] = shows[i] && sizes[label[i]] >= kSpeck;
+          showing += shows[i];
+        }
+        lit = true;
+      }
+    }
+    if (showing > 0.02 * n) {
+      // Fill the holes: what the picture's edge can't reach through clear pixels is inside.
+      auto mask = std::make_shared<Mask>();
+      mask->width = w;
+      mask->height = h;
+      std::vector<uint8_t> outside(n, 0);
+      std::vector<size_t> stack;
+      const auto seed = [&](size_t i) {
+        if (!shows[i] && !outside[i]) {
+          outside[i] = 1;
+          stack.push_back(i);
+        }
+      };
+      for (int x = 0; x < w; ++x) {
+        seed(x);
+        seed(static_cast<size_t>(h - 1) * w + x);
+      }
+      for (int y = 0; y < h; ++y) {
+        seed(static_cast<size_t>(y) * w);
+        seed(static_cast<size_t>(y) * w + w - 1);
+      }
+      while (!stack.empty()) {
+        const size_t i = stack.back();
+        stack.pop_back();
+        const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
+        if (x > 0) seed(i - 1);
+        if (x < w - 1) seed(i + 1);
+        if (y > 0) seed(i - w);
+        if (y < h - 1) seed(i + w);
+      }
+      mask->inside.resize(n);
+      size_t count = 0;
+      for (size_t i = 0; i < n; ++i) {
+        mask->inside[i] = !outside[i];
+        count += mask->inside[i];
+      }
+      mask->filled = static_cast<float>(count) / n;
+      if (lit) {
+        // A glow that doesn't close round its object (cut off by the screen's edge) fills nothing: then the hull of
+        // the lit pixels is the object.
+        std::vector<std::pair<int, int>> points;
+        for (size_t i = 0; i < n; ++i) {
+          if (shows[i]) {
+            points.emplace_back(static_cast<int>(i % w), static_cast<int>(i / w));
+          }
+        }
+        const std::vector<std::pair<int, int>> hull = convexHull(points);
+        std::vector<uint8_t> inHull(n, 0);
+        size_t hullCount = 0;
+        for (int y = 0; y < h; ++y) {
+          for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            inHull[i] = mask->inside[i] || insideHull(hull, x, y);
+            hullCount += inHull[i];
+          }
+        }
+        if (count < hullCount / 2) {
+          how = "the backdrop (the hull of its glow)";
+          mask->inside = std::move(inHull);
+          mask->filled = static_cast<float>(hullCount) / n;
+        }
+      }
+      result = std::move(mask);
+    }
+    if (g_log) {
+      std::fprintf(stderr, "menu mouse: shape of %s from %s: %s\n", name.c_str(), how,
+                   result ? "found" : "none, its rectangle");
+    }
+  }
+  if (picture != nullptr) {  // (a picture not decoded yet is tried again)
+    g_masks.emplace(key, result);
+  }
+  return result;
+}
+
 void addDeskList(const Frame& frame, Screen& screen) {
   const auto& nodes = frame.nodes;
   for (size_t p = 0; p < nodes.size(); ++p) {
@@ -426,6 +736,12 @@ void addDeskList(const Frame& frame, Screen& screen) {
     }
     shown.node = shownNode;
     shown.order = static_cast<int>(nodes[shownNode].control);
+    for (const Measured& m : frame.measured) {  // its shape, as measured
+      if (m.parent == static_cast<int>(p) && m.control == nodes[shownNode].control && m.name == shown.text) {
+        shown.shape = m.shape;
+        shown.shape.mask = shapeOf(frame, m.name, m.shape.corners);
+      }
+    }
     std::vector<Item> desk{shown};
     // The others, where they would be.
     for (const Measured& m : frame.measured) {
@@ -450,6 +766,8 @@ void addDeskList(const Frame& frame, Screen& screen) {
       item.node = key;
       item.order = static_cast<int>(m.control);
       item.text = m.name;
+      item.shape = m.shape;
+      item.shape.mask = shapeOf(frame, m.name, m.shape.corners);
       desk.push_back(std::move(item));
     }
     if (desk.size() < 2) {
@@ -754,7 +1072,49 @@ constexpr float kTextMargin = 3.0f;
 struct Area {
   float x0, y0, x1, y1;
   int item;
+  Shape shape;  // a desk object: only its picture's pixels that show, and kShapeMargin round them
 };
+
+// Pixels round a desk object's shape that still count as in it.
+constexpr float kShapeMargin = 3.0f;
+
+// Where a point falls in a shape's picture, from its corners (an affine map: UI Studio's quads are parallelograms).
+bool shapeUv(const Shape& shape, float x, float y, float* u, float* v) {
+  const float* c = shape.corners;
+  const float ax = c[2] - c[0], ay = c[3] - c[1];  // (0,0) to (1,0)
+  const float bx = c[6] - c[0], by = c[7] - c[1];  // (0,0) to (0,1)
+  const float det = ax * by - ay * bx;
+  if (std::fabs(det) < 1e-6f) {
+    return false;
+  }
+  const float px = x - c[0], py = y - c[1];
+  *u = (px * by - py * bx) / det;
+  *v = (ax * py - ay * px) / det;
+  return true;
+}
+
+bool inShapeExactly(const Shape& shape, float x, float y) {
+  float u, v;
+  if (!shapeUv(shape, x, y, &u, &v) || u < 0.0f || v < 0.0f || u >= 1.0f || v >= 1.0f) {
+    return false;
+  }
+  const Mask& m = *shape.mask;
+  return m.at(static_cast<int>(u * m.width), static_cast<int>(v * m.height));
+}
+
+bool inShape(const Shape& shape, float x, float y) {
+  if (inShapeExactly(shape, x, y)) {
+    return true;
+  }
+  constexpr float d = kShapeMargin, e = kShapeMargin * 0.7071f;
+  static const float kAround[8][2] = {{d, 0}, {-d, 0}, {0, d}, {0, -d}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
+  for (const auto& o : kAround) {
+    if (inShapeExactly(shape, x + o[0], y + o[1])) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // The items that can be pointed at and their areas.
 std::vector<Area> hoverAreas(const Screen& screen) {
@@ -771,13 +1131,23 @@ std::vector<Area> hoverAreas(const Screen& screen) {
     if (list.ring && std::find(g_unreachable.begin(), g_unreachable.end(), item.text) != g_unreachable.end()) {
       continue;
     }
+    if (item.shape.mask) {
+      areas.push_back({item.x0 - kShapeMargin, item.y0 - kShapeMargin, item.x1 + kShapeMargin,
+                       item.y1 + kShapeMargin, static_cast<int>(i), item.shape});
+      continue;
+    }
     const float m = item.picture ? 0.0f : kTextMargin;
-    areas.push_back({item.x0 - m, item.y0 - m, item.x1 + m, item.y1 + m, static_cast<int>(i)});
+    areas.push_back({item.x0 - m, item.y0 - m, item.x1 + m, item.y1 + m, static_cast<int>(i), {}});
   }
   return areas;
 }
 
-bool inArea(const Area& a, float x, float y) { return x >= a.x0 && x <= a.x1 && y >= a.y0 && y <= a.y1; }
+bool inArea(const Area& a, float x, float y) {
+  if (x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1) {
+    return false;
+  }
+  return !a.shape.mask || inShape(a.shape, x, y);
+}
 
 int findItem(const Screen& screen, const std::string& text, float cx, float cy);
 
@@ -795,7 +1165,7 @@ int itemAt(const Screen& screen, float x, float y) {
     if (a.item == kept) {
       return kept;
     }
-    const float size = (a.x1 - a.x0) * (a.y1 - a.y0);
+    const float size = (a.x1 - a.x0) * (a.y1 - a.y0) * (a.shape.mask ? a.shape.mask->filled : 1.0f);
     if (size < smallest) {
       smallest = size;
       found = a.item;
@@ -1076,6 +1446,7 @@ static const bool g_debug = std::getenv("PC_MENU_MOUSE_DEBUG") != nullptr;
 struct Outline {
   float x0, y0, x1, y1;
   int kind;  // 0 an item, 1 the item the pointer is in, 2 a legend button, 3 the pointer
+  Area area{};  // an item's area: a desk object's is drawn round its shape
 };
 static std::mutex g_outlineLock;
 static std::vector<Outline> g_outlines;
@@ -1084,7 +1455,7 @@ static void keepOutlines(const Screen& screen, float x, float y) {
   std::vector<Outline> outlines;
   const int under = itemAt(screen, x, y);
   for (const Area& a : hoverAreas(screen)) {
-    outlines.push_back({a.x0, a.y0, a.x1, a.y1, a.item == under ? 1 : 0});
+    outlines.push_back({a.x0, a.y0, a.x1, a.y1, a.item == under ? 1 : 0, a});
   }
   for (const Button& b : screen.buttons) {
     outlines.push_back({b.x0 - 2.0f, b.y0 - 2.0f, b.x1 + 2.0f, b.y1 + 2.0f, 2});
@@ -1118,6 +1489,33 @@ void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height)
     }
   };
   for (const Outline& o : outlines) {
+    if (o.area.shape.mask) {
+      // The shape's edge: the game's pixels in it with one beside them that isn't, drawn as blocks of the dump's.
+      const unsigned char* c = kColors[o.kind];
+      const int gx0 = static_cast<int>(std::floor(o.x0)), gx1 = static_cast<int>(std::ceil(o.x1));
+      const int gy0 = static_cast<int>(std::floor(o.y0)), gy1 = static_cast<int>(std::ceil(o.y1));
+      const int w = gx1 - gx0 + 3, h = gy1 - gy0 + 3;
+      std::vector<uint8_t> in(static_cast<size_t>(w) * h, 0);
+      for (int gy = gy0 - 1; gy <= gy1 + 1; ++gy) {
+        for (int gx = gx0 - 1; gx <= gx1 + 1; ++gx) {
+          in[static_cast<size_t>(gy - gy0 + 1) * w + (gx - gx0 + 1)] = inArea(o.area, gx + 0.5f, gy + 0.5f);
+        }
+      }
+      const int block = std::max(1, static_cast<int>(scale + 0.5f)) * (o.kind == 1 ? 2 : 1);
+      for (int j = 1; j < h - 1; ++j) {
+        for (int i = 1; i < w - 1; ++i) {
+          const size_t k = static_cast<size_t>(j) * w + i;
+          if (!in[k] || (in[k - 1] && in[k + 1] && in[k - w] && in[k + w])) {
+            continue;
+          }
+          const int px = static_cast<int>(left + (gx0 + i - 1) * scale), py = static_cast<int>(top + (gy0 + j - 1) * scale);
+          for (int b = 0; b < block * block; ++b) {
+            dot(px + b % block, py + b / block, c);
+          }
+        }
+      }
+      continue;
+    }
     const int x0 = static_cast<int>(left + o.x0 * scale), x1 = static_cast<int>(left + o.x1 * scale);
     const int y0 = static_cast<int>(top + o.y0 * scale), y1 = static_cast<int>(top + o.y1 * scale);
     const unsigned char* c = kColors[o.kind];
@@ -1282,8 +1680,26 @@ void pcMenuControlEnd(void) {
 
 BOOL pcMenuMeasureWanted(void) { return g_scripted && !g_scriptPoints ? FALSE : TRUE; }
 
-void pcMenuMeasured(f32 x0, f32 y0, f32 x1, f32 y1, u32 control, const char* name) {
-  g_building.measured.push_back({g_open.empty() ? -1 : g_open.back(), control, x0, y0, x1, y1, name ? name : ""});
+void pcMenuMeasured(f32 x0, f32 y0, f32 x1, f32 y1, u32 control, const char* name, const f32 corners[8],
+                    const void* file) {
+  Measured m{g_open.empty() ? -1 : g_open.back(), control, x0, y0, x1, y1, name ? name : "", {}};
+  if (isHighlight(m.name)) {  // only the desks' objects get a shape
+    pictureOf(m.name, file);
+    std::copy(corners, corners + 8, m.shape.corners);
+  }
+  g_building.measured.push_back(std::move(m));
+}
+
+void pcMenuDrawnFile(const void* file) {
+  if (g_building.draws.empty() || !(g_scriptPoints || !g_scripted)) {
+    return;
+  }
+  // A backdrop (a picture over most of the screen): the desks' objects are told from it.
+  const Draw& d = g_building.draws.back();
+  if (d.kind == PC_MENU_POLY && (d.x1 - d.x0) * (d.y1 - d.y0) >= 0.9f * kGameWidth * kGameHeight &&
+      pictureOf(d.text, file)) {
+    g_building.backdrop = static_cast<int>(g_building.draws.size()) - 1;
+  }
 }
 
 void pcMenuDrawn(u32 kind, f32 x0, f32 y0, f32 x1, f32 y1, const f32 color[4], const char* text) {
