@@ -169,7 +169,7 @@ In the menus and on the pause screen the keys stand for the controller's buttons
 | START | P |
 | X, Y, Z, L, R | X, Y, Z, Q, E |
 
-On the name screens (CHOOSE CODENAME before saving, and the password screen in Options), type the name: each letter key moves the screen's highlight to that letter's key and presses it, as the arrow keys and Enter would (the screen's own script takes the letter, so its ten-letter limit and its 26 letters hold), Backspace deletes, and Enter after typing goes to SEND. There the letter keys, Backspace and Enter only type; the arrow keys, Space, Esc and the mouse work as on any menu, and Enter before typing (or after moving the highlight yourself) presses the highlighted key.
+On the name screens (CHOOSE CODENAME before saving, and the password screen in Options), type the name: each letter key (the letter printed on it, as your keyboard's layout gives it: T types T on AZERTY and QWERTZ too) moves the screen's highlight to that letter's key and presses it, as the arrow keys and Enter would (the screen's own script takes the letter, so its ten-letter limit and its 26 letters hold), Backspace deletes, and Enter after typing goes to SEND. There the letter keys, Backspace and Enter only type; the arrow keys, Space, Esc and the mouse work as on any menu, and Enter before typing (or after moving the highlight yourself) presses the highlighted key.
 
 A key held when play pauses or resumes does nothing until it is let go, so the Escape that pauses doesn't also resume.
 

@@ -2,10 +2,10 @@
 
 #include "bindings.hpp"
 
+#include <SDL3/SDL_keyboard.h>
 #include <pc/input.h>
 #include <pc/screen_skip.h>
 
-#include <array>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -61,7 +61,6 @@ void reset() {
 }
 
 struct Inputs {
-  std::array<int, 26> letters{};
   int backspace = -1;
   int enter = -1;
 };
@@ -69,9 +68,6 @@ struct Inputs {
 const Inputs& inputs() {
   static const Inputs list = [] {
     Inputs in;
-    for (int i = 0; i < 26; ++i) {
-      in.letters[i] = inputFromName(std::string(1, static_cast<char>('A' + i)));
-    }
     in.backspace = inputFromName("Backspace");
     in.enter = inputFromName("Enter");
     return in;
@@ -80,6 +76,16 @@ const Inputs& inputs() {
 }
 
 }  // namespace
+
+char nameLetterOfKey(uint32_t key) {
+  if (key >= 'a' && key <= 'z') {
+    return static_cast<char>(key - 'a' + 'A');
+  }
+  if (key >= 'A' && key <= 'Z') {
+    return static_cast<char>(key);
+  }
+  return 0;
+}
 
 int nameKeyOf(char letter) {
   if (letter >= 'a' && letter <= 'z') {
@@ -184,14 +190,16 @@ int nameEntryKey(int context, const bool* now, bool* consumed) {
   if (g_left >= 0 && g_queue.empty() && g_moveAge < 0 && at != g_left) {
     g_left = -1;
   }
-  for (int i = 0; i < 26; ++i) {
-    const int input = in.letters[i];
-    if (input < 0) {
+  // Each key types the letter the keyboard's layout prints on it (SDL's key for the scancode), not the letter at
+  // that place on a US keyboard.
+  for (int input = 0; input < SDL_SCANCODE_COUNT; ++input) {
+    const char letter = nameLetterOfKey(SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(input), SDL_KMOD_NONE, false));
+    if (letter == 0) {
       continue;
     }
     consumed[input] = true;
     if (pressed(input)) {
-      g_queue.push_back(nameKeyOf(static_cast<char>('A' + i)));
+      g_queue.push_back(nameKeyOf(letter));
     }
   }
   if (in.backspace >= 0) {

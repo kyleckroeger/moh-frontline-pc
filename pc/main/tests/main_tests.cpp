@@ -352,6 +352,11 @@ TEST_NAMED(name_entry_keys, "name_entry.every_key_reached_as_the_script_moves") 
   CHECK_EQ(pc::nameKeyOf('P'), 19);
   CHECK_EQ(pc::nameKeyOf('M'), 26);
   CHECK_EQ(pc::nameKeyOf('1'), -1);
+  CHECK_EQ(pc::nameLetterOfKey('t'), 'T');  // the letter the layout gives, whichever key it's on
+  CHECK_EQ(pc::nameLetterOfKey('z'), 'Z');
+  CHECK_EQ(pc::nameLetterOfKey('1'), 0);
+  CHECK_EQ(pc::nameLetterOfKey(0xe9), 0);    // é: not on the screens' keyboard
+  CHECK_EQ(pc::nameLetterOfKey(';'), 0);
   CHECK_EQ(pc::nameKeyMove(0, 2), 8);     // Q left wraps to O
   CHECK_EQ(pc::nameKeyMove(18, 2), 27);   // delete left wraps to SEND
   CHECK_EQ(pc::nameKeyMove(27, 3), 18);

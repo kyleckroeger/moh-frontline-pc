@@ -11,12 +11,18 @@
 // name is full, as it does a press of A.
 #pragma once
 
+#include <cstdint>
+
 namespace pc {
 
 // The keys of the typewriter, in the screens' order (the script's key index): 18 is delete, 27 SEND.
 constexpr int kNameKeys = 28;
 constexpr int kNameDelete = 18;
 constexpr int kNameSend = 27;
+
+// The letter an SDL key (a keycode: what the keyboard's layout prints on the key) types, upper case; 0 for any
+// other key. Only A to Z: the screens have no others.
+char nameLetterOfKey(uint32_t key);
 
 // The key a letter ('A'..'Z', either case) is on, or -1.
 int nameKeyOf(char letter);
