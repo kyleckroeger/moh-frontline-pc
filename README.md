@@ -242,9 +242,9 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | `look_strength` | 0 to 100 | how strongly the look shows, in percent (100 by default) |
 | `master_volume` | 0 to 100 | |
 | `audio_output` | `shared`, `exclusive`, `sdl` | `--audio-output` (see Sound below; `shared` by default) |
-| `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (2.5 by default) |
-| `aim_sensitivity` | 0.05 to 2 | how far the mouse turns while aiming, times its turn when not aiming (1 by default: the same) |
-| `scope_sensitivity` | 0.05 to 2 | the same through a sniper scope, at any zoom (1 by default) |
+| `mouse_sensitivity` | 0.1 to 20 | 0.022 degrees a count for each unit (1.5 by default) |
+| `aim_sensitivity` | 0.05 to 2 | how far the mouse turns while aiming, times its turn when not aiming (0.75 by default) |
+| `scope_sensitivity` | 0.05 to 2 | the same through a sniper scope, at any zoom (0.75 by default) |
 | `invert_mouse` | `on`, `off` | the mouse alone; the game's own Invert look flips it too |
 | `keyboard_layout` | `classic`, `nolean` | Lean: strafing while aiming leans, as on the GameCube (the default), or steps |
 | `crouch_mode` | `toggle`, `hold` | the crouch key toggles, as on the GameCube (the default), or crouches while held |

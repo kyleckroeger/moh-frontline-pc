@@ -260,7 +260,7 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   CHECK(readFile(dir / "settings.ini").rfind("# kept\n", 0) == 0);  // comments stay
 
   next.resetAll();
-  CHECK_EQ(next.get("mouse_sensitivity"), std::string("2.5"));
+  CHECK_EQ(next.get("mouse_sensitivity"), std::string("1.5"));
   CHECK_EQ(next.get("backend"), std::string("auto"));
 }
 
