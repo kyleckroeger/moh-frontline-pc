@@ -34,12 +34,17 @@ WALK = 300       # frames a checkpoint keeps for its walk
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-# Routes: (name, game arguments, a user folder shared with an earlier route or None for a fresh one, steps). Steps:
-# ("at", frame) moves to that frame; ("press", key) a --press key at the current frame then 100 frames on;
-# ("click",) a left click on the selected item (A in run 1) then 400 frames on; ("clickat", x, y) a left click there
-# in both runs, then 100 frames on; ("check", screen[, step]) a checkpoint (with frames between moves: a card's
-# file list reads the file it moves to), then
-# WALK frames on; ("wait", n) n frames on.
+# Routes: (name, game arguments, user folder, steps). The user folder: a name (the route's own name: made fresh;
+# another's: shared with an earlier route), or ("cards", n): a fresh folder whose memory card has n saves, copies of
+# the one the save route made. Steps: ("at", frame) moves to that frame; ("press", key) a --press key at the
+# current frame then 100 frames on; ("click",) a left click on the selected item (A in run 1) then 400 frames on;
+# ("clickat", x, y[, wait]) a left click there in both runs, then wait (100) frames on; ("check", screen[, step[,
+# walk]]) a checkpoint (step: frames from one pointer move to the next, more where a list takes one press an update,
+# as the memory card's files do while reading each file), then walk (WALK) frames on; ("wait", n) n frames on;
+# ("point", x, y[, wait]) the pointer there in both runs, then wait (0) frames on; ("expect", item, what) the
+# selected item must be that one (as "menu check:" names it: group.item, or none) 2 frames before this frame.
+# A checkpoint's walk points at the first item, then the last (a long way, as a player does), then every item in
+# turn, then empty space, then back.
 ROUTES = [
     # The front end, from a new player's folder.
     ("menu", [], "menu", [
@@ -121,6 +126,54 @@ ROUTES = [
         ("check", "Load_MEM_Main.SCR", 40),           # the files
         ("press", "b"), ("wait", 300), ("press", "b"), ("wait", 300),
     ]),
+    # The same with 14 saves: the list scrolls and goes round its controls.
+    ("load14", [], ("cards", 14), [
+        ("at", 1900), ("press", "start"), ("wait", 300),
+        ("press", "left"), ("wait", 100),            # Mission Log, from Next Mission
+        ("click",),
+        ("press", "right"), ("press", "down"), ("wait", 100),
+        ("click",),                                   # LOAD GAME
+        ("click",),                                   # Slot A
+        ("check", "Load_MEM_Main.SCR", 15 * 14 + 70, 11 * (15 * 14 + 70) + 100),  # the files
+        ("press", "b"), ("wait", 300), ("press", "b"), ("wait", 300),
+    ]),
+    # A level's end with a card full of saves, as a player has: the after-mission menu, Save, the card, the files
+    # (pointed at one by one and from the first to the last), overwriting the last with a click, YES.
+] + [
+    ("aftermission%d" % n, ["--level", "1", "--end-level", "300"], ("cards", n), [
+        ("at", 1000),
+        ("check", "SaveContinueReplay.SCR"),
+        ("click",),                                   # Save
+        ("check", "Save_MEM_Main.SCR"),               # the card
+        ("click",),                                   # Slot A
+        ("check", "Save_MEM_Main.SCR", 15 * n + 70, 11 * (15 * n + 70) + 100),  # the files
+        ("clickat", 256, 355, 800),                   # the last row's file
+        ("check", "Save_MEM_Main.SCR"),               # overwrite?
+        ("clickat", 150, 262, 900),                   # YES
+        ("check", "Master_Main.SCR"),                 # saved: on to the main menu
+    ])
+    # 6 saves fill the list's seven rows with NEW SAVE; 7 scroll it; 14 go round its nine controls.
+    for n in (6, 7, 14)
+] + [
+    # How a player comes to the files: the pointer already resting on the last row as the list opens (nothing
+    # selected until it moves), the keys, the list opened again (the game opens it on NEW SAVE), straight to the
+    # last row and back.
+    ("aftermissionstart", ["--level", "1", "--end-level", "300"], ("cards", 8), [
+        ("at", 1000), ("press", "a"), ("wait", 300),  # Save
+        ("press", "a"), ("point", 254, 355, 600),     # Slot A, and the pointer on the last row as the files appear
+        ("expect", "1.0", "files: pointer resting"),
+        ("point", 256, 356, 400),                     # it moves a little
+        ("expect", "1.6", "files: nudged"),
+        ("point", 30, 30), ("press", "up"), ("press", "up"), ("wait", 200),
+        ("expect", "1.4", "files: keys"),
+        ("press", "b"), ("wait", 300), ("press", "a"), ("wait", 600),  # the card, and the files again
+        ("expect", "1.0", "files: again (on NEW SAVE)"),
+        ("point", 254, 355, 400),                     # straight to the last row
+        ("expect", "1.6", "files: straight"),
+        ("point", 254, 217, 400),                     # straight back to the top
+        ("expect", "1.0", "files: back to the top"),
+    ]),
+] + [
     # The pause screen in the first level: CONTINUE, the port's SETTINGS and QUIT, and QUIT's question.
     ("pause", ["--level", "1"], "pause", [
         ("at", 300), ("press", "a"), ("at", 450), ("press", "a"), ("at", 600), ("press", "a"), ("at", 750), ("press", "a"), ("at", 900), ("press", "a"), ("at", 1050), ("press", "a"), ("at", 1200), ("press", "a"), ("at", 1350), ("press", "a"), ("at", 2000), ("press", "start"), ("wait", 300),
@@ -150,6 +203,7 @@ def build_presses(steps, walks=None):
     presses = ["100:pointer=1/1"]
     checks = []
     clicks = []
+    expects = build_presses.expects = []
     for step in steps:
         kind = step[0]
         if kind == "at":
@@ -166,10 +220,15 @@ def build_presses(steps, walks=None):
         elif kind == "clickat":
             presses.append("%d:pointer=%d/%d" % (frame, step[1], step[2]))
             presses.append("%d:key=Mouse1" % (frame + 2))
-            frame += 100
+            frame += step[3] if len(step) > 3 else 100
+        elif kind == "point":
+            presses.append("%d:pointer=%d/%d" % (frame, step[1], step[2]))
+            frame += step[3] if len(step) > 3 else 0
+        elif kind == "expect":
+            expects.append((frame, step[1], step[2]))
         elif kind == "check":
             checks.append((frame, step[1], step[2] if len(step) > 2 else STEP))
-            frame += WALK
+            frame += step[3] if len(step) > 3 else WALK
     presses = [p for p in presses if p]
     if walks is not None:
         for moves in walks.values():
@@ -244,12 +303,37 @@ def empty_point(items):
     return None
 
 
+def make_cards(work, user, count):
+    """A memory card with `count` saves: copies of the save route's, each under the next file name."""
+    card = os.path.join(work, "user-save", "USA", "Card A")
+    names = sorted(f for f in os.listdir(card) if re.match(r"69-GMFE-MOHFLx\d{3}\.gci$", f)) if os.path.isdir(card) else []
+    if not names:
+        return False
+    with open(os.path.join(card, names[0]), "rb") as f:
+        save = bytearray(f.read())
+    out = os.path.join(user, "USA", "Card A")
+    os.makedirs(out)
+    shutil.copy(os.path.join(card, "69-GMFE-MOHFLprefs.gci"), out)
+    for i in range(count):
+        save[0x0e:0x11] = b"%03d" % i  # the card's file name, MOHFLx000 on (a save's name in it stays)
+        with open(os.path.join(out, "69-GMFE-MOHFLx%03d.gci" % i), "wb") as f:
+            f.write(save)
+    return True
+
+
 def check_route(args, route, results):
     name, route_args, user_name, steps = route
-    user = os.path.join(args.work, "user-" + user_name)
-    if user_name == name and os.path.exists(user):
+    user = os.path.join(args.work, "user-" + (name if isinstance(user_name, tuple) else user_name))
+    if (user_name == name or isinstance(user_name, tuple)) and os.path.exists(user):
         shutil.rmtree(user)  # a route that makes its folder starts it fresh
     os.makedirs(user, exist_ok=True)
+    if isinstance(user_name, tuple):
+        if not make_cards(args.work, user, user_name[1]):
+            results.append((name, 0, "(cards)", "no save to copy: run the save route first", False))
+            return
+    if args.settings:  # a player's settings (not their disc or window lines)
+        with open(args.settings) as f, open(os.path.join(user, "settings.ini"), "w") as out:
+            out.writelines(l for l in f if not re.match(r"\s*(disc|disc_check|window_\w+|fullscreen)\s*=", l))
     start = user + ".start"  # both runs start from the same saves
     if os.path.exists(start):
         shutil.rmtree(start)
@@ -266,7 +350,8 @@ def check_route(args, route, results):
         if shown.startswith(screen + " ") and "undescribed" not in shown:
             f = frame
             at = {ref: (int(r[4]), int(r[5])) for ref, r in items if r[4] >= 0}
-            for ref, r in items:
+            order = [ref for ref, _ in items if ref in at]
+            for ref in order[:1] + order[-1:] + order:
                 if ref in at:
                     moves.append((f, at[ref][0], at[ref][1], ref))
                     f += step
@@ -293,6 +378,9 @@ def check_route(args, route, results):
     shutil.rmtree(user)
     shutil.copytree(start, user)
     log2 = run_game(args, route_args, user, presses2, end, os.path.join(args.work, name + "-2.log"))
+    for frame, ref, what in build_presses.expects:
+        got = Log.at(log2.selected, frame - 2, "none")
+        results.append((name, frame, what, "selected %s" % got + ("" if got == ref else ", not " + ref), got == ref))
     for frame, screen, step, moves in plan:
         shown = Log.at(log2.screens, frame, "none")
         if not shown.startswith(screen + " "):
@@ -324,6 +412,7 @@ def main():
     ap.add_argument("--route", action="append", help="only these routes (by name)")
     ap.add_argument("--disc", default=os.environ.get("MOH_FRONTLINE_DISC"))
     ap.add_argument("--exe", default=os.path.join(ROOT, "build", "windows", "moh-frontline", "moh_frontline.exe"))
+    ap.add_argument("--settings", help="a settings.ini to run with (copied into each run's user folder)")
     ap.add_argument("--work", default=os.path.join(ROOT, "build", "menu-check"))
     args = ap.parse_args()
     if not args.disc:
