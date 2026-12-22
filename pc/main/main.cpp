@@ -371,6 +371,8 @@ bool applySetting(const std::string& key, const std::string& value) {
       return false;
     }
     pc::setKeyboardLayout(layout, true);
+  } else if (key == "crouch_mode") {
+    pc::setCrouchHold(value == "hold");
   } else if (key == "button_prompts") {
     pc::PromptStyle style;
     if (pc::parsePromptStyle(value, &style)) {
@@ -659,6 +661,7 @@ int main(int argc, char** argv) {
   int keyboardLayout = PC_LAYOUT_CLASSIC;  // before the bindings: missing keys get the layout's defaults
   pc::parseKeyboardLayout(model.get("keyboard_layout"), &keyboardLayout);
   pc::setKeyboardLayout(keyboardLayout, false);
+  pc::setCrouchHold(model.get("crouch_mode") == "hold");
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
   if (g_options.screenSkip) {
     pc::setScreenSkip(true);

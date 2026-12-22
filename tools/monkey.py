@@ -105,6 +105,7 @@ SETTINGS = {
     "aim_sensitivity": ["0.05", "1", "2", "0.5", "0.01", "3", "nan"],
     "scope_sensitivity": ["0.05", "1", "2", "0.25", "0", "2.5", "x"],
     "invert_mouse": ["on", "off", "yes", "no", "2"],
+    "crouch_mode": ["toggle", "hold", "Hold", "press"],
     "button_prompts": ["auto", "keyboard", "gamecube", "xbox"],
     "pause_on_focus_loss": ["on", "off"],
     "fullscreen": ["on", "off"],

@@ -43,7 +43,7 @@
      }
      m_deviceMgr.UpdateActuators(dt);
  }
-@@ -260,3 +272,130 @@
+@@ -260,3 +272,135 @@
          }
      }
  }
@@ -78,6 +78,7 @@
 +static int s_pcPrevious[189];        // the keyboard's last value of each edge key
 +static unsigned int s_pcHeld;        // PC_ACTION_* held at the last input update
 +static unsigned int s_pcPressed;     // and pressed since the player last took them
++PC_HOST_STATIC int s_pcCrouchHeld;   // the keyboard's crouch key (12) held, in play (PCCrouchHeld)
 +
 +// CInputManager::Update's value for an analog byte.
 +static int PCAnalogValue(const InputKeyView* key, unsigned char raw) {
@@ -149,6 +150,7 @@
 +    }
 +    s_pcPressed |= in.actions & ~s_pcHeld;
 +    s_pcHeld = in.actions;
++    s_pcCrouchHeld = inPlay && in.down[12];
 +    if (!inPlay)
 +        s_pcPressed = 0;
 +}
@@ -164,6 +166,9 @@
 +    *held = s_pcHeld;
 +    return pressed;
 +}
++
++// PC: the keyboard's crouch key held at the last input update, in play (pc/input.h).
++int PCCrouchHeld() { return s_pcCrouchHeld; }
 +
 +// PC: the PC actions held at the last input update (PC_ACTION_*).
 +unsigned int PCHeldActions() { return s_pcHeld; }

@@ -74,6 +74,8 @@ bool parseKeyboardLayout(const std::string& text, int* layout);
 const char* keyboardLayoutName(int layout);
 int keyboardLayout();
 void setKeyboardLayout(int layout, bool moveKeys);
+// The crouch setting (crouch_mode): hold, or toggle as the game does (pcCrouchHold, pc/input.h).
+void setCrouchHold(bool hold);
 // An action's default keys in a layout.
 std::vector<int> layoutDefaultInputs(int action, int layout);
 

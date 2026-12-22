@@ -37,7 +37,7 @@ There is no release to download yet: for now the game has to be built (see [Buil
 | Fire / aim or scope | Left / right mouse button |
 | Use (open, pick up) | E |
 | Reload | R |
-| Crouch | Ctrl or C (toggles) |
+| Crouch | Ctrl or C (toggles; F1 can make it hold) |
 | Jump | Space |
 | Melee | Q |
 | Grenade | F: switches to a grenade, throws when you let go, switches back |
@@ -55,7 +55,7 @@ F1 opens the settings over the game, in any menu or while playing (a level pause
 
 - **Video**: resolution, full screen, VSync, frame limit, smooth motion, anti-aliasing, anisotropic filtering, graphics API, picture shape and HUD placement.
 - **Sound**: the game's own sound effects and music volumes and sound mode (the same settings as its Options screen: a change in either shows in the other), and the master volume.
-- **Controls**: mouse sensitivity, aim and scope sensitivity, inverted mouse, button prompts, and every key (two for each action).
+- **Controls**: mouse sensitivity, aim and scope sensitivity, inverted mouse, button prompts, keyboard layout, toggle or hold crouch, and every key (two for each action).
 - **Game**: pausing when the window loses focus.
 - **Cheats**: the original's cheats as switches, with no codes to type (invincible, infinite ammunition, one-hit kills and the rest), **Give ammo** and **Full health** buttons, and a level select that starts any campaign level. The switches are off each time the game starts and stay as set from one level to the next.
 
@@ -146,7 +146,7 @@ Keys and mouse buttons drive the game's own actions (reload, jump, next weapon..
 | Use (open, pick up, activate) | E | the game's ACTION |
 | Reload | R | |
 | Melee | Q | hits with the weapon in hand; not with grenades |
-| Crouch | Ctrl, C | toggles, as on the GameCube |
+| Crouch | Ctrl, C | toggles, as on the GameCube, or crouches while held (the Crouch setting) |
 | Jump | Space | |
 | Grenade | F | see below |
 | Next / previous weapon | Mouse wheel down / up | |
@@ -203,7 +203,11 @@ The GameCube game leans round corners when you strafe while aiming: the player s
 
 Classic changes nothing in the game. Lean keys and No lean change only the player's sideways movement while aiming on foot; the lean keys work only while aiming, as the game's lean does. Switching layout moves only the keys still at the old layout's defaults: a key you chose yourself stays, and switching back returns the moved ones. The game's own controller layout (Options, Controller) is a separate setting and stays as it is.
 
-Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming with the game's controller layout 2, which pitches the aimed view with the left stick's Y (the mouse works there).
+#### Crouch
+
+The GameCube game's crouch toggles: a press crouches, the next stands. The Crouch setting (F1, Controls, or `crouch_mode` in `settings.ini`) keeps that (`toggle`, the default, which changes nothing in the game) or makes it `hold`: crouched while the crouch key is held, standing when it's let go. Hold goes through the game's own crouch: whenever the key and the player differ, the player's update gets the press it would toggle with, under the game's rules (only on the ground and while the player can move; under a low ceiling the player stays crouched and stands as soon as there's room). Menus, the pause screen, the settings and the window losing focus count as the key let go. Hold is for the keyboard; a level that starts the player crouched stands the player up unless the key is held.
+
+Not yet: the arrow keys looking up and down while aiming with the game's controller layout 2, which pitches the aimed view with the left stick's Y (the mouse works there).
 
 ### Settings
 
@@ -211,7 +215,7 @@ Not yet: hold-to-crouch, and the arrow keys looking up and down while aiming wit
 
 - **Video**: resolution (Native, the window's or screen's own, is recommended; the sizes listed have the picture's shape: the screen's with Widescreen, 4:3 with Original), full screen, VSync, frame limit, smooth motion, the frame rate counter, anti-aliasing, anisotropic filtering and the graphics API (the last four at the next start), and the picture's shape and HUD placement (see Resolution).
 - **Sound**: the game's own settings, the same ones as its Options screen (sound effects volume, music volume, and stereo, surround or mono): the overlay reads and changes the game's values as that screen does, so a change in either shows in the other, and the game saves them with its options on its memory card. Then the master volume, the port's own, which turns down all of the sound after the game's mix.
-- **Controls**: mouse sensitivity, aim and scope sensitivity (how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), inverted mouse, which button prompts the menus show, and every key, two for each action: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults. Inverted mouse is the port's, for the mouse alone; the game's own Invert look (its Options) turns the controller's look and the mouse over too, from the next level it loads, so with both on they cancel out.
+- **Controls**: mouse sensitivity, aim and scope sensitivity (how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), inverted mouse, which button prompts the menus show, the keyboard layout, the Crouch setting (toggle or hold, see Crouch), and every key, two for each action: click a key and press the new key or mouse button (or turn the wheel); Esc cancels, right-click removes a key, and each action and the whole list can go back to the defaults. Inverted mouse is the port's, for the mouse alone; the game's own Invert look (its Options) turns the controller's look and the mouse over too, from the next level it loads, so with both on they cancel out.
 - **Game**: pausing when the window loses focus.
 - **Cheats**: switches for the game's own cheat flags (`g_cheats`): invincible, infinite ammunition (in the game's code, though nothing in the original turns it on), sniper zoom on every weapon, slow motion on jump, bullet shield, random objects (at a level's load), bouncy grenades, no muzzle flash, big damage, head shots only, one-hit deaths and invisible soldiers. A switch takes effect at the next game update and is set again after each, so a level's start (which sets the flags from the gallery's secrets) doesn't undo it; turning one off gives the game its own value back. **Give ammo** fills every weapon the player carries (its reserve to the most it holds, and its clip) and **Full health** fills the health bar, in a level. The **level select** starts a campaign level as `--level` does (later stages of a mission with full health and 20 rounds for each weapon): the game starts again, as at a reset, and the game in progress is left. The cheats aren't saved in `settings.ini`: they are off when the game starts, and carried over the restarts at each level's end. With all of them off the game runs exactly as without them.
 
@@ -235,6 +239,7 @@ They are kept in `settings.ini` in the user folder, one `key = value` per line, 
 | `aim_sensitivity` | 0.05 to 2 | how far the mouse turns while aiming, times its turn when not aiming (1 by default: the same) |
 | `scope_sensitivity` | 0.05 to 2 | the same through a sniper scope, at any zoom (1 by default) |
 | `invert_mouse` | `on`, `off` | the mouse alone; the game's own Invert look flips it too |
+| `crouch_mode` | `toggle`, `hold` | the crouch key toggles, as on the GameCube (the default), or crouches while held |
 | `button_prompts` | `auto`, `keyboard`, `gamecube` | the buttons the menus and hints show: `auto` follows the device in use |
 | `pause_on_focus_loss` | `on`, `off` | open the pause screen when the window loses focus (on by default) |
 | `window_x`, `window_y`, `window_width`, `window_height` | pixels | the window's place and size, kept from the last run. A window that was on a monitor that isn't there any more opens on the main one |
