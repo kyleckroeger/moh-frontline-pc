@@ -8,6 +8,8 @@
 // --ui-dump DIR draws it in software over the dumped frames instead, driven by --press items FRAME:ui=ACTION.
 #pragma once
 
+#include <imgui.h>
+
 #include <string>
 
 struct SDL_Window;
@@ -34,6 +36,10 @@ void overlayFrame(int frame);
 void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, unsigned height);
 
 bool overlayOpen();
+
+// A picture for the overlay's ImGui drawing (straight RGBA, rows top to bottom): Aurora's texture, or with --ui-dump
+// one the software drawing samples. On the thread that draws the overlay; kept for the program's life.
+ImTextureID overlayTexture(int width, int height, const unsigned char* rgba);
 
 // Opens the overlay at the next game frame, as F1 does (the pause screen's SETTINGS item).
 void openOverlay();

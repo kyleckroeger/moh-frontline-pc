@@ -34,6 +34,7 @@
 #include "screen_skip.hpp"
 
 #include <pc/input.h>
+#include "settings_legend.hpp"
 #include "settings_overlay.hpp"
 #include "user_settings.hpp"
 #include "profiler.hpp"
@@ -778,6 +779,7 @@ int main(int argc, char** argv) {
   pc::parsePromptStyle(g_options.prompts, &prompts);
   pc::loadGameKeys();  // the keys the prompts draw, cut from the disc's own (game_keys.hpp)
   pc::loadLoadingFont();  // "Loading..." on the port's black screens (loading_text.hpp)
+  pc::loadSettingsLegendFont();  // the menus' F1 SETTINGS legend (settings_legend.hpp)
   pc::initLoadingTextDump(g_options.dumpDir, g_options.dumpEvery);
   pc::loadMissionNames();  // the level select's names, in the game's words (mission_names.hpp)
   pc::initPrompts(prompts, !g_options.headless && !scripted && !pc::scriptedInput());
@@ -795,6 +797,10 @@ int main(int argc, char** argv) {
   pc::OverlayOptions overlay;
   overlay.dumpDir = g_options.uiDump;
   overlay.dumpEvery = g_options.dumpEvery;
+  if (g_options.headless && g_options.windowWidth >= 640 && g_options.windowHeight >= 448) {
+    overlay.dumpWidth = g_options.windowWidth;  // --window-size: the pictures at the picture's size (a 4:3 one, say)
+    overlay.dumpHeight = g_options.windowHeight;
+  }
   pc::initOverlay(g_window, overlay);
   pcOSSetHostIdle(hostIdle);
 

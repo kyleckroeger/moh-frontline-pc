@@ -1755,7 +1755,49 @@ void addMenuExtraText(float x0, float y0, float x1, float y1, const float settle
   }
 }
 
-void menuMouseFrame() {
+namespace {
+
+// The legends and texts the last frame drew, for the settings hint (settings_legend.hpp); read on another thread.
+std::mutex g_layoutLock;
+MenuLayout g_layout;
+
+void publishLayout(const Frame& frame) {
+  MenuLayout layout;
+  for (const Draw& d : frame.draws) {
+    if (d.kind != PC_MENU_POLY || d.node < 0 || !(frame.nodes[d.node].flags & PC_MENU_CURRENT) || d.color[3] < 8.0f ||
+        legendKey(d.text) < 0 || d.text.find("HL") != std::string::npos) {
+      continue;  // (the control pad's lit arms are laid over its picture: not legends of their own)
+    }
+    MenuLegend legend{{d.x0, d.y0, d.x1, d.y1}, {}, false, {}};
+    for (const Draw& t : frame.draws) {  // its text, as analyse finds it
+      if (t.kind == PC_MENU_TEXT && t.color[3] >= 8.0f && !blank(t.text) && overlapsRow(t.y0, t.y1, d.y0, d.y1) &&
+          t.x0 >= d.x1 - 4.0f && t.x0 <= d.x1 + 24.0f && !legend.hasText) {
+        legend.text = {t.x0, t.y0, t.x1, t.y1};
+        std::copy(t.color, t.color + 4, legend.color);
+        legend.hasText = true;
+      }
+    }
+    layout.legends.push_back(legend);
+  }
+  for (const Draw& d : frame.draws) {
+    if (d.kind == PC_MENU_TEXT && d.color[3] >= 8.0f && !blank(d.text) && d.x1 > d.x0) {
+      layout.texts.push_back({d.x0, d.y0, d.x1, d.y1});
+    }
+  }
+  std::lock_guard lock{g_layoutLock};
+  g_layout = std::move(layout);
+}
+
+}  // namespace
+
+MenuLayout menuLayout() {
+  std::lock_guard lock{g_layoutLock};
+  return g_layout;
+}
+
+namespace {
+
+void menuMouseFrameTaken() {
   if (!g_building.nodes.empty()) {
     if (const int parent = g_building.extraLitParent; parent >= 0) {
       for (size_t i = 0; i < g_building.nodes.size(); ++i) {
@@ -1776,6 +1818,13 @@ void menuMouseFrame() {
   }
   g_building = {};
   g_open.clear();
+}
+
+}  // namespace
+
+void menuMouseFrame() {
+  menuMouseFrameTaken();
+  publishLayout(g_frame);
 }
 
 int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {

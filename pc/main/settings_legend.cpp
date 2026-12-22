@@ -1,0 +1,194 @@
+#include "settings_legend.hpp"
+
+#include "game_keys.hpp"
+#include "keycaps.hpp"
+#include "loading_text.hpp"
+#include "settings_overlay.hpp"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+namespace pc {
+namespace {
+
+constexpr const char* kFontFile = "popupdisplay.gfn";  // in shell.viv: the legends' font (the shell's library 9, 8)
+constexpr const char* kText = "SETTINGS";
+constexpr float kGameWidth = 640.0f, kGameHeight = 448.0f;
+
+// A screen without legends (the movies): the main menu's bottom row, as the desk draws "Enter SELECT" (its key
+// picture 24 square at 22,408, the text 4 right of it at 50,412), 20 from the left (its BROWSE picture's edge).
+constexpr MenuRect kDefaultKey{22.0f, 408.0f, 46.0f, 432.0f};
+constexpr float kDefaultMargin = 20.0f;
+constexpr float kDefaultGap = 4.0f;          // from the key picture's right edge to the text's pen
+constexpr float kDefaultTextOffset = 4.0f;   // the text's top below the key picture's
+constexpr float kDefaultColor[4] = {110.0f, 110.0f, 110.0f, 110.0f};  // the legends' grey
+// Room kept clear round it, in the game's units: a word's space to the side, a little above and below.
+constexpr float kClearX = 16.0f, kClearY = 2.0f;
+
+const bool g_log = std::getenv("PC_SETTINGS_LEGEND_LOG") != nullptr;
+
+GameFont g_font;
+bool g_loaded = false;
+ImTextureID g_fontTexture{};
+bool g_fontMade = false;
+ImTextureID g_keyTexture{};
+bool g_keyMade = false;
+keycaps::Style g_keyStyle{};
+
+bool overlaps(const MenuRect& a, const MenuRect& b) {
+  return std::min(a.x1, b.x1) > std::max(a.x0, b.x0) && std::min(a.y1, b.y1) > std::max(a.y0, b.y0);
+}
+
+}  // namespace
+
+bool loadSettingsLegendFont() {
+  std::vector<uint8_t> bytes;
+  if (!readShellFile(kFontFile, &bytes) || !parseGameFont(bytes.data(), bytes.size(), &g_font)) {
+    std::fprintf(stderr, "settings hint: %s couldn't be read from shell.viv: the hint is typed in the overlay's font\n",
+                 kFontFile);
+    return false;
+  }
+  g_loaded = true;
+  return true;
+}
+
+SettingsLegendPlace placeSettingsLegend(const MenuLayout& layout, float textWidth, float textHeight) {
+  SettingsLegendPlace place;
+  // The legends in the picture's lower half (the Mission Log has its row at the top: not a row to join).
+  const MenuLegend* row = nullptr;
+  float margin = kGameWidth;
+  for (const MenuLegend& legend : layout.legends) {
+    if (legend.key.y0 < kGameHeight * 0.5f) {
+      continue;
+    }
+    margin = std::min(margin, legend.key.x0);
+    if (row == nullptr || legend.key.y0 > row->key.y0 + 1.0f) {
+      row = &legend;
+    }
+  }
+  if (row == nullptr && (!layout.legends.empty() || !layout.texts.empty())) {
+    return place;  // legends elsewhere (the Mission Log's along its top, the password keyboard's in its plate), or
+                   // none on a screen of text (the save screens' messages on their cards): laid out round them, with
+                   // no row at the bottom to join
+  }
+  MenuRect key = kDefaultKey;
+  float gap = kDefaultGap, textOffset = kDefaultTextOffset;
+  std::copy(kDefaultColor, kDefaultColor + 4, place.color);
+  if (row != nullptr) {
+    key = row->key;
+    if (row->hasText) {
+      gap = row->text.x0 - row->key.x1;
+      textOffset = row->text.y0 - row->key.y0;
+      std::copy(row->color, row->color + 4, place.color);
+    }
+  }
+  if (row == nullptr || margin > 2.0f * kDefaultMargin) {
+    margin = kDefaultMargin;  // no legends, or a row that doesn't start at the edge (centred, or on a card): the
+                              // main menu's margin
+  }
+  const float keyWidth = key.x1 - key.x0, keyHeight = key.y1 - key.y0;
+  // The key picture is a square with the key in its middle: the margin the legends keep is from the picture's edge.
+  const float right = kGameWidth - margin;
+  place.textX = right - textWidth;
+  place.textY = key.y0 + textOffset;
+  place.key = {place.textX - gap - keyWidth, key.y0, place.textX - gap, key.y1};
+  // What it covers: the key's picture and the text, with room round them. Taken (a legend row reaching the right
+  // side, as on the save screens' cards, which end short of the picture's edge): not shown on that screen. (A row up
+  // was tried: on those cards it hangs over the card's edge, which the port can't see.)
+  const MenuRect covers{place.key.x0 - kClearX, std::min(key.y0, place.textY) - kClearY, right + kClearX,
+                        std::max(key.y1, place.textY + textHeight) + kClearY};
+  for (const MenuLegend& legend : layout.legends) {
+    if (overlaps(covers, legend.key) || (legend.hasText && overlaps(covers, legend.text))) {
+      return place;
+    }
+  }
+  for (const MenuRect& text : layout.texts) {
+    if (overlaps(covers, text)) {
+      return place;
+    }
+  }
+  place.shown = true;
+  return place;
+}
+
+void drawSettingsLegend(ImDrawList* list, float width, float height) {
+  const MenuLayout layout = menuLayout();
+  float textWidth = 0.0f, textHeight = 13.0f;
+  std::vector<PlacedGlyph> glyphs;
+  if (g_loaded) {
+    glyphs = layoutText(g_font, kText, &textWidth);
+    textHeight = 0.0f;
+    for (const PlacedGlyph& p : glyphs) {
+      textHeight = std::max(textHeight, p.y + g_font.glyphs[p.code].height);
+    }
+  } else {
+    textWidth = ImGui::CalcTextSize(kText).x * kGameHeight / std::max(1.0f, height);
+  }
+  const SettingsLegendPlace place = placeSettingsLegend(layout, textWidth, textHeight);
+  if (g_log) {
+    static std::string last;
+    char line[160];
+    std::snprintf(line, sizeof line, "settings hint: %zu legends, %zu texts: %s at %.0f,%.0f", layout.legends.size(),
+                  layout.texts.size(), place.shown ? "shown" : "hidden", place.key.x0, place.key.y0);
+    if (line != last) {
+      std::fprintf(stderr, "%s\n", line);
+      for (const MenuLegend& l : layout.legends) {
+        std::fprintf(stderr, "  legend key %.1f,%.1f-%.1f,%.1f text %.1f,%.1f-%.1f,%.1f colour %.0f %.0f %.0f %.0f\n",
+                     l.key.x0, l.key.y0, l.key.x1, l.key.y1, l.text.x0, l.text.y0, l.text.x1, l.text.y1, l.color[0],
+                     l.color[1], l.color[2], l.color[3]);
+      }
+      last = line;
+    }
+  }
+  if (!place.shown) {
+    return;
+  }
+  // The game's 640x448 in the window: the largest centred rectangle of its shape.
+  const float scale = std::min(width / kGameWidth, height / kGameHeight);
+  const float left = 0.5f * (width - kGameWidth * scale), top = 0.5f * (height - kGameHeight * scale);
+  const auto at = [&](float x, float y) { return ImVec2(left + x * scale, top + y * scale); };
+  // The key: the prompts' picture of F1, as the legends' key pictures are drawn (keycaps.hpp makes the same 128 square
+  // the prompts give the game).
+  if (!g_keyMade || g_keyStyle != keycaps::style()) {
+    keycaps::Face face;
+    face.label = "F1";
+    const keycaps::Image image = keycaps::drawKey(face, 128, 128);
+    g_keyTexture = overlayTexture(image.width, image.height, image.rgba.data());
+    g_keyMade = true;
+    g_keyStyle = keycaps::style();
+  }
+  list->AddImage(g_keyTexture, at(place.key.x0, place.key.y0), at(place.key.x1, place.key.y1));
+  // The text in the legends' colour, as the game's font draws it (font.cpp): the studio's colour (0-255) doubled
+  // into the vertex colour, its alpha halved then doubled, and the result doubled again (TEV scale 2), each clamped.
+  const auto channel = [](float c, bool alpha) {
+    const float vertex = std::clamp(alpha ? std::floor(c * 0.5f) * 2.0f : c * 2.0f, 0.0f, 255.0f) / 255.0f;
+    return std::min(1.0f, vertex * 2.0f);
+  };
+  const ImU32 color = ImGui::GetColorU32(ImVec4(channel(place.color[0], false), channel(place.color[1], false),
+                                                channel(place.color[2], false), channel(place.color[3], true)));
+  if (!g_loaded) {
+    list->AddText(at(place.textX, place.textY), color, kText);
+    return;
+  }
+  if (!g_fontMade) {
+    g_fontTexture = overlayTexture(g_font.width, g_font.height, g_font.rgba.data());
+    g_fontMade = true;
+  }
+  const float iw = 1.0f / g_font.width, ih = 1.0f / g_font.height;
+  for (const PlacedGlyph& p : glyphs) {
+    const GameFont::Glyph& g = g_font.glyphs[p.code];
+    if (g.width == 0 || g.height == 0) {
+      continue;
+    }
+    list->AddImage(g_fontTexture, at(place.textX + p.x, place.textY + p.y),
+                   at(place.textX + p.x + g.width, place.textY + p.y + g.height), ImVec2(g.u * iw, g.v * ih),
+                   ImVec2((g.u + g.width) * iw, (g.v + g.height) * ih), color);
+  }
+}
+
+}  // namespace pc
