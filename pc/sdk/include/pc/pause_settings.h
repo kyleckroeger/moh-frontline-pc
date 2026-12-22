@@ -46,6 +46,9 @@ BOOL pcFontBoxFor(const void* run, unsigned size, f32 out[5]);
  * menu keys' values this update (left, right, A: 1 on a press). Those SETTINGS
  * takes are set to 0. */
 void pcPauseSettingsKeys(int* left, int* right, int* accept);
+/* After pcPauseSettingsKeys: the pause screen's sound (its message 530's number) for a press the item took, played
+ * as the screen plays its own (GameMessage), or -1: the move sound onto or off SETTINGS, the choose sound on it. */
+int pcPauseSettingsSound(void);
 
 #ifdef __cplusplus
 }

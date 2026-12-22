@@ -50,6 +50,11 @@ Row g_building;
 Row g_last;          // the last frame's row, if it was drawn
 int g_age = 99;      // input updates since the row was drawn
 bool g_selected = false;
+// The pause screen's own sounds (PauseScr.scr's row, control 5, through message 530): 1 as its left and right move,
+// 0 as A chooses. One to play for a press SETTINGS took, or -1.
+constexpr int kMoveSound = 1;
+constexpr int kAcceptSound = 0;
+int g_sound = -1;
 std::atomic_bool g_shown{false};
 
 int which(const char* text) {
@@ -167,6 +172,15 @@ extern "C" BOOL pcFontBoxFor(const void* run, unsigned size, f32 out[5]) {
   return FALSE;
 }
 
+extern "C" int pcPauseSettingsSound(void) {
+  const int sound = g_sound;
+  g_sound = -1;
+  if (sound >= 0 && std::getenv("PC_MENU_MOUSE_LOG") != nullptr) {
+    std::fprintf(stderr, "pause settings: sound %d\n", sound);
+  }
+  return sound;
+}
+
 extern "C" void pcPauseSettingsKeys(int* left, int* right, int* accept) {
   if (!g_enabled) {
     return;
@@ -193,25 +207,30 @@ extern "C" void pcPauseSettingsKeys(int* left, int* right, int* accept) {
     if ((*right != 0 && lit == 0) || (*left != 0 && lit == 1)) {
       *right = *left = 0;
       g_selected = true;
+      g_sound = kMoveSound;
     }
     return;
   }
   if (*accept != 0) {
     *accept = 0;
     *left = *right = 0;
+    g_sound = kAcceptSound;
     openOverlay();
     return;
   }
+  // Off SETTINGS: a press given to the game sounds as the game's own move; one taken sounds here.
   if (*right != 0) {
     g_selected = false;
     if (lit == 1) {
       *right = 0;  // back to QUIT, where the game already is
+      g_sound = kMoveSound;
     }
     *left = 0;
   } else if (*left != 0) {
     g_selected = false;
     if (lit == 0) {
       *left = 0;  // back to CONTINUE
+      g_sound = kMoveSound;
     }
   }
 }

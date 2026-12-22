@@ -25,17 +25,19 @@
      int previousValue;
      int value;
  };
-@@ -66,6 +74,9 @@
+@@ -66,6 +74,11 @@
  
  CInputManager g_inputMgr;
  
 +static void PCAddKeyboard(CInputManager* manager, InputKeyTableView* table);  // PC
 +#include <pc/pause_settings.h>  // PC
++#include "game/UISParam_t.h"    // PC
++void GameMessage(unsigned int, unsigned short, unsigned short, unsigned int, UISParam_t*, UISParam_t*);  // PC
 +
  void CInputManager::Init() {
      m_deviceMgr.Init();
      m_keymap = 0;
-@@ -184,6 +195,15 @@
+@@ -184,6 +197,22 @@
                  m_anyInput = 1;
              key->value = value;
          }
@@ -47,11 +49,18 @@
 +            table->keys[125].value = pcLeft;
 +            table->keys[126].value = pcRight;
 +            table->keys[128].value = pcAccept;
++            if (int pcSound = pcPauseSettingsSound(); pcSound >= 0) {
++                UISParam_t pcIn[1];
++                UISParam_t pcOut[1];
++                pcIn[0].value = pcSound;
++                pcOut[0].value = 0;
++                GameMessage(530, 0, 0, 1, pcIn, pcOut);
++            }
 +        }
      }
      m_deviceMgr.UpdateActuators(dt);
  }
-@@ -260,3 +280,135 @@
+@@ -260,3 +289,135 @@
          }
      }
  }
