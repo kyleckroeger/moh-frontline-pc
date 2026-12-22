@@ -4,6 +4,8 @@
 #include "boot_count.hpp"
 #include "keycaps.hpp"
 #include "page_prompts.hpp"
+#include "pad_devices.hpp"
+#include "pad_glyphs.hpp"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -89,7 +91,6 @@ const char* menuAction(int kind) {
 }
 
 std::atomic<PromptStyle> g_style{PromptStyle::Automatic};
-std::atomic_bool g_controllerUsed{false};  // the last device used was a controller
 std::atomic<uint64_t> g_controllerScreenMs{0};
 std::atomic<uint64_t> g_layoutPageMs{0};  // a layout picture shown as the keyboard and mouse card
 
@@ -127,39 +128,20 @@ unsigned g_textsVersion = 0;
 std::unordered_map<std::string, std::string> g_runs;  // a queued run's bytes -> the run to draw instead
 float g_align = 0.0f;  // game thread: pcPromptSetAlign
 
-// What the prompts show depends on the bindings and the device.
+// Whether the controller prompts are the port's drawings of the controller's buttons (an Xbox, PlayStation or
+// Nintendo pad in use), not the game's GameCube pictures.
+bool padPrompts() { return !keyboardPrompts() && padFamily() != PadFamily::GameCube; }
+
+// What the prompts show depends on the bindings and the device (and the controller's kind).
 unsigned version() {
-  return (bindingsVersion() * 3u + static_cast<unsigned>(keyboardLayout())) * 2u + (keyboardPrompts() ? 1u : 0u);
+  return ((bindingsVersion() * 3u + static_cast<unsigned>(keyboardLayout())) * 2u + (keyboardPrompts() ? 1u : 0u)) *
+             4099u +
+         padDevicesVersion();
 }
 
-bool SDLCALL watchDevices(void*, SDL_Event* event) {
-  switch (event->type) {
-  case SDL_EVENT_KEY_DOWN:
-  case SDL_EVENT_MOUSE_BUTTON_DOWN:
-  case SDL_EVENT_MOUSE_WHEEL:
-    g_controllerUsed = false;
-    break;
-  case SDL_EVENT_MOUSE_MOTION:
-    if (std::abs(event->motion.xrel) + std::abs(event->motion.yrel) > 4.0f) {
-      g_controllerUsed = false;
-    }
-    break;
-  case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-    g_controllerUsed = true;
-    break;
-  case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-    if (std::abs(event->gaxis.value) > 16000) {  // a stick pushed half way, or a trigger pulled
-      g_controllerUsed = true;
-    }
-    break;
-  case SDL_EVENT_GAMEPAD_REMOVED:
-    g_controllerUsed = false;
-    break;
-  default:
-    break;
-  }
-  return true;
-}
+// Inputs that stand for a controller button in the pictures' callbacks (pages::InputPicture): past every key, mouse
+// button and wheel.
+constexpr int kPadInput = kInputWheelDown + 1000;
 
 // A key's label on a keycap: short, in capitals as the menus' legends are.
 std::string capLabel(int input) {
@@ -244,6 +226,9 @@ keycaps::Face faceFor(int input, bool lit) {
 
 // A key's or the mouse's picture at a size.
 keycaps::Image inputPicture(int input, int width, int height) {
+  if (input >= kPadInput) {
+    return padglyphs::draw(padFamily(), static_cast<padglyphs::Glyph>(input - kPadInput), width, height);
+  }
   if (input >= kInputMouse1 && input < kInputWheelUp) {
     return keycaps::drawMouse(input - kInputMouse1 + 1, width, height);
   }
@@ -258,9 +243,37 @@ bool wideCap(int input) {
   return input != kNoInput && input < kInputMouse1 && arrowOf(input) == keycaps::kNoArrow && capLabel(input).size() > 3;
 }
 
-// The keyboard or mouse picture for a prompt sprite.
+// The controller's picture for a prompt sprite: its button in the GameCube button's place (Aurora's: A south, B east,
+// X west, Y north, L and R the triggers), the D-pad for the control pad.
+keycaps::Image padPictureFor(int kind, int width) {
+  using namespace padglyphs;
+  switch (kind) {
+  case kA:
+    return draw(padFamily(), kSouth, width, 128);
+  case kB:
+    return draw(padFamily(), kEast, width, 128);
+  case kX:
+    return draw(padFamily(), kWest, width, 128);
+  case kY:
+    return draw(padFamily(), kNorth, width, 128);
+  case kL:
+    return draw(padFamily(), kLeftTrigger, width, 128);
+  case kR:
+    return draw(padFamily(), kRightTrigger, width, 128);
+  default:
+    break;
+  }
+  const int lit = kind == kPadUp ? keycaps::kUp : kind == kPadRight ? keycaps::kRight : kind == kPadDown ? keycaps::kDown
+                  : kind == kPadLeft ? keycaps::kLeft : keycaps::kNoArrow;
+  return draw(padFamily(), kDPad, width, 128, lit);
+}
+
+// The keyboard or mouse picture for a prompt sprite (or the controller's, while one is in use).
 keycaps::Image pictureFor(int kind) {
   const int width = kind == kL || kind == kR ? 176 : 128;
+  if (kind != kPadHighlight && padPrompts()) {
+    return padPictureFor(kind, width);
+  }
   if (kind == kPadHighlight) {
     keycaps::Image none;  // the cluster has no arm to light: nothing
     none.width = none.height = 8;
@@ -442,19 +455,106 @@ std::string cardFooter() {
   return std::string{lean} + " Layout and keys: Settings (F1), Controls.";
 }
 
+// --- The controller's card: a GameCube layout's jobs on the controller in use. ---
+
+// The game's five layouts (Config_1 to Config_5: MOH Sharpshooter, Classic MOH, Easy Melee, Easy Reload, Classic
+// MOH Plus), as ConfigGC.cpp's CopyDefaultConfig sets them and SetupButtonsForGame adds the control pad's left
+// (CENTER VIEW) and right (CALL HQ); sniper zoom is the pad's up and down while aiming. The jobs are named as the
+// layout pictures name them.
+struct PadRow {
+  int glyph;  // padglyphs::Glyph
+  int lit;    // the D-pad's arm, or keycaps::kNoArrow
+  const char* label;
+};
+std::vector<PadRow> padLayout(int layout) {
+  using namespace padglyphs;
+  constexpr int no = keycaps::kNoArrow;
+  const bool classic = layout == 2;
+  std::vector<PadRow> rows;
+  rows.push_back({kLeftStick, no, classic || layout == 5 ? "MOVE/TURN" : "MOVE/STRAFE"});
+  rows.push_back({kRightStick, no, classic ? "LOOK" : layout == 5 ? "LOOK/STRAFE" : "LOOK/TURN"});
+  if (classic) {
+    rows.push_back({kSouth, no, "FIRE"});
+    rows.push_back({kRightShoulder, no, "AIM/LOOK"});
+    rows.push_back({kLeftTrigger, no, "STRAFE LEFT"});
+    rows.push_back({kRightTrigger, no, "STRAFE RIGHT"});
+    rows.push_back({kNorth, no, "JUMP"});
+    rows.push_back({kWest, no, "MELEE ATTACK"});
+    rows.push_back({kEast, no, "RELOAD/ACTION"});
+    rows.push_back({kDPad, keycaps::kUp, "NEXT WEAPON (Aim: zoom)"});
+    rows.push_back({kDPad, keycaps::kDown, "CROUCH (Aim: zoom)"});
+  } else {
+    rows.push_back({kRightTrigger, no, "FIRE"});
+    rows.push_back({kLeftTrigger, no, "AIM"});
+    rows.push_back({kNorth, no, "JUMP"});
+    rows.push_back({kWest, no, "CROUCH"});
+    rows.push_back({kSouth, no, layout == 3 ? "MELEE ATTACK" : layout == 4 ? "RELOAD" : "ACTION"});
+    rows.push_back({kEast, no, layout == 3 || layout == 4 ? "ACTION" : "MELEE ATTACK"});
+    rows.push_back({kRightShoulder, no, layout == 4 ? "MELEE ATTACK" : "RELOAD"});
+    rows.push_back({kDPad, keycaps::kDown, "NEXT WEAPON (Aim: zoom)"});
+    rows.push_back({kDPad, keycaps::kUp, "PREV. WEAPON (Aim: zoom)"});
+  }
+  rows.push_back({kDPad, keycaps::kLeft, "CENTER VIEW"});
+  rows.push_back({kDPad, keycaps::kRight, "CALL HQ"});
+  rows.push_back({kStart, no, "PAUSE"});
+  rows.push_back({kBack, no, "SETTINGS"});
+  return rows;
+}
+
+std::vector<pages::CardRow> padCardRows(int layout) {
+  std::vector<pages::CardRow> rows;
+  for (const PadRow& row : padLayout(layout)) {
+    const auto glyph = static_cast<padglyphs::Glyph>(row.glyph);
+    const int width = padglyphs::wide(glyph) ? pages::kCardKeyHeight * 3 / 2 : pages::kCardKeyHeight;
+    rows.push_back({padglyphs::draw(padFamily(), glyph, width, pages::kCardKeyHeight, row.lit), row.label});
+  }
+  return rows;
+}
+
+std::string padCardHeading() {
+  switch (padFamily()) {
+  case PadFamily::PlayStation:
+    return "PLAYSTATION CONTROLLER";
+  case PadFamily::Nintendo:
+    return "NINTENDO CONTROLLER";
+  default:
+    return "XBOX CONTROLLER";
+  }
+}
+
+std::string padCardFooter() {
+  return "The game's layout on your controller. " + padglyphs::name(padFamily(), padglyphs::kBack) +
+         " opens the settings.";
+}
+
+// The layout number in a picture's name: Config_3 -> 3 (1 if there's none).
+int layoutNumber(std::string_view base) {
+  return base.size() == 8 && base[7] >= '1' && base[7] <= '5' ? base[7] - '0' : 1;
+}
+
+// A journal page or layout picture, as the prompts are now; false if it can't be made.
+bool drawPage(bool journal, int layout, const keycaps::Image& page, keycaps::Image* out) {
+  const bool pad = padPrompts();
+  if (journal) {
+    return pad ? pages::journalPage(page, kPadInput + padglyphs::kSouth, kPadInput + padglyphs::kEast, inputPicture,
+                                    wideCap, out)
+               : pages::journalPage(page, firstInput("accept", false), firstInput("back", false), inputPicture,
+                                    wideCap, out);
+  }
+  return pad ? pages::layoutPage(page, padCardRows(layout), padCardHeading(), padCardFooter(), out)
+             : pages::layoutPage(page, cardRows(), cardHeading(), cardFooter(), out);
+}
+
+std::unordered_map<const void*, int> g_layoutNumbers;  // game thread: the layout pictures' numbers
+
 // The picture for a journal page or layout, as the prompts are now; null if it can't be made.
-std::unique_ptr<Texture> makePage(int kind, const ShapeFile& file) {
+std::unique_ptr<Texture> makePage(int kind, int layout, const ShapeFile& file) {
   keycaps::Image page;
   if (file.data == nullptr || !pages::decodeShape(file.data, file.size, &page)) {
     return nullptr;
   }
   keycaps::Image out;
-  const bool made =
-      kind == kJournal
-          ? pages::journalPage(page, firstInput("accept", false), firstInput("back", false), inputPicture, wideCap,
-                               &out)
-          : pages::layoutPage(page, cardRows(), cardHeading(), cardFooter(), &out);
-  return made ? textureOf(std::move(out)) : nullptr;
+  return drawPage(kind == kJournal, layout, page, &out) ? textureOf(std::move(out)) : nullptr;
 }
 
 // "data\MOHFL_exports\X_button.gsh" -> "X_button".
@@ -543,6 +643,37 @@ std::string substitute(const std::string& text) {
   return out == text ? std::string() : out;
 }
 
+// The text with the GameCube's buttons named as the controller's (Aurora puts them by position: the GameCube's A is
+// the bottom face button, which a Nintendo pad calls B). The jobs' names (ACTION, FIRE) stay.
+std::string padSubstitute(const std::string& text) {
+  if (text.find("Button") == std::string::npos && text.find("Control Pad") == std::string::npos &&
+      text.find("START") == std::string::npos && text.find("press the") == std::string::npos) {
+    return {};
+  }
+  using namespace padglyphs;
+  const PadFamily family = padFamily();
+  std::string out = text;
+  // Through markers, so Nintendo's A and B can trade places.
+  replaceAll(out, "A Button", "\x01");
+  replaceAll(out, "B Button", "\x02");
+  replaceAll(out, "\x01", name(family, kSouth) + " Button");
+  replaceAll(out, "\x02", name(family, kEast) + " Button");
+  replaceAll(out, "+Control Pad", "D-pad");
+  replaceAll(out, "Control Pad", "D-pad");
+  std::string start = name(family, kStart);
+  for (char& c : start) {
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  }
+  replaceAll(out, "Press START", "Press " + start);
+  // "... press the A" with "Button to continue" on the next line (the memory card messages).
+  for (const auto& [ending, glyph] : {std::pair{std::string_view{"press the A"}, kSouth}, {"press the B", kEast}}) {
+    if (out.size() >= ending.size() && out.compare(out.size() - ending.size(), ending.size(), ending) == 0) {
+      out.replace(out.size() - ending.size(), ending.size(), "press the " + name(family, glyph));
+    }
+  }
+  return out == text ? std::string() : out;
+}
+
 void refresh() {
   const unsigned now = version();
   if (g_textsVersion != now) {
@@ -578,12 +709,7 @@ const char* promptStyleName(PromptStyle style) {
   }
 }
 
-void initPrompts(PromptStyle style, bool watch) {
-  g_style = style;
-  if (watch) {
-    SDL_AddEventWatch(watchDevices, nullptr);
-  }
-}
+void initPrompts(PromptStyle style) { g_style = style; }
 
 // After an in-place restart every GX texture object the prompts made is stale: aurora_reboot_gx starts the texture
 // object ids again and clears Aurora's texture caches, so an old object's id now names one of the new program's
@@ -592,6 +718,7 @@ void initPrompts(PromptStyle style, bool watch) {
 void rebootPrompts() {
   g_sprites.clear();
   g_files.clear();
+  g_layoutNumbers.clear();
   g_pages.clear();
   g_retired.clear();
   g_textures.fill(nullptr);
@@ -615,7 +742,7 @@ bool keyboardPrompts() {
   case PromptStyle::GameCube:
     return false;
   default:
-    return !g_controllerUsed.load();
+    return !padInUse();
   }
 }
 
@@ -644,7 +771,9 @@ void writePromptPictures(const std::string& dir) {
   }
 }
 
-std::string promptTextFor(const std::string& text) { return substitute(text); }
+std::string promptTextFor(const std::string& text) {
+  return keyboardPrompts() ? substitute(text) : padPrompts() ? padSubstitute(text) : std::string();
+}
 
 bool writePagePicture(const std::string& shapeFile, const std::string& png) {
   std::ifstream in(shapeFile, std::ios::binary);
@@ -655,10 +784,7 @@ bool writePagePicture(const std::string& shapeFile, const std::string& png) {
   if (!pages::decodeShape(data.data(), data.size(), &page)) {
     return false;
   }
-  const bool made = journal ? pages::journalPage(page, firstInput("accept", false), firstInput("back", false),
-                                                 inputPicture, wideCap, &out)
-                            : pages::layoutPage(page, cardRows(), cardHeading(), cardFooter(), &out);
-  if (!made) {
+  if (!drawPage(journal, layoutNumber(base), page, &out)) {
     return false;
   }
   const std::vector<uint8_t> bytes = keycaps::encodePng(out);
@@ -693,6 +819,7 @@ extern "C" void pcPromptSprite(const void* sprite, const char* name) {
   // layouts', whose jobs the screen writes over it).
   if (base.size() == 8 && base.rfind("Config_", 0) == 0 && base[7] >= '1' && base[7] <= '5') {
     g_sprites[sprite] = kLayoutPage;
+    g_layoutNumbers[sprite] = layoutNumber(base);
     return;
   }
   // The controller layout pictures: Config_6 (and its headers), Contr_1 to Contr_6d.
@@ -715,6 +842,7 @@ extern "C" void pcPromptSpriteFile(const void* sprite, const void* file, int siz
 extern "C" void pcPromptSpriteGone(const void* sprite) {
   g_sprites.erase(sprite);
   g_files.erase(sprite);
+  g_layoutNumbers.erase(sprite);
   const auto page = g_pages.find(sprite);
   if (page != g_pages.end()) {
     retire(std::move(page->second.texture));
@@ -734,7 +862,7 @@ extern "C" void pcPromptSpriteLoad(const void* sprite) {
     g_controllerScreenMs = std::max<uint64_t>(1, SDL_GetTicks());
     return;
   }
-  if (!keyboardPrompts()) {
+  if (!keyboardPrompts() && !padPrompts()) {
     return;
   }
   const unsigned now = version();
@@ -743,7 +871,10 @@ extern "C" void pcPromptSpriteLoad(const void* sprite) {
     if (page.version != now) {
       retire(std::move(page.texture));
       const auto file = g_files.find(sprite);
-      page.texture = file == g_files.end() ? nullptr : makePage(found->second, file->second);
+      const auto number = g_layoutNumbers.find(sprite);
+      page.texture = file == g_files.end() ? nullptr
+                                           : makePage(found->second, number == g_layoutNumbers.end() ? 1 : number->second,
+                                                      file->second);
       page.version = now;
     }
     if (page.texture) {
@@ -770,7 +901,8 @@ extern "C" void pcPromptSetAlign(float align) { g_align = align; }
 extern "C" float pcPromptAlign(void) { return g_align; }
 
 extern "C" const char* pcPromptText(const char* text) {
-  if (text == nullptr || !keyboardPrompts()) {
+  const bool pad = text != nullptr && padPrompts();
+  if (text == nullptr || (!keyboardPrompts() && !pad)) {
     return nullptr;
   }
   refresh();
@@ -779,7 +911,7 @@ extern "C" const char* pcPromptText(const char* text) {
     if (g_texts.size() > 1024) {
       g_texts.clear();
     }
-    found = g_texts.emplace(text, substitute(text)).first;
+    found = g_texts.emplace(text, pad ? padSubstitute(text) : substitute(text)).first;
   }
   return found->second.empty() ? nullptr : found->second.c_str();
 }

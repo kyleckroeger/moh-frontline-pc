@@ -43,6 +43,8 @@ ImTextureID overlayTexture(int width, int height, const unsigned char* rgba);
 
 // Opens the overlay at the next game frame, as F1 does (the pause screen's SETTINGS item).
 void openOverlay();
+// Opens it, or closes it if open, as F1 does (a controller's Back button: pad_devices.hpp).
+void toggleOverlay();
 
 // The frame rate in the top right corner (Video, Show frame rate): the frames presented in the last second.
 void setFpsCounter(bool on);

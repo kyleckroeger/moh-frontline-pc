@@ -8,6 +8,8 @@
 #include "../keycaps.hpp"
 #include "../loading_text.hpp"
 #include "../mission_names.hpp"
+#include "../pad_devices.hpp"
+#include "../pad_glyphs.hpp"
 #include "../prompts.hpp"
 #include "../screen_skip.hpp"
 
@@ -17,6 +19,7 @@
 #include "../settings.hpp"
 #include "../user_settings.hpp"
 
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_mouse.h>
 
 #include <cstdio>
@@ -537,6 +540,64 @@ TEST_NAMED(prompt_text, "prompts.text_names_the_bound_keys") {
   pc::resetBindings();
 }
 
+TEST_NAMED(pad_prompts, "prompts.follow_the_controller_in_use") {
+  const std::filesystem::path dir = freshDir("pad_prompts");
+  pc::loadBindings(dir.string());
+  pc::setPromptStyle(pc::PromptStyle::Automatic);
+  pc::setPadButtons(pc::PadButtons::Automatic);
+  // The keyboard's keys until a controller is used.
+  CHECK(pc::keyboardPrompts());
+  CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string("Press Enter to continue."));
+  const unsigned before = pc::padDevicesVersion();
+  pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_XBOXONE);
+  CHECK(!pc::keyboardPrompts());
+  CHECK(pc::padDevicesVersion() != before);  // the pictures are made again
+  CHECK(pc::padFamily() == pc::PadFamily::Xbox);
+  CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string());  // an Xbox pad's A is A
+  CHECK_EQ(pc::promptTextFor("Press START to View Objectives"), std::string("Press MENU to View Objectives"));
+  CHECK_EQ(pc::promptTextFor("Press ACTION to Open Door"), std::string());  // the layout's job stays
+  CHECK_EQ(pc::promptTextFor("Press +Control Pad Right to call HQ for hints"),
+           std::string("Press D-pad Right to call HQ for hints"));
+  pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_PS5);
+  CHECK(pc::padFamily() == pc::PadFamily::PlayStation);
+  CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string("Press the Cross Button to continue."));
+  CHECK_EQ(pc::promptTextFor("B Button to delete this file."), std::string("Circle Button to delete this file."));
+  CHECK_EQ(pc::promptTextFor("Please insert a Memory Card or press the A"),
+           std::string("Please insert a Memory Card or press the Cross"));
+  // A Nintendo pad's bottom button, the GameCube's A, is labelled B, and the right one A.
+  pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO);
+  CHECK_EQ(pc::promptTextFor("Press the A Button, or the B Button."),
+           std::string("Press the B Button, or the A Button."));
+  // The setting overrides the controller's kind; GameCube is the game's own text.
+  pc::setPadButtons(pc::PadButtons::GameCube);
+  CHECK(pc::padFamily() == pc::PadFamily::GameCube);
+  CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string());
+  pc::setPadButtons(pc::PadButtons::Automatic);
+  // The keyboard again.
+  pc::notePadEventForTest(false, 0);
+  CHECK(pc::keyboardPrompts());
+  CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string("Press Enter to continue."));
+  // The pictures: every button of every kind, at the prompts' sizes, drawn and not empty.
+  for (const pc::PadFamily family : {pc::PadFamily::Xbox, pc::PadFamily::PlayStation, pc::PadFamily::Nintendo}) {
+    for (int glyph = 0; glyph < pc::padglyphs::kGlyphs; ++glyph) {
+      const auto g = static_cast<pc::padglyphs::Glyph>(glyph);
+      const pc::keycaps::Image image = pc::padglyphs::draw(family, g, pc::padglyphs::wide(g) ? 176 : 128, 128);
+      CHECK(image.width > 0 && image.rgba.size() == static_cast<size_t>(image.width) * image.height * 4);
+      size_t opaque = 0;
+      for (size_t i = 3; i < image.rgba.size(); i += 4) {
+        opaque += image.rgba[i] > 128;
+      }
+      CHECK(opaque > image.rgba.size() / 4 / 8);
+    }
+  }
+  bool known = false;
+  pc::PadButtons buttons;
+  known = pc::parsePadButtons("playstation", &buttons);
+  CHECK(known && buttons == pc::PadButtons::PlayStation);
+  CHECK(!pc::parsePadButtons("ps2", &buttons));
+  pc::resetBindings();
+}
+
 TEST_NAMED(page_prompts, "prompts.journal_buttons_painted_over") {
   // A page as the journal's are: paper, with the round A (teal) and B (red) buttons where every page has them.
   pc::keycaps::Image page;
@@ -722,6 +783,17 @@ int main(int argc, char** argv) {
     argc -= 3;
     argv += 3;
   }
+  if (argc >= 3 && std::string(argv[1]) == "--pad") {  // KIND: the pictures below as that controller shows them
+    pc::PadButtons buttons;
+    if (!pc::parsePadButtons(argv[2], &buttons)) {
+      std::fprintf(stderr, "--pad: xbox, playstation, nintendo or gamecube, not %s\n", argv[2]);
+      return 1;
+    }
+    pc::setPadButtons(buttons);
+    pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_XBOXONE);
+    argc -= 2;
+    argv += 2;
+  }
   if (argc >= 2 && std::string(argv[1]) == "--typewriter") {  // the pictures below with typewriter keys
     pc::keycaps::setStyle(pc::keycaps::Style::Typewriter);
     --argc;
@@ -774,6 +846,50 @@ int main(int argc, char** argv) {
     for (const auto* row : {&row1, &row2, &row3}) {
       int x = gap;
       for (const Image& i : *row) {
+        blit(sheet, i, x, y);
+        x += i.width + gap;
+      }
+      y += size + gap;
+    }
+    const std::vector<uint8_t> bytes = encodePng(sheet);
+    std::ofstream file(argv[2], std::ios::binary);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return file ? 0 : 1;
+  }
+  if (argc == 3 && std::string(argv[1]) == "--pad-sheet") {  // FILE.png: every controller button, a row a kind
+    using namespace pc::keycaps;
+    const int size = 64, gap = 10;
+    const pc::PadFamily families[] = {pc::PadFamily::Xbox, pc::PadFamily::PlayStation, pc::PadFamily::Nintendo};
+    std::vector<std::vector<Image>> rows;
+    for (const pc::PadFamily family : families) {
+      std::vector<Image> row;
+      for (int glyph = 0; glyph < pc::padglyphs::kGlyphs; ++glyph) {
+        const auto g = static_cast<pc::padglyphs::Glyph>(glyph);
+        row.push_back(pc::padglyphs::draw(family, g, pc::padglyphs::wide(g) ? size * 3 / 2 : size, size,
+                                          g == pc::padglyphs::kDPad ? kUp : kNoArrow));
+      }
+      rows.push_back(std::move(row));
+    }
+    Image sheet;
+    for (const auto& row : rows) {
+      int w = gap;
+      for (const Image& i : row) {
+        w += i.width + gap;
+      }
+      sheet.width = std::max(sheet.width, w);
+    }
+    sheet.height = gap + static_cast<int>(rows.size()) * (size + gap);
+    sheet.rgba.resize(static_cast<size_t>(sheet.width) * sheet.height * 4);
+    for (size_t i = 0; i < sheet.rgba.size(); i += 4) {  // the menus' paper
+      sheet.rgba[i] = 150;
+      sheet.rgba[i + 1] = 146;
+      sheet.rgba[i + 2] = 136;
+      sheet.rgba[i + 3] = 255;
+    }
+    int y = gap;
+    for (const auto& row : rows) {
+      int x = gap;
+      for (const Image& i : row) {
         blit(sheet, i, x, y);
         x += i.width + gap;
       }

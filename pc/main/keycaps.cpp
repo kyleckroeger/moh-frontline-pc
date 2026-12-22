@@ -316,6 +316,10 @@ void drawText(Canvas& c, const std::string& text, const Rect& box, float maxCap,
   }
 }
 
+Color labelColor(const Face& face, Color own) {
+  return face.tinted ? rgb(face.tint[0], face.tint[1], face.tint[2]) : own;
+}
+
 // Flat, worn colours: an old machine's keys are dull black with a plain nickel rim, not polished.
 constexpr Color kRimTop = rgb(150, 146, 134);
 constexpr Color kRimBottom = rgb(132, 128, 117);
@@ -342,7 +346,7 @@ void drawTypewriterKeyIn(Canvas& c, const Face& face, const Rect& box) {
               kTypeLabel);
   } else {
     g_typeLabels = true;
-    drawText(c, face.label, label, face.label.size() <= 2 ? 0.5f : 0.42f, kTypeLabel);
+    drawText(c, face.label, label, face.label.size() <= 2 ? 0.5f : 0.42f, labelColor(face, kTypeLabel));
     g_typeLabels = false;
   }
 }
@@ -410,7 +414,7 @@ void drawGameKeyIn(Canvas& c, const Face& face, const Rect& box) {
     }
   }
   const uint8_t* ink = face.lit ? g_art.litLabel : g_art.label;
-  const Color color = rgb(ink[0], ink[1], ink[2]);
+  const Color color = labelColor(face, rgb(ink[0], ink[1], ink[2]));
   const float face_ = g_art.face * h;  // the face's radius
   const float inset = half - face_ * 0.92f;
   const float insetX = w > h * 1.1f ? half - face_ + h * 0.1f : inset;  // a wide key: clear of its round ends
@@ -449,7 +453,7 @@ void drawKeyIn(Canvas& c, const Face& face, const Rect& box) {
   const Rect rim{top.x0 + radius * 0.4f, top.y0 + border * 0.6f, top.x1 - radius * 0.4f,
                  top.y0 + border * 0.6f + std::max(1.0f, size * 0.02f)};
   fillRounded(c, rim, (rim.y1 - rim.y0) * 0.5f, kRim, kRim);
-  const Color ink = face.lit ? kLitLabel : kLabel;
+  const Color ink = labelColor(face, face.lit ? kLitLabel : kLabel);
   const float padX = (top.x1 - top.x0) * 0.14f;
   const Rect label{top.x0 + padX, top.y0, top.x1 - padX, top.y1};
   if (face.arrow != kNoArrow) {

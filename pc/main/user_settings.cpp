@@ -103,9 +103,16 @@ std::vector<SettingInfo> makeInfos() {
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
   add({.key = "button_prompts", .section = "Controls", .label = "Button prompts",
        .help = "What the menus and hints show for buttons. Automatic follows what you use: keys while you use the "
-               "keyboard and mouse, the GameCube's buttons once you use a controller.",
+               "keyboard and mouse, the controller's buttons once you use a controller.",
        .type = SettingType::Choice,
        .choices = {{"auto", "Automatic"}, {"keyboard", "Keyboard and mouse"}, {"gamecube", "GameCube buttons"}},
+       .fallback = "auto"});
+  add({.key = "controller_buttons", .section = "Controls", .label = "Controller buttons",
+       .help = "Which buttons the prompts show while you use a controller. Automatic: your controller's own (Xbox, "
+               "PlayStation, Nintendo, or the GameCube's for a GameCube controller).",
+       .type = SettingType::Choice,
+       .choices = {{"auto", "Automatic"}, {"xbox", "Xbox"}, {"playstation", "PlayStation"}, {"nintendo", "Nintendo"},
+                   {"gamecube", "GameCube"}},
        .fallback = "auto"});
   add({.key = "keyboard_layout", .section = "Layout", .label = "Keyboard layout",
        .help = "What strafing while aiming does. Classic: as on the GameCube, it leans round a corner, the player "

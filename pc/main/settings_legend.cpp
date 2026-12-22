@@ -3,6 +3,9 @@
 #include "game_keys.hpp"
 #include "keycaps.hpp"
 #include "loading_text.hpp"
+#include "pad_devices.hpp"
+#include "pad_glyphs.hpp"
+#include "prompts.hpp"
 #include "pause_settings.hpp"
 #include "settings_overlay.hpp"
 
@@ -14,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -40,9 +44,8 @@ GameFont g_font;
 bool g_loaded = false;
 ImTextureID g_fontTexture{};
 bool g_fontMade = false;
-ImTextureID g_keyTexture{};
-bool g_keyMade = false;
-keycaps::Style g_keyStyle{};
+// The key's pictures, made once each: F1, or a controller's Back, for each key style.
+std::map<std::pair<int, int>, ImTextureID> g_keyTextures;
 
 // Where the hint was last drawn, for clicks (game thread): its key's picture and its word, and when.
 std::mutex g_areaLock;
@@ -172,7 +175,10 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
                          : MenuRect{};
     g_areaDrawn = std::chrono::steady_clock::now();
   }
-  if (!place.shown) {
+  // With a controller in use the key is its Back button, which opens the settings too: a controller without one (the
+  // GameCube's) gets no hint.
+  const bool keys = keyboardPrompts();
+  if (!place.shown || (!keys && !padHasBack())) {
     return;
   }
   // The game's 640x448 in the window: the largest centred rectangle of its shape.
@@ -181,15 +187,16 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
   const auto at = [&](float x, float y) { return ImVec2(left + x * scale, top + y * scale); };
   // The key: the prompts' picture of F1, as the legends' key pictures are drawn (keycaps.hpp makes the same 128 square
   // the prompts give the game).
-  if (!g_keyMade || g_keyStyle != keycaps::style()) {
+  const std::pair<int, int> which{keys ? -1 : static_cast<int>(padFamily()), static_cast<int>(keycaps::style())};
+  auto texture = g_keyTextures.find(which);
+  if (texture == g_keyTextures.end()) {
     keycaps::Face face;
     face.label = "F1";
-    const keycaps::Image image = keycaps::drawKey(face, 128, 128);
-    g_keyTexture = overlayTexture(image.width, image.height, image.rgba.data());
-    g_keyMade = true;
-    g_keyStyle = keycaps::style();
+    const keycaps::Image image =
+        keys ? keycaps::drawKey(face, 128, 128) : padglyphs::draw(padFamily(), padglyphs::kBack, 128, 128);
+    texture = g_keyTextures.emplace(which, overlayTexture(image.width, image.height, image.rgba.data())).first;
   }
-  list->AddImage(g_keyTexture, at(place.key.x0, place.key.y0), at(place.key.x1, place.key.y1));
+  list->AddImage(texture->second, at(place.key.x0, place.key.y0), at(place.key.x1, place.key.y1));
   // The text in the legends' colour, as the game's font draws it (font.cpp): the studio's colour (0-255) doubled
   // into the vertex colour, its alpha halved then doubled, and the result doubled again (TEV scale 2), each clamped.
   const auto channel = [](float c, bool alpha) {

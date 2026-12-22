@@ -30,6 +30,8 @@ struct Face {
   std::string label;
   int arrow = kNoArrow;
   bool lit = false;
+  bool tinted = false;  // the label in `tint` (a controller's coloured letters), not the style's own colour
+  uint8_t tint[3]{};
 };
 
 // A single key filling the image.

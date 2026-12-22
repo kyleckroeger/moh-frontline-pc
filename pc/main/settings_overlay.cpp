@@ -1210,6 +1210,8 @@ void openOverlay() {
   }
 }
 
+void toggleOverlay() { g_toggle = true; }
+
 void setFpsCounter(bool on) { g_fpsCounter.store(on, std::memory_order_relaxed); }
 
 bool addOverlayScript(int frame, const std::string& action) {

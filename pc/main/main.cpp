@@ -30,6 +30,7 @@
 #include "game_keys.hpp"
 #include "loading_text.hpp"
 #include "mission_names.hpp"
+#include "pad_devices.hpp"
 #include "prompts.hpp"
 #include "screen_skip.hpp"
 
@@ -163,6 +164,7 @@ void pumpEvents() {
     }
   }
   pc::updateKeyboardPad(g_frames);
+  pc::updatePadDevices(g_frames, g_window);
   pc::updateMouseCapture();
   pc::updateWindow();
   // Alt+Enter changes full screen too: the settings show it.
@@ -470,6 +472,11 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setKeyboardLayout(layout, true);
   } else if (key == "crouch_mode") {
     pc::setCrouchHold(value == "hold");
+  } else if (key == "controller_buttons") {
+    pc::PadButtons buttons;
+    if (pc::parsePadButtons(value, &buttons)) {
+      pc::setPadButtons(buttons);
+    }
   } else if (key == "button_prompts") {
     pc::PromptStyle style;
     if (pc::parsePromptStyle(value, &style)) {
@@ -782,7 +789,15 @@ int main(int argc, char** argv) {
   pc::loadSettingsLegendFont();  // the menus' F1 SETTINGS legend (settings_legend.hpp)
   pc::initLoadingTextDump(g_options.dumpDir, g_options.dumpEvery);
   pc::loadMissionNames();  // the level select's names, in the game's words (mission_names.hpp)
-  pc::initPrompts(prompts, !g_options.headless && !scripted && !pc::scriptedInput());
+  pc::initPrompts(prompts);
+  {
+    pc::PadButtons buttons = pc::PadButtons::Automatic;
+    pc::parsePadButtons(model.get("controller_buttons"), &buttons);
+    pc::setPadButtons(buttons);
+  }
+  // A test run's inputs are the keyboard's, unless its script plugs in a virtual controller.
+  pc::initPadDevices((!g_options.headless && !scripted && !pc::scriptedInput()) || pc::padScripted(),
+                     pc::toggleOverlay);
   // What runs where the command line overrode settings.ini: settings that need a restart show it only when
   // settings.ini has something else.
   const auto onOff = [](bool on) { return std::string(on ? "on" : "off"); };

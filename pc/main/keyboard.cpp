@@ -4,6 +4,7 @@
 #include "bindings.hpp"
 #include "menu_mouse.hpp"
 #include "mouse.hpp"
+#include "pad_devices.hpp"
 
 #include <dolphin/pad.h>
 
@@ -132,12 +133,17 @@ bool setScriptedPresses(const std::string& list) {
     if (*rest != ':') {
       return false;
     }
+    if (addPadScript(static_cast<int>(frame), frames, rest + 1)) {  // the virtual controller's (pad_devices.hpp)
+      continue;
+    }
     if (parseMouseMove(rest + 1, static_cast<int>(frame))) {
+      noteScriptedKeyboard(static_cast<int>(frame));
       g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0, 0});  // scripted from here on: the keyboard is replaced
       continue;
     }
     const std::string what = rest + 1;
     if (parsePointer(what, static_cast<int>(frame))) {
+      noteScriptedKeyboard(static_cast<int>(frame));
       g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0, 0});
       continue;
     }
@@ -151,6 +157,7 @@ bool setScriptedPresses(const std::string& list) {
       if (!addScriptedKey(static_cast<int>(frame), frames, what.substr(4))) {
         return false;
       }
+      noteScriptedKeyboard(static_cast<int>(frame));
       g_presses.push_back({static_cast<int>(frame), 0, 0, 0, 0, 0, 0});
       continue;
     }
@@ -200,7 +207,20 @@ void updateKeyboardPad(int frame) {
     pad.triggerLeft = (pad.button & PAD_TRIGGER_L) ? 255 : 0;
     pad.triggerRight = (pad.button & PAD_TRIGGER_R) ? 255 : 0;
     pad.err = PAD_ERR_NONE;
+    // A test's virtual controller (pad_devices.hpp) reaches the game while the script's own pad is idle.
+    if (virtualPadAttached() && pad.button == 0 && pad.stickX == 0 && pad.stickY == 0 && pad.substickX == 0 &&
+        pad.substickY == 0 && !overlayOpen()) {
+      PADClearVirtualStatus(0);
+      return;
+    }
     PADSetVirtualStatus(0, &pad);
+    return;
+  }
+  if (PADCount() != 0 && overlayOpen()) {
+    // The settings are open (the controller's Back, or F1): the controller works them, not the game.
+    PADStatus idle{};
+    idle.err = PAD_ERR_NONE;
+    PADSetVirtualStatus(0, &idle);
     return;
   }
   if (PADCount() != 0) {
