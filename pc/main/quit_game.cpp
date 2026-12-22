@@ -2,6 +2,7 @@
 
 #include "quit_game.hpp"
 
+#include "game_layer.hpp"
 #include "menu_mouse.hpp"
 #include "pause_settings.hpp"
 #include "settings_legend.hpp"
@@ -150,7 +151,7 @@ void drawQuitConfirm(ImDrawList* list, float width, float height) {
   if (!g_open.load()) {
     return;
   }
-  list->AddRectFilled(ImVec2(0, 0), ImVec2(width, height), IM_COL32(0, 0, 0, 170));
+  list->AddRectFilled(kLayerAllMin, kLayerAllMax, IM_COL32(0, 0, 0, 170));  // the whole picture, the bars' sides too
   // The game's 640x448 in the window: the largest centred rectangle of its shape, as the menus are drawn.
   const float unit = std::min(width / kGameWidth, height / kGameHeight);
   const float left = 0.5f * (width - kGameWidth * unit), top = 0.5f * (height - kGameHeight * unit);

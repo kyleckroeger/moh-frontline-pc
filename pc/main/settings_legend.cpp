@@ -6,6 +6,7 @@
 #include "pause_settings.hpp"
 #include "settings_overlay.hpp"
 
+#include <aurora/imgui.h>
 #include <imgui.h>
 #include <pc/input.h>
 
@@ -69,7 +70,7 @@ bool overlaps(const MenuRect& a, const MenuRect& b) {
 bool loadSettingsLegendFont() {
   std::vector<uint8_t> bytes;
   if (!readShellFile(kFontFile, &bytes) || !parseGameFont(bytes.data(), bytes.size(), &g_font)) {
-    std::fprintf(stderr, "settings hint: %s couldn't be read from shell.viv: the hint is typed in the overlay's font\n",
+    std::fprintf(stderr, "settings hint: %s couldn't be read from shell.viv: no F1 SETTINGS legend\n",
                  kFontFile);
     return false;
   }
@@ -139,18 +140,16 @@ SettingsLegendPlace placeSettingsLegend(const MenuLayout& layout, float textWidt
 
 void drawSettingsLegend(ImDrawList* list, float width, float height) {
   const MenuLayout layout = menuLayout();
-  float textWidth = 0.0f, textHeight = 13.0f;
+  float textWidth = 0.0f, textHeight = 0.0f;
   std::vector<PlacedGlyph> glyphs;
-  if (g_loaded) {
+  if (g_loaded) {  // (without the legends' font, which the disc has, no legend: loadSettingsLegendFont says so)
     glyphs = layoutText(g_font, kText, &textWidth);
-    textHeight = 0.0f;
     for (const PlacedGlyph& p : glyphs) {
       textHeight = std::max(textHeight, p.y + g_font.glyphs[p.code].height);
     }
-  } else {
-    textWidth = ImGui::CalcTextSize(kText).x * kGameHeight / std::max(1.0f, height);
   }
-  const SettingsLegendPlace place = placeSettingsLegend(layout, textWidth, textHeight);
+  SettingsLegendPlace place = placeSettingsLegend(layout, textWidth, textHeight);
+  place.shown = place.shown && g_loaded;
   if (g_log) {
     static std::string last;
     char line[160];
@@ -186,7 +185,8 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
     keycaps::Face face;
     face.label = "F1";
     const keycaps::Image image = keycaps::drawKey(face, 128, 128);
-    g_keyTexture = overlayTexture(image.width, image.height, image.rgba.data());
+    g_keyTexture = aurora_imgui_add_texture(static_cast<uint32_t>(image.width), static_cast<uint32_t>(image.height),
+                                            image.rgba.data());
     g_keyMade = true;
     g_keyStyle = keycaps::style();
   }
@@ -197,14 +197,12 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
     const float vertex = std::clamp(alpha ? std::floor(c * 0.5f) * 2.0f : c * 2.0f, 0.0f, 255.0f) / 255.0f;
     return std::min(1.0f, vertex * 2.0f);
   };
-  const ImU32 color = ImGui::GetColorU32(ImVec4(channel(place.color[0], false), channel(place.color[1], false),
-                                                channel(place.color[2], false), channel(place.color[3], true)));
-  if (!g_loaded) {
-    list->AddText(at(place.textX, place.textY), color, kText);
-    return;
-  }
+  const ImU32 color = ImGui::ColorConvertFloat4ToU32(ImVec4(channel(place.color[0], false),
+                                                           channel(place.color[1], false),
+                                                           channel(place.color[2], false), channel(place.color[3], true)));
   if (!g_fontMade) {
-    g_fontTexture = overlayTexture(g_font.width, g_font.height, g_font.rgba.data());
+    g_fontTexture = aurora_imgui_add_texture(static_cast<uint32_t>(g_font.width), static_cast<uint32_t>(g_font.height),
+                                             g_font.rgba.data());
     g_fontMade = true;
   }
   const float iw = 1.0f / g_font.width, ih = 1.0f / g_font.height;
@@ -235,12 +233,12 @@ void legendTextSize(const char* text, float size, float* width, float* height) {
 }
 
 void drawLegendText(ImDrawList* list, const char* text, float size, float x, float y, float unit, unsigned color) {
-  if (!g_loaded) {
-    list->AddText(nullptr, 13.0f * size * unit, ImVec2(x, y), color, text);
+  if (!g_loaded) {  // (no font: no text; loadSettingsLegendFont says so)
     return;
   }
   if (!g_fontMade) {
-    g_fontTexture = overlayTexture(g_font.width, g_font.height, g_font.rgba.data());
+    g_fontTexture = aurora_imgui_add_texture(static_cast<uint32_t>(g_font.width), static_cast<uint32_t>(g_font.height),
+                                             g_font.rgba.data());
     g_fontMade = true;
   }
   float width = 0.0f;

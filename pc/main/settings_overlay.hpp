@@ -31,6 +31,8 @@ void initOverlay(SDL_Window* window, const OverlayOptions& options);
 
 // Game thread, once per game frame between aurora_begin_frame and aurora_end_frame.
 void overlayFrame(int frame);
+// After overlayFrame: the F1 SETTINGS legend and the quit question, into the game's picture (game_layer.hpp).
+void drawGameLayerItems();
 
 // For --ui-dump: the dumped game frame, to draw the overlay over (frame_dump.cpp).
 void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, unsigned height);

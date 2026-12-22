@@ -453,7 +453,9 @@ The picture is scaled to the window, never stretched: a smaller one with sharp b
 - **Brightness** (0.5 to 2, 1 the game's own): a gamma, so black and white stay where they are.
 - **Look**, with **Look strength**: **Newsreel**, black and white in the intro movies' neutral grey (measured from their frames: no tint, the blacks a little lifted), film grain, a dark edge, a flickering exposure, scratches and dust; **1940s print**, warm, faded colour; **War film**, drained, slightly cold colour, hard contrast and crushed blacks, with grain; **Vivid**, a touch more colour and contrast; **TV (2002)**, the GameCube on a TV of its day: the game's 448 scan lines, a horizontal blur and the deflicker filter. The film effects change 24 times a second. A look covers the whole picture, menus and HUD too: the HUD is drawn into the same frame.
 
-`--dump-presented` (for tests) makes `--dump-frames` and `--picture-updates` write the picture as presented to a window of `--window-size`'s size, all of this applied, instead of the game's frame.
+The port's pieces that look like the game's own (the menus' F1 SETTINGS legend, the main menu's QUIT THE GAME? question and the "Loading..." screen) are drawn into the game's picture too, at its resolution, before it is scaled and filtered, so at 640x448 they are as soft as the game's legends beside them and take the same deflicker, sharpening, brightness and look. They are drawn over a copy of the frame (`aurora_imgui_set_game_layer`), so the game's frame itself, and what it reads back or copies, stays as it was. The pause screen's SETTINGS item is the game's own text draw already. The settings overlay and the frame rate counter are the port's menus: they stay sharp, at the window's resolution.
+
+`--dump-presented` (for tests) makes `--dump-frames` and `--picture-updates` write the picture as presented to a window of `--window-size`'s size, all of this applied, instead of the game's frame (with the port's pieces above as drawn for the frame before: they are taken as a frame ends, after its picture is captured).
 
 ### Sound
 

@@ -30,7 +30,8 @@ struct QuitConfirmKeys {
 bool quitConfirmInput(int context, const QuitConfirmKeys& keys);
 bool quitConfirmOpen();
 
-// Draws the desk's question, if it's open, into `list` over everything, for a window `width` x `height`.
+// Draws the desk's question, if it's open, into `list` (the game layer, game_layer.hpp) for an area `width` x
+// `height` (the layer's 640x448), its dimming over the whole picture.
 void drawQuitConfirm(ImDrawList* list, float width, float height);
 
 }  // namespace pc

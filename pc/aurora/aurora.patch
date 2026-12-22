@@ -304,6 +304,23 @@ index 94504b1..995aa0a 100644
  
  #ifdef __cplusplus
  }
+diff --git a/include/aurora/imgui.h b/include/aurora/imgui.h
+index 77eba9a..82b7f3b 100644
+--- a/include/aurora/imgui.h
++++ b/include/aurora/imgui.h
+@@ -13,6 +13,12 @@ extern "C" {
+ 
+ ImTextureID aurora_imgui_add_texture(uint32_t width, uint32_t height, const void* rgba8);
+ 
++/* A draw list drawn into the game's picture, at its resolution, before the picture is scaled and filtered for the
++ * window (the present pass's filters apply to it as to the picture), for the next aurora_end_frame only. Its
++ * coordinates span an area width x height, fitted into the picture as large as fits, centred and in proportion.
++ * Copied at aurora_end_frame; nothing the game draws, reads back or copies changes. NULL: none. */
++void aurora_imgui_set_game_layer(const ImDrawList* list, float width, float height);
++
+ #ifdef __cplusplus
+ }
+ #endif
 diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
 index 60a64be..8ff48d4 100644
 --- a/include/dolphin/gx/GXAurora.h
@@ -417,7 +434,7 @@ index 60a64be..8ff48d4 100644
   * Sets the actual render viewport in native framebuffer coordinates.
   * Overrides the automatically scaled values set by the logical GXSetViewport.
 diff --git a/lib/aurora.cpp b/lib/aurora.cpp
-index 0806828..40c4e1c 100644
+index 0806828..2130f4a 100644
 --- a/lib/aurora.cpp
 +++ b/lib/aurora.cpp
 @@ -1,3 +1,4 @@
@@ -434,7 +451,15 @@ index 0806828..40c4e1c 100644
  void end_frame() noexcept {
    ZoneScoped;
  #ifdef AURORA_ENABLE_GX
-@@ -316,7 +319,9 @@ void end_frame() noexcept {
+@@ -303,6 +306,7 @@ void end_frame() noexcept {
+     drawData = imgui::freeze();
+     g_imguiFrame = false;
+   }
++  imgui::take_game_layer();
+   const auto efb = gfx::efb::applied_state();
+   wgpu::BindGroup rmlBindGroup;
+   bool rmlOverlay = false;
+@@ -316,7 +320,9 @@ void end_frame() noexcept {
      rmlOverlay = rmlFrame.overlay;
    }
  #endif
@@ -445,7 +470,7 @@ index 0806828..40c4e1c 100644
    gfx::end_frame([](wgpu::CommandEncoder& encoder, std::vector<gfx::AfterSubmitCallback> callbacks) {
      constexpr wgpu::CommandBufferDescriptor cmdBufDescriptor{.label = "Redraw command buffer"};
      const auto commands = encoder.Finish(&cmdBufDescriptor);
-@@ -361,6 +366,25 @@ void aurora_shutdown() { aurora::shutdown(); }
+@@ -361,6 +367,25 @@ void aurora_shutdown() { aurora::shutdown(); }
  const AuroraEvent* aurora_update() { return aurora::update(); }
  bool aurora_begin_frame() { return aurora::begin_frame(); }
  void aurora_end_frame() { aurora::end_frame(); }
@@ -471,7 +496,7 @@ index 0806828..40c4e1c 100644
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
  
-@@ -419,6 +443,21 @@ void aurora_set_resampler(AuroraSampler sampler) {
+@@ -419,6 +444,21 @@ void aurora_set_resampler(AuroraSampler sampler) {
    (void)sampler;
  #endif
  }
@@ -968,7 +993,7 @@ index c9da595..e736541 100644
    return system_time_to_ticks(aurora::time::wall_clock::now());
  }
 diff --git a/lib/gfx/encoding.cpp b/lib/gfx/encoding.cpp
-index 7f05dc6..94ebaed 100644
+index 7f05dc6..5f8a6af 100644
 --- a/lib/gfx/encoding.cpp
 +++ b/lib/gfx/encoding.cpp
 @@ -33,6 +33,7 @@ using webgpu::g_queue;
@@ -1005,7 +1030,54 @@ index 7f05dc6..94ebaed 100644
        pass.SetBindGroup(0, resources().staticBindGroup);
        pass.SetBindGroup(2, gx::g_emptyTextureBindGroup);
        if (hasViewport) {
-@@ -451,6 +458,8 @@ void encode_op(wgpu::CommandEncoder& cmd, FramePacket& frame, const FrameOp& op)
+@@ -416,6 +423,31 @@ void copy_staging_to_high_water(wgpu::CommandEncoder& cmd, FramePacket& frame, c
+ }
+ } // namespace
+ 
++namespace {
++// The game layer: the source copied into the composite as it is, then the layer drawn over it.
++void composite_game_layer(wgpu::CommandEncoder& cmd, const ResampleTask& task) {
++  const auto& size = task.composite.size;
++  const wgpu::RenderPassColorAttachment attachment{
++      .view = task.composite.view,
++      .loadOp = wgpu::LoadOp::Clear,
++      .storeOp = wgpu::StoreOp::Store,
++  };
++  const wgpu::RenderPassDescriptor passDesc{
++      .label = "Game layer render pass",
++      .colorAttachmentCount = 1,
++      .colorAttachments = &attachment,
++  };
++  const auto pass = cmd.BeginRenderPass(&passDesc);
++  pass.SetViewport(0.f, 0.f, static_cast<float>(size.width), static_cast<float>(size.height), 0.f, 1.f);
++  pass.SetScissorRect(0, 0, size.width, size.height);
++  pass.SetPipeline(webgpu::copy_pipeline(task.composite.format));
++  pass.SetBindGroup(0, webgpu::create_copy_bind_group(task.source));
++  pass.Draw(3);
++  imgui::render_game_layer(pass, task.layer, task.composite.format, size.width, size.height);
++  pass.End();
++}
++} // namespace
++
+ namespace detail {
+ void encode_op(wgpu::CommandEncoder& cmd, FramePacket& frame, const FrameOp& op) {
+   copy_staging_to_high_water(cmd, frame, op);
+@@ -443,14 +475,21 @@ void encode_op(wgpu::CommandEncoder& cmd, FramePacket& frame, const FrameOp& op)
+     break;
+   case FrameOpType::Resample:
+     if (op.resampleTask != nullptr) {
+-      const auto& [source, destination, uniformRange] = *op.resampleTask;
+-      webgpu::resample(cmd, source, destination, resources().uniformBuffer, uniformRange.offset);
++      const auto& task = *op.resampleTask;
++      if (task.layer && task.composite.view) {
++        composite_game_layer(cmd, task);
++        webgpu::resample(cmd, task.composite, task.destination, resources().uniformBuffer, task.uniformRange.offset);
++      } else {
++        webgpu::resample(cmd, task.source, task.destination, resources().uniformBuffer, task.uniformRange.offset);
++      }
+     }
+     break;
+   }
  }
  } // namespace detail
  
@@ -2131,10 +2203,29 @@ index 9e1152c..a1830eb 100644
 +                        float alpha) noexcept;
  } // namespace aurora::gfx
 diff --git a/lib/gfx/frame_packet.hpp b/lib/gfx/frame_packet.hpp
-index a49f144..bbe7f73 100644
+index a49f144..c672c5e 100644
 --- a/lib/gfx/frame_packet.hpp
 +++ b/lib/gfx/frame_packet.hpp
-@@ -208,6 +208,13 @@ struct FrameOp {
+@@ -5,6 +5,7 @@
+ #include "tex_palette_conv.hpp"
+ #include "texture.hpp"
+ #include "efb.hpp"
++#include "../imgui.hpp"
+ 
+ #include <array>
+ #include <cstddef>
+@@ -184,6 +185,10 @@ struct ResampleTask {
+   webgpu::TextureWithSampler source;
+   webgpu::TextureWithSampler destination;
+   Range uniformRange;
++  // aurora_imgui_set_game_layer's list, if any: drawn over a copy of the source (composite, the source's size)
++  // that is resampled instead.
++  imgui::DrawData layer;
++  webgpu::TextureWithSampler composite;
+ };
+ 
+ enum class FrameOpType : uint8_t {
+@@ -208,6 +213,13 @@ struct FrameOp {
  
  using RenderPassList = std::deque<RenderPass>;
  
@@ -2148,7 +2239,7 @@ index a49f144..bbe7f73 100644
  struct FramePacket {
    efb::State efb;
    RenderPassList renderPasses;
-@@ -233,6 +240,19 @@ struct FramePacket {
+@@ -233,6 +245,19 @@ struct FramePacket {
    size_t stagingBuffer = 0;
    StagingHighWater copied;
    AuroraStats stats{};
@@ -2510,7 +2601,7 @@ index ee960cb..3d7c3cb 100644
  bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
  
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..f5ae98d 100644
+index c2e51f5..8e79258 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
 @@ -1,5 +1,7 @@
@@ -2521,7 +2612,42 @@ index c2e51f5..f5ae98d 100644
  #include "encoding.hpp"
  #include "frame.hpp"
  #include "lru_cache.hpp"
-@@ -634,7 +636,7 @@ present::Request record_present(present::TargetSnapshot target, webgpu::TextureW
+@@ -576,6 +578,7 @@ struct PresentPool {
+   size_t used = 0;
+ };
+ std::array<PresentPool, FrameSlotCount> g_presentPools;
++std::array<PresentPool, FrameSlotCount> g_layerPools;  // the game layer's composites
+ 
+ webgpu::TextureWithSampler g_xfb;
+ 
+@@ -603,6 +606,26 @@ const webgpu::TextureWithSampler& acquire_xfb(uint32_t width, uint32_t height, w
+   return g_xfb;
+ }
+ 
++// The game layer (aurora_imgui_set_game_layer) for a resample of `source`: fitted to its size, with a composite
++// of that size (from this frame slot's pool) to draw it into. Nothing if there is no layer.
++void add_game_layer(ResampleTask& task) {
++  const auto width = task.source.size.width, height = task.source.size.height;
++  task.layer = imgui::game_layer(width, height);
++  if (!task.layer) {
++    return;
++  }
++  auto& pool = g_layerPools[g_recorder.frameSlot];
++  if (pool.used == pool.textures.size()) {
++    pool.textures.emplace_back();
++  }
++  auto& composite = pool.textures[pool.used++];
++  if (!composite.view || composite.size.width != width || composite.size.height != height ||
++      composite.format != color_format()) {
++    composite = webgpu::create_render_texture(width, height, false);
++  }
++  task.composite = composite;
++}
++
+ present::Request record_present(present::TargetSnapshot target, webgpu::TextureWithSampler source,
+                                 bool resample = true) {
+   auto& frame = current_frame_packet();
+@@ -634,13 +657,16 @@ present::Request record_present(present::TargetSnapshot target, webgpu::TextureW
      source.sampler = destination.sampler;
    }
  
@@ -2530,7 +2656,24 @@ index c2e51f5..f5ae98d 100644
    const auto taskIndex = static_cast<uint32_t>(frame.resampleTasks.size());
    frame.resampleTasks.push_back({
        .source = std::move(source),
-@@ -680,6 +682,16 @@ void begin_recording(FramePacket& packet, size_t frameSlot) {
+       .destination = destination,
+       .uniformRange = uniform,
+   });
++  if (target.id == xfb_target() || target.id == frame.efb.xfb.id) {
++    add_game_layer(frame.resampleTasks.back());  // the game's own picture only
++  }
+   const auto opIndex = static_cast<uint32_t>(frame.ops.size());
+   frame.ops.emplace_back(capture_frame_op(frame, FrameOpType::Resample, taskIndex));
+   enqueue_op(frame, opIndex);
+@@ -671,6 +697,7 @@ void begin_recording(FramePacket& packet, size_t frameSlot) {
+   g_recorder.frameSlot = frameSlot;
+   g_passSnapshotPools[frameSlot].used = 0;
+   g_presentPools[frameSlot].used = 0;
++  g_layerPools[frameSlot].used = 0;
+   g_recorder.drawCallCount = 0;
+   g_recorder.mergedDrawCallCount = 0;
+   g_recorder.suspendedEfbPass.reset();
+@@ -680,6 +707,16 @@ void begin_recording(FramePacket& packet, size_t frameSlot) {
    pass.label = pass_label("EFB");
    set_efb_targets(pass);
    pass.colorAttachments[SceneColorAttachmentIndex].clearValue = gx::g_gxState.clearColor;
@@ -2547,7 +2690,17 @@ index c2e51f5..f5ae98d 100644
    pass.clearDepthValue = gx::clear_depth_value();
    g_recorder.currentRenderPass = 0;
    g_recorder.cachedViewport = gx::map_logical_viewport(gx::g_gxState.logicalViewport);
-@@ -970,7 +982,8 @@ void push_draw_command(clear::DrawData data) {
+@@ -749,6 +786,9 @@ void shutdown_recording() {
+   for (auto& pool : g_presentPools) {
+     pool = {};
+   }
++  for (auto& pool : g_layerPools) {
++    pool = {};
++  }
+   g_xfb = {};
+   g_recorder.currentRenderPass = UINT32_MAX;
+   g_offscreenCache.clear();
+@@ -970,7 +1010,8 @@ void push_draw_command(clear::DrawData data) {
  
  template <>
  PipelineRef pipeline_ref(const clear::PipelineConfig& config) {
@@ -2557,7 +2710,7 @@ index c2e51f5..f5ae98d 100644
  }
  
  static bool push_clear_draw(ClipRect rect, bool clearColor, bool clearAlpha, bool clearDepth,
-@@ -1312,7 +1325,46 @@ bool readback::capture_color(StreamHandle stream, uint64_t key, uint32_t* widthO
+@@ -1312,7 +1353,47 @@ bool readback::capture_color(StreamHandle stream, uint64_t key, uint32_t* widthO
      return false;
    }
  
@@ -2591,6 +2744,7 @@ index c2e51f5..f5ae98d 100644
 +        .destination = presented,
 +        .uniformRange = uniform,
 +    });
++    add_game_layer(frame.resampleTasks.back());  // as presented: with the last frame's game layer
 +    const auto opIndex = static_cast<uint32_t>(frame.ops.size());
 +    frame.ops.emplace_back(capture_frame_op(frame, FrameOpType::Resample, taskIndex));
 +    enqueue_op(frame, opIndex);
@@ -2605,7 +2759,7 @@ index c2e51f5..f5ae98d 100644
    if (bytes > UINT32_MAX) {
      return false;
    }
-@@ -1326,24 +1378,26 @@ bool readback::capture_color(StreamHandle stream, uint64_t key, uint32_t* widthO
+@@ -1326,24 +1407,26 @@ bool readback::capture_color(StreamHandle stream, uint64_t key, uint32_t* widthO
      return false;
    }
  
@@ -2645,7 +2799,7 @@ index c2e51f5..f5ae98d 100644
    return push_readback_op(std::move(job), false);
  }
  
-@@ -1452,7 +1506,8 @@ void push_draw_command(rmlui::DrawData data) {
+@@ -1452,7 +1535,8 @@ void push_draw_command(rmlui::DrawData data) {
  
  template <>
  PipelineRef pipeline_ref(const gx::PipelineConfig& config) {
@@ -2655,7 +2809,7 @@ index c2e51f5..f5ae98d 100644
  }
  
  #ifdef AURORA_ENABLE_RMLUI
-@@ -1500,6 +1555,94 @@ Range push_uniform(const uint8_t* data, size_t length) {
+@@ -1500,6 +1584,94 @@ Range push_uniform(const uint8_t* data, size_t length) {
    return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
  }
  
@@ -3465,6 +3619,333 @@ index 33a8c99..d7d6d70 100644
  void clear_static_texture_cache() noexcept { s_pendingCacheClears.fetch_add(1, std::memory_order_release); }
  
  void evict_copy_texture(const void* dest) noexcept {
+diff --git a/lib/imgui.cpp b/lib/imgui.cpp
+index b85e001..afcf444 100644
+--- a/lib/imgui.cpp
++++ b/lib/imgui.cpp
+@@ -1,11 +1,15 @@
+ #include "imgui.hpp"
+ #include <SDL3/SDL_timer.h>
+ 
++#include <algorithm>
+ #include <cstddef>
+ #include <cmath>
+ #include <cstring>
+ #include <memory>
+ #include <mutex>
++#include <string_view>
++#include <unordered_map>
++#include <array>
+ #include <string>
+ #include <utility>
+ #include <vector>
+@@ -244,6 +248,249 @@ DrawData freeze() noexcept {
+   return DrawData{std::move(frozen)};
+ }
+ 
++namespace {
++// aurora_imgui_set_game_layer's list for this frame, and the copy aurora_end_frame took (game thread).
++const ImDrawList* g_gameLayerSet = nullptr;
++ImVec2 g_gameLayerSetSize;
++std::shared_ptr<ImDrawList> g_gameLayer;
++ImVec2 g_gameLayerSize;
++} // namespace
++
++void set_game_layer(const ImDrawList* list, float width, float height) noexcept {
++  g_gameLayerSet = list != nullptr && width > 0.f && height > 0.f ? list : nullptr;
++  g_gameLayerSetSize = ImVec2(width, height);
++}
++
++void take_game_layer() noexcept {
++  const ImDrawList* list = g_gameLayerSet;
++  g_gameLayerSet = nullptr;
++  if (list == nullptr || list->VtxBuffer.Size == 0) {
++    g_gameLayer.reset();
++    return;
++  }
++  g_gameLayer.reset(list->CloneOutput());
++  g_gameLayerSize = g_gameLayerSetSize;
++}
++
++DrawData game_layer(uint32_t width, uint32_t height) noexcept {
++  if (!g_gameLayer || width == 0 || height == 0 || window::get_sdl_renderer() != nullptr) {  // (WebGPU only)
++    return {};
++  }
++  // The layer's area in the picture: as large as fits, centred, in proportion, drawn at the picture's resolution.
++  const float scale = std::min(static_cast<float>(width) / g_gameLayerSize.x,
++                               static_cast<float>(height) / g_gameLayerSize.y);
++  const ImVec2 offset(0.5f * (static_cast<float>(width) - g_gameLayerSize.x * scale),
++                      0.5f * (static_cast<float>(height) - g_gameLayerSize.y * scale));
++  auto fitted = std::make_shared<DrawData::Impl>();
++  fitted->drawLists.emplace_back(g_gameLayer->CloneOutput());
++  ImDrawList* list = fitted->drawLists.back().get();
++  // The vertices in clip space (render_game_layer's shader takes them as they are), the clip rectangles in pixels.
++  for (ImDrawVert& v : list->VtxBuffer) {
++    v.pos = ImVec2((v.pos.x * scale + offset.x) / static_cast<float>(width) * 2.f - 1.f,
++                   1.f - (v.pos.y * scale + offset.y) / static_cast<float>(height) * 2.f);
++  }
++  for (ImDrawCmd& cmd : list->CmdBuffer) {
++    cmd.ClipRect = ImVec4(cmd.ClipRect.x * scale + offset.x, cmd.ClipRect.y * scale + offset.y,
++                          cmd.ClipRect.z * scale + offset.x, cmd.ClipRect.w * scale + offset.y);
++    if (!cmd.UserCallback && cmd.GetTexID()) {
++      fitted->textures.emplace_back(reinterpret_cast<WGPUTextureView>(cmd.GetTexID()));
++    }
++  }
++  ImDrawData& data = fitted->drawData;
++  data.Valid = true;
++  data.CmdListsCount = 1;
++  data.TotalVtxCount = list->VtxBuffer.Size;
++  data.TotalIdxCount = list->IdxBuffer.Size;
++  data.CmdLists.push_back(list);
++  data.DisplayPos = ImVec2(0.f, 0.f);
++  data.DisplaySize = ImVec2(static_cast<float>(width), static_cast<float>(height));
++  data.FramebufferScale = ImVec2(1.f, 1.f);
++  return DrawData{std::move(fitted)};
++}
++
++namespace {
++// render_game_layer's pipeline and sampler (made on first use, for one target format), and a bind group per texture.
++constexpr std::string_view GameLayerShader = R"(
++struct VertexOutput {
++    @builtin(position) position: vec4<f32>,
++    @location(0) uv: vec2<f32>,
++    @location(1) color: vec4<f32>,
++};
++@group(0) @binding(0) var layer_sampler: sampler;
++@group(0) @binding(1) var layer_texture: texture_2d<f32>;
++@vertex
++fn vs_main(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>) -> VertexOutput {
++    var out: VertexOutput;
++    out.position = vec4<f32>(position, 0.0, 1.0);
++    out.uv = uv;
++    out.color = color;
++    return out;
++}
++@fragment
++fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
++    return in.color * textureSample(layer_texture, layer_sampler, in.uv);
++}
++)";
++std::mutex g_layerMutex;
++wgpu::TextureFormat g_layerFormat = wgpu::TextureFormat::Undefined;
++wgpu::RenderPipeline g_layerPipeline;
++wgpu::BindGroupLayout g_layerBindGroupLayout;
++wgpu::Sampler g_layerSampler;
++std::unordered_map<WGPUTextureView, wgpu::BindGroup> g_layerBindGroups;
++
++void make_layer_pipeline(wgpu::TextureFormat format) {
++  wgpu::ShaderSourceWGSL source;
++  source.code = GameLayerShader;
++  const wgpu::ShaderModuleDescriptor moduleDesc{.nextInChain = &source, .label = "Game layer module"};
++  const auto module = webgpu::g_device.CreateShaderModule(&moduleDesc);
++  const std::array layoutEntries{
++      wgpu::BindGroupLayoutEntry{
++          .binding = 0,
++          .visibility = wgpu::ShaderStage::Fragment,
++          .sampler = wgpu::SamplerBindingLayout{.type = wgpu::SamplerBindingType::Filtering},
++      },
++      wgpu::BindGroupLayoutEntry{
++          .binding = 1,
++          .visibility = wgpu::ShaderStage::Fragment,
++          .texture =
++              wgpu::TextureBindingLayout{
++                  .sampleType = wgpu::TextureSampleType::Float,
++                  .viewDimension = wgpu::TextureViewDimension::e2D,
++              },
++      },
++  };
++  const wgpu::BindGroupLayoutDescriptor layoutDesc{
++      .label = "Game layer bind group layout",
++      .entryCount = layoutEntries.size(),
++      .entries = layoutEntries.data(),
++  };
++  g_layerBindGroupLayout = webgpu::g_device.CreateBindGroupLayout(&layoutDesc);
++  const wgpu::PipelineLayoutDescriptor pipelineLayoutDesc{
++      .label = "Game layer pipeline layout",
++      .bindGroupLayoutCount = 1,
++      .bindGroupLayouts = &g_layerBindGroupLayout,
++  };
++  const auto pipelineLayout = webgpu::g_device.CreatePipelineLayout(&pipelineLayoutDesc);
++  const std::array attributes{
++      wgpu::VertexAttribute{
++          .format = wgpu::VertexFormat::Float32x2, .offset = offsetof(ImDrawVert, pos), .shaderLocation = 0},
++      wgpu::VertexAttribute{
++          .format = wgpu::VertexFormat::Float32x2, .offset = offsetof(ImDrawVert, uv), .shaderLocation = 1},
++      wgpu::VertexAttribute{
++          .format = wgpu::VertexFormat::Unorm8x4, .offset = offsetof(ImDrawVert, col), .shaderLocation = 2},
++  };
++  const wgpu::VertexBufferLayout vertexLayout{
++      .stepMode = wgpu::VertexStepMode::Vertex,
++      .arrayStride = sizeof(ImDrawVert),
++      .attributeCount = attributes.size(),
++      .attributes = attributes.data(),
++  };
++  // As Dear ImGui blends: straight alpha.
++  const wgpu::BlendState blend{
++      .color = {.operation = wgpu::BlendOperation::Add,
++                .srcFactor = wgpu::BlendFactor::SrcAlpha,
++                .dstFactor = wgpu::BlendFactor::OneMinusSrcAlpha},
++      .alpha = {.operation = wgpu::BlendOperation::Add,
++                .srcFactor = wgpu::BlendFactor::One,
++                .dstFactor = wgpu::BlendFactor::OneMinusSrcAlpha},
++  };
++  const wgpu::ColorTargetState target{.format = format, .blend = &blend};
++  const wgpu::FragmentState fragment{
++      .module = module,
++      .entryPoint = "fs_main",
++      .targetCount = 1,
++      .targets = &target,
++  };
++  const wgpu::RenderPipelineDescriptor pipelineDesc{
++      .label = "Game layer pipeline",
++      .layout = pipelineLayout,
++      .vertex = {.module = module, .entryPoint = "vs_main", .bufferCount = 1, .buffers = &vertexLayout},
++      .primitive = {.topology = wgpu::PrimitiveTopology::TriangleList},
++      .fragment = &fragment,
++  };
++  g_layerPipeline = webgpu::g_device.CreateRenderPipeline(&pipelineDesc);
++  const wgpu::SamplerDescriptor samplerDesc{
++      .label = "Game layer sampler",
++      .addressModeU = wgpu::AddressMode::ClampToEdge,
++      .addressModeV = wgpu::AddressMode::ClampToEdge,
++      .magFilter = wgpu::FilterMode::Linear,
++      .minFilter = wgpu::FilterMode::Linear,
++      .mipmapFilter = wgpu::MipmapFilterMode::Linear,
++  };
++  g_layerSampler = webgpu::g_device.CreateSampler(&samplerDesc);
++  g_layerBindGroups.clear();
++  g_layerFormat = format;
++}
++
++wgpu::Buffer layer_buffer(const void* data, size_t size, wgpu::BufferUsage usage, const char* label) {
++  const wgpu::BufferDescriptor desc{
++      .label = label,
++      .usage = usage,
++      .size = (size + 3) & ~size_t{3},
++      .mappedAtCreation = true,
++  };
++  auto buffer = webgpu::g_device.CreateBuffer(&desc);
++  std::memcpy(buffer.GetMappedRange(), data, size);
++  buffer.Unmap();
++  return buffer;
++}
++} // namespace
++
++void render_game_layer(const wgpu::RenderPassEncoder& pass, const DrawData& layer, wgpu::TextureFormat format,
++                       uint32_t width, uint32_t height) noexcept {
++  if (!layer.m_impl || layer.m_impl->drawLists.empty()) {
++    return;
++  }
++  std::lock_guard lock{g_layerMutex};
++  if (!g_layerPipeline || g_layerFormat != format) {
++    make_layer_pipeline(format);
++  }
++  const ImDrawList& list = *layer.m_impl->drawLists.front();
++  if (list.VtxBuffer.Size == 0 || list.IdxBuffer.Size == 0) {
++    return;
++  }
++  const auto vertices = layer_buffer(list.VtxBuffer.Data, list.VtxBuffer.size_in_bytes(),
++                                     wgpu::BufferUsage::Vertex, "Game layer vertices");
++  const auto indices = layer_buffer(list.IdxBuffer.Data, list.IdxBuffer.size_in_bytes(), wgpu::BufferUsage::Index,
++                                    "Game layer indices");
++  pass.SetPipeline(g_layerPipeline);
++  pass.SetVertexBuffer(0, vertices, 0, vertices.GetSize());
++  pass.SetIndexBuffer(indices, sizeof(ImDrawIdx) == 2 ? wgpu::IndexFormat::Uint16 : wgpu::IndexFormat::Uint32, 0,
++                      indices.GetSize());
++  for (const ImDrawCmd& cmd : list.CmdBuffer) {
++    if (cmd.UserCallback != nullptr || cmd.ElemCount == 0 || !cmd.GetTexID()) {
++      continue;
++    }
++    const auto view = reinterpret_cast<WGPUTextureView>(cmd.GetTexID());
++    auto& bindGroup = g_layerBindGroups[view];
++    if (!bindGroup) {
++      const std::array entries{
++          wgpu::BindGroupEntry{.binding = 0, .sampler = g_layerSampler},
++          wgpu::BindGroupEntry{.binding = 1, .textureView = wgpu::TextureView{view}},
++      };
++      const wgpu::BindGroupDescriptor desc{
++          .label = "Game layer bind group",
++          .layout = g_layerBindGroupLayout,
++          .entryCount = entries.size(),
++          .entries = entries.data(),
++      };
++      bindGroup = webgpu::g_device.CreateBindGroup(&desc);
++    }
++    const float x0 = std::clamp(cmd.ClipRect.x, 0.f, static_cast<float>(width));
++    const float y0 = std::clamp(cmd.ClipRect.y, 0.f, static_cast<float>(height));
++    const float x1 = std::clamp(cmd.ClipRect.z, 0.f, static_cast<float>(width));
++    const float y1 = std::clamp(cmd.ClipRect.w, 0.f, static_cast<float>(height));
++    if (x1 <= x0 || y1 <= y0) {
++      continue;
++    }
++    pass.SetScissorRect(static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), static_cast<uint32_t>(x1 - x0),
++                        static_cast<uint32_t>(y1 - y0));
++    pass.SetBindGroup(0, bindGroup);
++    pass.DrawIndexed(cmd.ElemCount, 1, cmd.IdxOffset, static_cast<int32_t>(cmd.VtxOffset), 0);
++  }
++  pass.SetScissorRect(0, 0, width, height);
++}
++
+ void render(const wgpu::RenderPassEncoder& pass, const DrawData& drawData) noexcept {
+   ZoneScoped;
+ 
+@@ -317,6 +564,10 @@ ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* data) no
+ 
+ // C bindings
+ extern "C" {
++void aurora_imgui_set_game_layer(const ImDrawList* list, float width, float height) {
++  aurora::imgui::set_game_layer(list, width, height);
++}
++
+ ImTextureID aurora_imgui_add_texture(uint32_t width, uint32_t height, const void* rgba8) {
+   return aurora::imgui::add_texture(width, height, static_cast<const uint8_t*>(rgba8));
+ }
+diff --git a/lib/imgui.hpp b/lib/imgui.hpp
+index 67f7252..5a74017 100644
+--- a/lib/imgui.hpp
++++ b/lib/imgui.hpp
+@@ -2,13 +2,16 @@
+ 
+ #include <aurora/event.h>
+ 
++#include <cstdint>
+ #include <memory>
+ #include <utility>
+ 
+ union SDL_Event;
++struct ImDrawList;
+ 
+ namespace wgpu {
+ class RenderPassEncoder;
++enum class TextureFormat : uint32_t;
+ } // namespace wgpu
+ 
+ namespace aurora::imgui {
+@@ -28,6 +31,9 @@ private:
+   std::shared_ptr<Impl> m_impl;
+ 
+   friend DrawData freeze() noexcept;
++  friend DrawData game_layer(uint32_t width, uint32_t height) noexcept;
++  friend void render_game_layer(const wgpu::RenderPassEncoder& pass, const DrawData& layer, wgpu::TextureFormat format,
++                                uint32_t width, uint32_t height) noexcept;
+   friend void render(const wgpu::RenderPassEncoder& pass, const DrawData& drawData) noexcept;
+ };
+ 
+@@ -41,4 +47,14 @@ void set_cursor_managed(bool managed) noexcept;
+ void new_frame(const AuroraWindowSize& size) noexcept;
+ DrawData freeze() noexcept;
+ void render(const wgpu::RenderPassEncoder& pass, const DrawData& drawData) noexcept;
++
++void set_game_layer(const ImDrawList* list, float width, float height) noexcept;
++// aurora_imgui_set_game_layer: at aurora_end_frame, the list set for the frame is copied (none if none was set).
++void take_game_layer() noexcept;
++// The last copied game layer, fitted into a picture width x height (in its pixels), or none.
++DrawData game_layer(uint32_t width, uint32_t height) noexcept;
++// Draws a game layer into a pass on a target width x height of `format`, with its own pipeline (not Dear ImGui's
++// renderer: the layer needs no ImGui context, so it draws headless too).
++void render_game_layer(const wgpu::RenderPassEncoder& pass, const DrawData& layer, wgpu::TextureFormat format,
++                       uint32_t width, uint32_t height) noexcept;
+ } // namespace aurora::imgui
 diff --git a/lib/input/profiles.cpp b/lib/input/profiles.cpp
 index 05a4a99..21345de 100644
 --- a/lib/input/profiles.cpp

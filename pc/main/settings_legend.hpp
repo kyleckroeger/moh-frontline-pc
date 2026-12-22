@@ -38,12 +38,13 @@ SettingsLegendPlace placeSettingsLegend(const MenuLayout& layout, float textWidt
 // different sounds).
 bool clickSettingsLegend(float x, float y, int context);
 
-// Draws it into `list` (the overlay's, under its windows) for a window `width` x `height`.
+// Draws it into `list` (the game layer, game_layer.hpp) for an area `width` x `height` (the layer's 640x448). Without
+// the legends' font there is no legend.
 void drawSettingsLegend(ImDrawList* list, float width, float height);
 
 // Any text in the legends' font (the main menu's quit question, quit_game.cpp): its width and height in the game's
-// 640x448 units at `size` times the font's own, and drawn with its pen's top left at `at` in window pixels, `unit`
-// window pixels to a game unit. The overlay's font stands in if the font couldn't be read.
+// 640x448 units at `size` times the font's own, and drawn with its pen's top left at x, y in `list`'s units, `unit`
+// of them to a game unit. Without the font, nothing is drawn.
 void legendTextSize(const char* text, float size, float* width, float* height);
 void drawLegendText(ImDrawList* list, const char* text, float size, float x, float y, float unit, unsigned color);
 

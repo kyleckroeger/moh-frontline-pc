@@ -1,6 +1,7 @@
 #include "loading_text.hpp"
 
 #include "game_keys.hpp"
+#include "game_layer.hpp"
 
 #include <aurora/imgui.h>
 #include <imgui.h>
@@ -221,12 +222,10 @@ static void place(float width, float height, float* scale, float* left, float* t
 }
 
 void drawLoadingText() {
-  if (ImGui::GetCurrentContext() == nullptr) {
-    return;
-  }
-  ImDrawList* list = ImGui::GetForegroundDrawList();
-  const ImVec2 size = ImGui::GetIO().DisplaySize;
-  list->AddRectFilled(ImVec2(0, 0), size, IM_COL32(0, 0, 0, 255));
+  // Into the game's picture (game_layer.hpp), in the game's 640x448, as the game's own text is drawn.
+  ImDrawList* list = &gameLayer();
+  const ImVec2 size(kLayerWidth, kLayerHeight);
+  list->AddRectFilled(kLayerAllMin, kLayerAllMax, IM_COL32(0, 0, 0, 255));
   if (!g_loaded) {
     return;
   }

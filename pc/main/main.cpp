@@ -13,6 +13,7 @@
 #include "window_state.hpp"
 #include "draw_tags.hpp"
 #include "frame_dump.hpp"
+#include "game_layer.hpp"
 #include "frame_log.hpp"
 #include "perf_log.hpp"
 #include "game_memory.hpp"
@@ -248,6 +249,7 @@ void onFrame(void*, BOOL black) {
   pc::attachFrameView();
   pc::endMouseFrame();
   pc::overlayFrame(g_frames);
+  pc::drawGameLayerItems();
   // The loading screen's steps come as fast as the load goes (pcVIHurryNextRetrace): only those a display refresh
   // apart are shown, so they never wait for the display.
   static auto lastShown = std::chrono::steady_clock::time_point{};
@@ -269,6 +271,7 @@ void onFrame(void*, BOOL black) {
   } else {
     lastShown = now;
   }
+  pc::submitGameLayer();
   aurora_end_frame();
   if (!skipped) {
     pc::restartFramePresented(pc::windowNativeHandle());

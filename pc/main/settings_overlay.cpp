@@ -3,6 +3,7 @@
 #include "bindings.hpp"
 #include "cheats.hpp"
 #include "focus_pause.hpp"
+#include "game_layer.hpp"
 #include "keycaps.hpp"
 #include "mouse.hpp"
 #include "overlay_theme.hpp"
@@ -832,7 +833,7 @@ void drawWindow(float scale) {
   ImGui::End();
 }
 
-// A small hint in the menus and on the pause screen, and a note on the controller layout screens.
+// A note on the controller layout screens.
 void drawHints(float scale) {
   ImGuiIO& io = ImGui::GetIO();
   const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
@@ -849,15 +850,6 @@ void drawHints(float scale) {
     }
     ImGui::End();
   }
-  const int context = bindingsContext();
-  // Only in the front end's menus (the results and after-mission screens are the front end's too): never in a level,
-  // where the pause screen has its own SETTINGS item (pause_settings.cpp) and its dialogs have no room for it.
-  if (context == PC_INPUT_MENU) {
-    // F1 SETTINGS as one of the game's own legends, in the picture's bottom right (settings_legend.hpp).
-    drawSettingsLegend(ImGui::GetBackgroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
-  }
-  // The main menu's quit question (quit_game.hpp), over everything.
-  drawQuitConfirm(ImGui::GetForegroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
 }
 
 std::atomic_bool g_fpsCounter = false;
@@ -1267,6 +1259,21 @@ void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, un
 }
 
 bool overlayOpen() { return g_open; }
+
+void drawGameLayerItems() {
+  if (g_open) {
+    return;  // (as the hints: not under the settings)
+  }
+  ImDrawList& layer = gameLayer();
+  // Only in the front end's menus (the results and after-mission screens are the front end's too): never in a level,
+  // where the pause screen has its own SETTINGS item (pause_settings.cpp) and its dialogs have no room for it.
+  if (bindingsContext() == PC_INPUT_MENU) {
+    // F1 SETTINGS as one of the game's own legends, in the picture's bottom right (settings_legend.hpp).
+    drawSettingsLegend(&layer, kLayerWidth, kLayerHeight);
+  }
+  // The main menu's quit question (quit_game.hpp), over the legends.
+  drawQuitConfirm(&layer, kLayerWidth, kLayerHeight);
+}
 
 ImTextureID overlayTexture(int width, int height, const unsigned char* rgba) {
   if (g_testContext != nullptr && ImGui::GetCurrentContext() == g_testContext) {
