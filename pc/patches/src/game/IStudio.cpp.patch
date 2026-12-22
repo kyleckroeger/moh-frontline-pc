@@ -9,11 +9,56 @@
  }
  
  #include "game/CInputManager.h"
-@@ -59,8 +59,17 @@
+@@ -59,8 +59,63 @@
  
  #include "game/IStudio.h"
  
 +#include <pc/screen_skip.h>  // PC
++#include <pc/menu_mouse.h>   // PC
++#include "game/UISScrData.h" // PC
++
++unsigned int UISFindScreen(UISInfo_t*, unsigned short, unsigned short);
++
++/* PC: the mouse on a desk menu (pc/menu_mouse.h): the object pointed at becomes the one in use in this update, by the
++   screen's own presses, one after another until that object's control is enabled, so none between is drawn (or, if
++   it never is, until the one in use when they began is again). The
++   sounds of all but the last press are held back; the last press's play once. */
++static void PCMenuJump(UISInfo_t* info, int controller) {
++    unsigned int event, target, from, most;
++    if (!pcMenuJumpWanted(&event, &target, &from, &most))
++        return;
++    int top = info->modalCount - 1;
++    unsigned int index = top >= 0 ? UISFindScreen(info, info->modals[top].group, info->modals[top].id) : info->currentScreen;
++    if (index >= info->screenCount)
++        return;
++    UISScreen_t* screen = &info->screens[index];
++    if (target >= screen->data->controlCount || from >= screen->data->controlCount)
++        return;
++    UISControlInfo_t* goal = ((UISControl_t*)screen->data->entries)[target].control;
++    UISControlInfo_t* start = ((UISControl_t*)screen->data->entries)[from].control;
++    pc::BE<float> value;
++    unsigned int presses = 0;
++    while (presses < most && !(goal->enable && goal->eventsEnabled)) {
++        pcMenuHoldSounds(1);
++        value = 1.0f;
++        UISProcessEvent(info, controller, event, 1, &value, 0);
++        presses++;
++        if (start->enable && start->eventsEnabled)
++            break;
++    }
++    pcMenuHoldSounds(0);
++    const bool reached = goal->enable && goal->eventsEnabled;
++    unsigned short group, id;
++    int sound;
++    for (unsigned int k = 0; reached && pcMenuHeldSound(k, &group, &id, &sound); k++) {
++        UISParam_t in[1];
++        UISParam_t out[1];
++        in[0].value = sound;
++        out[0].value = 0;
++        GameMessage(530, group, id, 1, in, out);
++    }
++    pcMenuJumped(presses, reached);
++}
 +
  void IStudio::iSirenEventProcessFnc() {
 -    float value;
@@ -25,6 +70,7 @@
 +    } else {
 +        pcStudioScreen(this, 0xffff, 0xffff, NULL, m_info->modalCount);
 +    }
++    PCMenuJump(m_info, g_PauseScreenLockedController != -1 ? g_PauseScreenLockedController + 1 : 1);  // PC
      for (int i = 0; i < 4; i++) {
          if (g_PauseScreenLockedController != -1 && i != g_PauseScreenLockedController)
              continue;

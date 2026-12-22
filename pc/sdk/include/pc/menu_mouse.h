@@ -52,6 +52,18 @@ BOOL pcMenuMeasureWanted(void);
 void pcMenuMeasured(f32 x0, f32 y0, f32 x1, f32 y1, u32 control, const char* name, const f32 corners[8],
                     const void* file);
 
+/* IStudio's event pass, before the pad's events: a desk object pointed at to go to in one update (the main menu's
+ * desk, the Options desk). TRUE once with the event to send (the studio's pad event, 2 to 5), the index of the
+ * object's control in the current screen, that of the object in use and the most presses to send: the studio sends
+ * the event until the object's control is enabled (or the one in use is again), with the sounds of every press held back (pcMenuHoldSounds, pcMenuSoundHeld), then plays the last
+ * press's (pcMenuHeldSound) and reports (pcMenuJumped). */
+BOOL pcMenuJumpWanted(unsigned int* event, unsigned int* control, unsigned int* from, unsigned int* most);
+void pcMenuHoldSounds(BOOL on);
+/* GameMessage's sound message (530) from screen `group`/`id`: TRUE if held back. */
+BOOL pcMenuSoundHeld(unsigned short group, unsigned short id, int sound);
+BOOL pcMenuHeldSound(unsigned int index, unsigned short* group, unsigned short* id, int* sound);
+void pcMenuJumped(unsigned int presses, BOOL reached);
+
 #ifdef __cplusplus
 }
 #endif
