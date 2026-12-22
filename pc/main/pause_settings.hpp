@@ -14,4 +14,7 @@ void rebootPauseSettings();
 // Whether the pause screen shows the item now (the overlay's "F1 Settings" hint makes way for it there).
 bool pauseSettingsShown();
 
+// Plays a sound as the menus play theirs (message 530, its number), at the next input update (pcPauseSettingsSound).
+void playPauseScreenSound(int sound);
+
 }  // namespace pc
