@@ -65,6 +65,11 @@ std::vector<SettingInfo> makeInfos() {
        .help = "Above 60 frames a second, draw soldiers, vehicles and props moving smoothly between the game's "
                "updates (up to 16.7 ms late). Off: they move 60 times a second.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on", .restart = true});
+  add({.key = "motion_blur", .section = "Video", .label = "Motion blur",
+       .help = "Blurs the view as it turns or moves, as a film camera would; the same at any frame rate. The weapon "
+               "in hand and the HUD stay sharp.",
+       .type = SettingType::Choice, .choices = {{"off", "Off"}, {"low", "Low"}, {"high", "High"}},
+       .fallback = "off"});
   add({.key = "fps_counter", .section = "Video", .label = "Show frame rate",
        .help = "Frames a second, in the top right corner.", .type = SettingType::Toggle, .choices = kOnOff,
        .fallback = "off"});

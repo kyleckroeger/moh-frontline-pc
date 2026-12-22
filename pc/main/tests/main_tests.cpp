@@ -150,6 +150,10 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("sharpen", "0.5"), std::string("0.5"));
   CHECK_EQ(norm("look_strength", "50"), std::string("50"));
   CHECK_EQ(norm("preset", "custom"), std::string());  // shown, never chosen
+  CHECK_EQ(norm("motion_blur", "high"), std::string("high"));
+  CHECK_EQ(norm("motion_blur", "medium"), std::string());
+  CHECK_EQ(std::string(SettingsModel::info("motion_blur")->fallback), std::string("off"));  // off by default
+  CHECK(!SettingsModel::info("motion_blur")->restart);  // applied at once
 }
 
 TEST_NAMED(settings_presets, "settings.presets_set_and_show") {

@@ -36,6 +36,7 @@
 #include <pc/input.h>
 #include "settings_legend.hpp"
 #include "settings_overlay.hpp"
+#include "motion_blur.hpp"
 #include "present_filter.hpp"
 #include "user_settings.hpp"
 #include "profiler.hpp"
@@ -486,6 +487,8 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setFocusPause(on);
   } else if (key == "fps_counter") {
     pc::setFpsCounter(on);
+  } else if (key == "motion_blur") {
+    pc::setMotionBlur(value, g_options.headless);
   } else if (pc::isPresentSetting(key)) {
     pc::applyPresentFilter(pc::userSettings());
   } else {
@@ -658,6 +661,7 @@ int main(int argc, char** argv) {
     }
   }
   pc::applyPresentFilter(model);
+  pc::setMotionBlur(model.get("motion_blur"), g_options.headless);
   if (g_options.dumpPresented) {
     aurora_set_capture_presented(config.surface.width > 0 ? config.surface.width : config.windowWidth,
                                  config.surface.height > 0 ? config.surface.height : config.windowHeight);
