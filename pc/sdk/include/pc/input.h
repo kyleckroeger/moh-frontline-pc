@@ -27,11 +27,12 @@ extern "C" {
 #define PC_ACTION_WEAPON(n) (1u << (n)) /* n 1-4: a weapon of a kind: main, pistol, heavy or special, grenade */
 /* Bits 12 and 13 were the removed Lean keys layout's lean keys: reserved. */
 
-/* The keyboard layout picked in the settings (Lean): what strafing while
+/* The keyboard layout picked in the settings (Lean): what moving while
  * aiming does. CLASSIC: as on the GameCube, it peeks round a corner
  * (CPlayerObject::PeekLeftRight), the player held at the spot aiming began.
- * NO_LEAN: it steps as when not aiming, and nothing peeks. Classic changes
- * nothing in the game. 1 was the removed Lean keys layout. */
+ * NO_LEAN: the player walks while aiming, forward, back and to the sides, as
+ * when not aiming, and nothing peeks or ducks. Classic changes nothing in the
+ * game. 1 was the removed Lean keys layout. */
 #define PC_LAYOUT_CLASSIC 0
 #define PC_LAYOUT_NO_LEAN 2
 int pcKeyboardLayout(void);

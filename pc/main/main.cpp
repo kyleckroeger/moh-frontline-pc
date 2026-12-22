@@ -25,6 +25,7 @@
 #include "menu_mouse.hpp"
 #include "pause_settings.hpp"
 #include "quit_game.hpp"
+#include "first_start.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
 #include "parity.hpp"
@@ -81,6 +82,7 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <windows.h>
 
@@ -291,6 +293,36 @@ void onDisplayCopy() {
   g_awaitCopy = false;
   pc::dumpFrame(g_frames);
   pc::pictureCopy();
+}
+
+// The first start's question (first_start.hpp), before the game starts: frames with only it, until the player
+// chooses. A choice that changes what only a new start applies (MSAA, filtering, smooth motion, the graphics API)
+// starts the process again at once (the window handed over, as at a level's end), so the game starts with it.
+void runFirstStart() {
+  std::fprintf(stderr, "first start: asking how to play\n");
+  pc::openFirstStart();
+  std::vector<unsigned char> black(640 * 448 * 4, 0);  // the picture under it for --ui-dump
+  for (size_t i = 3; i < black.size(); i += 4) {
+    black[i] = 255;
+  }
+  while (pc::firstStartOpen()) {
+    ++g_frames;
+    pc::firstStartUpdate();
+    pc::overlayFrame(g_frames);
+    pc::overlayDumpedFrame(g_frames, black.data(), 640, 448);
+    aurora_end_frame();
+    pumpEvents();
+    if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter) {
+      std::fprintf(stderr, "stopping after %d frames\n", g_frames);
+      quit(0);
+    }
+    beginFrame();
+  }
+  if (pc::userSettings().anyRestartNeeded()) {
+    std::fprintf(stderr, "first start: starting again for the settings that need it\n");
+    pc::setRestartInPlace(false);
+    pc::resetGame();
+  }
 }
 
 // While the game waits for its next update: fresh input, for the game's next
@@ -838,6 +870,9 @@ int main(int argc, char** argv) {
   pcGXSetCopyHook(onDisplayCopy);
   pumpEvents();
   beginFrame();
+  if (pc::firstStartWanted(g_options.headless || g_options.lockstep || scripted)) {
+    runFirstStart();
+  }
   pc::setRestartInPlace(g_options.restartInPlace);
   pc::setRebootHost(rebootFirst, rebootHost);
   quit(pc::runGame(pcGameMain));

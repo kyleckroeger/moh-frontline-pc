@@ -153,8 +153,9 @@ std::vector<SettingInfo> makeInfos() {
   // settings.ini's keyboard_layout: lean (the Lean keys layout, removed) is read as classic (main.cpp moves its keys
   // back).
   add({.key = "keyboard_layout", .section = "Layout", .label = "Lean",
-       .help = "What strafing while aiming does. Lean (classic): as on the GameCube, it leans round a corner, the "
-               "player held where aiming began. No lean: it steps, as when not aiming, and nothing leans.",
+       .help = "What moving while aiming does. Lean (classic): as on the GameCube, strafing leans round a corner, the "
+               "player held where aiming began. No lean: you walk forward, back and to the sides as when not "
+               "aiming, and nothing leans.",
        .type = SettingType::Choice, .choices = {{"classic", "Lean (classic)"}, {"nolean", "No lean"}},
        .fallback = "classic"});
   add({.key = "crouch_mode", .section = "Layout", .label = "Crouch",
@@ -405,6 +406,27 @@ bool SettingsModel::anyRestartNeeded() const {
     }
   }
   return false;
+}
+
+bool experienceChosen(const Settings& ini) {
+  const std::string value = ini.get("experience");
+  return value == "modern" || value == "classic";
+}
+
+const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience) {
+  static const std::vector<std::pair<const char*, const char*>> modern = {
+      {"preset", "modern"}, {"hud", "edges"}, {"crouch_mode", "hold"}, {"keyboard_layout", "nolean"}};
+  static const std::vector<std::pair<const char*, const char*>> classic = {
+      {"preset", "gamecube"}, {"hud", "center"}, {"crouch_mode", "toggle"}, {"keyboard_layout", "classic"}};
+  return experience == Experience::Modern ? modern : classic;
+}
+
+void chooseExperience(SettingsModel& model, Settings& ini, Experience experience) {
+  for (const auto& [key, value] : experienceSettings(experience)) {
+    model.set(key, value);
+  }
+  ini.set("experience", experience == Experience::Modern ? "modern" : "classic");
+  ini.save();
 }
 
 SettingsModel& userSettings() {

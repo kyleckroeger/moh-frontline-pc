@@ -9,6 +9,7 @@
 #include "pause_settings.hpp"
 #include "prompts.hpp"
 #include "quit_game.hpp"
+#include "first_start.hpp"
 #include "settings_legend.hpp"
 #include "user_settings.hpp"
 
@@ -857,6 +858,8 @@ void drawHints(float scale) {
   }
   // The main menu's quit question (quit_game.hpp), over everything.
   drawQuitConfirm(ImGui::GetForegroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
+  // The first start's question (first_start.hpp), before the game starts.
+  drawFirstStart(ImGui::GetForegroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
 }
 
 std::atomic_bool g_fpsCounter = false;
@@ -1129,7 +1132,7 @@ void testFrame(int frame) {
   buildUi();
   ImGui::Render();
   if (frame % g_dumpEvery == 0) {
-    g_lastPicture.wanted = g_open || g_dumpNow;
+    g_lastPicture.wanted = g_open || g_dumpNow || firstStartOpen();
     if (g_lastPicture.wanted) {
       rasterize(ImGui::GetDrawData(), g_lastPicture);
     }
@@ -1228,7 +1231,7 @@ void overlayFrame(int frame) {
       ++it;
     }
   }
-  if (g_toggle.exchange(false)) {
+  if (g_toggle.exchange(false) && !firstStartOpen()) {  // not over the first start's question
     setOpen(!g_open);
   }
   if (g_escape.exchange(false) && g_open) {
