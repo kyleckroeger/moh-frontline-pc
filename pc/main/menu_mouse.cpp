@@ -399,6 +399,15 @@ void addPictureList(const Frame& frame, Screen& screen) {
     item.y0 = d.y0;
     item.x1 = d.x1;
     item.y1 = d.y1;
+    // Spaces padding a line (the memory card screens pad theirs to 40 characters) aren't part of what shows: the box
+    // loses their share of the width (as many characters' worth, the font's spaces being about as wide).
+    if (d.text.find('\r') == std::string::npos) {
+      const size_t first = d.text.find_first_not_of(' ');
+      const size_t last = d.text.find_last_not_of(' ');
+      const float per = (d.x1 - d.x0) / static_cast<float>(d.text.size());
+      item.x0 += per * 0.8f * static_cast<float>(first);
+      item.x1 -= per * 0.8f * static_cast<float>(d.text.size() - 1 - last);
+    }
     std::memcpy(item.rgb, d.color, sizeof item.rgb);
     item.node = d.node;
     item.text = d.text;
@@ -860,6 +869,15 @@ Screen analyse(const Frame& frame) {
   }
   auto& items = screen.items;
   const int count = static_cast<int>(items.size());
+  // Texts that go together: under the same top control, or each alone under a control of its own beside the other's
+  // (the after-mission menu: Save, Continue, Replay Level and Return to War Room, a control each).
+  std::vector<int> perTop(nodes.size(), 0);
+  for (const Item& item : items) {
+    ++perTop[item.top];
+  }
+  const auto together = [&](const Item& a, const Item& b) {
+    return a.top == b.top || (perTop[a.top] == 1 && perTop[b.top] == 1 && nodes[a.top].parent == nodes[b.top].parent);
+  };
   // Lists: columns first, then rows of what is left alone.
   std::vector<int> parent(count);
   for (int i = 0; i < count; ++i) {
@@ -875,7 +893,7 @@ Screen analyse(const Frame& frame) {
     for (int j = i + 1; j < count; ++j) {
       const Item& a = items[i];
       const Item& b = items[j];
-      if (a.top != b.top || overlapsRow(a.y0, a.y1, b.y0, b.y1)) {
+      if (!together(a, b) || overlapsRow(a.y0, a.y1, b.y0, b.y1)) {
         continue;
       }
       const float height = std::max(a.y1 - a.y0, b.y1 - b.y0);
@@ -898,7 +916,7 @@ Screen analyse(const Frame& frame) {
       continue;
     }
     for (int j = i + 1; j < count; ++j) {
-      if (size[find(j)] == 1 && items[i].top == items[j].top &&
+      if (size[find(j)] == 1 && together(items[i], items[j]) &&
           std::fabs(items[i].cy() - items[j].cy()) <= 0.5f * (items[i].y1 - items[i].y0)) {
         parent[find(i)] = find(j);
         inRow[i] = inRow[j] = true;
@@ -1118,6 +1136,25 @@ bool inShape(const Shape& shape, float x, float y) {
 }
 
 // The items that can be pointed at and their areas.
+// Lines of one control (the memory card screens: their text, then their choices, all drawn by one control): the lines
+// the highlight has been on since the screen came up are choices; so may be the lines next to one of those (a press
+// tells: if the highlight doesn't land there, it is text). The rest are text and can't be pointed at.
+std::vector<std::string> g_known;
+
+bool knownChoice(const std::string& text) { return std::find(g_known.begin(), g_known.end(), text) != g_known.end(); }
+
+bool nextToChoice(const Screen& screen, const List& list, int item) {
+  std::vector<int> order(list.items.begin(), list.items.end());
+  std::sort(order.begin(), order.end(), [&](int a, int b) { return screen.items[a].cy() < screen.items[b].cy(); });
+  const auto at = std::find(order.begin(), order.end(), item) - order.begin();
+  for (const auto n : {at - 1, at + 1}) {
+    if (n >= 0 && n < static_cast<long>(order.size()) && knownChoice(screen.items[order[n]].text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 std::vector<Area> hoverAreas(const Screen& screen) {
   std::vector<Area> areas;
   for (size_t i = 0; i < screen.items.size(); ++i) {
@@ -1129,8 +1166,17 @@ std::vector<Area> hoverAreas(const Screen& screen) {
     if (list.focus < 0 && !list.separate) {
       continue;  // lines of one control (a description), no highlight: not a menu
     }
-    if (list.ring && std::find(g_unreachable.begin(), g_unreachable.end(), item.text) != g_unreachable.end()) {
+    if ((list.ring || !list.separate) &&
+        std::find(g_unreachable.begin(), g_unreachable.end(), item.text) != g_unreachable.end()) {
       continue;
+    }
+    if (!list.separate && !knownChoice(item.text) && !nextToChoice(screen, list, static_cast<int>(i))) {
+      continue;
+    }
+    if (list.focus >= 0 && item.node != screen.items[list.focus].node &&
+        std::count_if(list.items.begin(), list.items.end(),
+                      [&](int other) { return screen.items[other].node == item.node; }) >= 2) {
+      continue;  // lines of a text drawn by one control, beside items drawn by a control each: text, not items
     }
     if (item.shape.mask) {
       areas.push_back({item.x0 - kShapeMargin, item.y0 - kShapeMargin, item.x1 + kShapeMargin,
@@ -1402,7 +1448,7 @@ void seekStep(const Screen& screen) {
       // Round in a circle: for pictures, try the other axis once.
       if (g_seek.otherWay || !screen.lists[screen.items[focus].list].pictures ||
           screen.lists[screen.items[focus].list].ring) {
-        if (screen.lists[screen.items[focus].list].ring) {
+        if (screen.lists[screen.items[focus].list].ring || !screen.lists[screen.items[target].list].separate) {
           g_unreachable.push_back(g_seek.text);
         }
         stopSeek("the highlight goes round without getting there");
@@ -1414,7 +1460,18 @@ void seekStep(const Screen& screen) {
     }
     g_seek.visited.push_back(here);
   }
+  // Lines of one control (a memory card screen's text and its slot): those the highlight never reaches are text,
+  // not items, and aren't pointable on this screen after that. A line not known to be a choice gets one press.
+  const bool oneControl = !screen.lists[screen.items[target].list].separate;
+  if (oneControl && !knownChoice(g_seek.text) && g_seek.steps >= 1) {
+    g_unreachable.push_back(g_seek.text);
+    stopSeek("a line of text, not a choice");
+    return;
+  }
   if (g_seek.steps >= kMaxSteps || g_seek.stalls >= 2) {
+    if (oneControl) {
+      g_unreachable.push_back(g_seek.text);
+    }
     stopSeek("the highlight doesn't get there");
     return;
   }
@@ -1427,6 +1484,9 @@ void seekStep(const Screen& screen) {
     key = g_seek.keepKey;
   }
   if (key < 0) {
+    if (oneControl) {
+      g_unreachable.push_back(g_seek.text);
+    }
     stopSeek("no way there");
     return;
   }
@@ -1619,8 +1679,26 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
   if (g_debug) {
     keepOutlines(screen, x, y);
   }
-  if (std::none_of(screen.lists.begin(), screen.lists.end(), [](const List& list) { return list.ring; })) {
-    g_unreachable.clear();
+  {  // A new screen (its texts and pictures change): what was unreachable may not be.
+    std::vector<std::string> texts;
+    for (const Item& item : screen.items) {
+      texts.push_back(item.text);
+    }
+    std::sort(texts.begin(), texts.end());
+    std::string signature;
+    for (const std::string& t : texts) {
+      signature += t;
+      signature += '\n';
+    }
+    static std::string s_signature;
+    if (signature != s_signature) {
+      s_signature = std::move(signature);
+      g_unreachable.clear();
+      g_known.clear();
+    }
+    if (const int focus = screen.focus(); focus >= 0 && !knownChoice(screen.items[focus].text)) {
+      g_known.push_back(screen.items[focus].text);
+    }
   }
   if (g_scripted && !g_scriptPoints) {
     return -1;  // older scripts press Mouse1 and the wheel for the player: they stay as they were
