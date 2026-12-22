@@ -369,7 +369,7 @@ The cursor is captured while the game window has focus and you're playing. It's 
 | `tests/golden` | The golden fingerprints: per level, hashes of game state from a lockstep run (no game data) |
 | `tools/profile_report.py` | Reads a `--profile` file: CPU time per thread and each busy thread's hottest stacks, with function names and source lines |
 | `pc/sdk_surface.tsv` | That list |
-| `tools/make_icon.py` | Draws the placeholder icon, `pc/main/moh_frontline.ico`: a plain star, no game artwork. Replace the `.ico` to use your own |
+| `tools/make_icon.py` | Draws the icon, `pc/main/moh_frontline.ico`: a worn, bevelled silver star on black, from geometry alone, no game artwork. Replace the `.ico` to use your own |
 | `tools/package.py` | Builds the release zips from the build's release folder (see Release package) |
 | `tools/pipeline_seed.py` | Adds the pipelines test runs used to `pc/aurora/initial_pipeline_cache.db` (see Graphics) |
 | `pc/release/PLAYING.txt` | The short "how to start" text in the release zip |
