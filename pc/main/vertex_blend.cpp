@@ -80,6 +80,7 @@ struct Keyed {
 };
 std::vector<Keyed> g_keysNow, g_keysBefore;
 unsigned g_keyedFrame = 0;  // the frame g_keysNow is of
+unsigned g_keyedBoot = 0;   // and the boot it is of (FrameInfo::boot)
 std::vector<uint32_t> g_orderOf, g_matchOf;  // this frame's draws: order among their tag's, the frame before's match
 // The judder check: the frame before's elements by key, and this frame's.
 std::unordered_map<uint64_t, Element> g_lastElements;
@@ -329,6 +330,13 @@ void initVertexBlend(bool measure) {
   pcVertexFromOn = TRUE;
 }
 
+void rebootVertexBlend() {
+  g_fromQuads.clear();
+  g_particleStep = 0.0f;
+  g_lightsNow.clear();
+  g_lightsBefore.clear();
+}
+
 const VertexBlendCounts& lastVertexBlendCounts() { return g_counts; }
 
 bool vertexBlendPending(unsigned frame) { return g_on && frame == g_planFrame && !g_lerps.empty(); }
@@ -348,6 +356,14 @@ void planVertexBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
     return;
   }
   g_planFrame = info.frame;
+  if (info.boot != g_keyedBoot) {
+    // The first frame after an in-place restart: nothing of the old boot's frames is matched or measured against.
+    g_keysNow.clear();
+    g_keysBefore.clear();
+    g_keyedFrame = 0;
+    g_lastElements.clear();
+    g_keyedBoot = info.boot;
+  }
   const bool blend = cut == 0 && prev != nullptr;
   // This frame's tracers and faces matched to the frame before's by (tag, order): both sorted, merged. The frame
   // before's are the last plan's if it planned that frame.

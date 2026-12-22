@@ -70,6 +70,9 @@ High refresh rates: the game runs 60 updates a second, as on the GameCube, but t
 your display shows, turning the view with the newest mouse input, so turning is immediate. Smooth motion (on by
 default) also draws soldiers, vehicles and props moving smoothly between updates, up to 16.7 ms late.
 
+Between levels: as on the GameCube, the game's program starts again at each level's end. It does so in the same
+window, which keeps the keyboard and mouse; the screen goes black for a moment, then the results show.
+
 Widescreen: the picture fills the whole screen by default (Picture shape: Widescreen), with everything at the
 sides drawn and the HUD at its edges, and is never stretched. Original (4:3) keeps the game's shape, with black
 bars.

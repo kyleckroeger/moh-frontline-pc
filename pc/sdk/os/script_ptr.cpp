@@ -50,10 +50,13 @@ void checkScriptAddressRange(const char* what, const void* begin, const void* en
 }
 
 void checkScriptAddresses() {
-  thread_local bool checked = false;
-  if (checked)
+  // Once per stack: a thread's, or the fiber the game's main() runs on (pc/main/inplace_restart.cpp), new at each
+  // in-place restart.
+  thread_local const void* checked = nullptr;
+  const void* base = reinterpret_cast<const NT_TIB*>(NtCurrentTeb())->StackBase;
+  if (checked == base)
     return;
-  checked = true;
+  checked = base;
   // The stack's whole reservation: from its allocation base up to the TEB's stack base.
   MEMORY_BASIC_INFORMATION stack{};
   VirtualQuery(&stack, &stack, sizeof stack);
@@ -69,3 +72,9 @@ void checkScriptAddresses() {
 }
 
 }  // namespace pc
+
+// pc/reboot.h: the table starts empty, as in a new process: the game keeps the handles in its memory.
+void pc::os::rebootScriptHandles() {
+  g_targets.clear();
+  g_indices.clear();
+}

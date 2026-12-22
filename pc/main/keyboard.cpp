@@ -171,6 +171,8 @@ bool setScriptedPresses(const std::string& list) {
 
 bool scriptedInput() { return !g_presses.empty(); }
 
+void rebootKeyboardPad() { g_mouseDone = -1; }
+
 void updateKeyboardPad(int frame) {
   setBindingsFrame(frame);
   for (const MouseMove& move : g_mouseMoves) {

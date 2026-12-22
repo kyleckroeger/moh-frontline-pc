@@ -521,8 +521,8 @@ void blockHook(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev) {
   const bool known = frameInfo(frame->user, info);
   const bool prevKnown = prev != nullptr && frameInfo(prev->user, prevInfo);
   // Moves are measured only for the log, between consecutive frames with a view and no cut between them.
-  const bool measure = g_log != nullptr && known && prevKnown && prevInfo.frame + 1 == info.frame && info.continuous && info.hasView &&
-                       prevInfo.hasView;
+  const bool measure = g_log != nullptr && known && prevKnown && prevInfo.boot == info.boot &&
+                       prevInfo.frame + 1 == info.frame && info.continuous && info.hasView && prevInfo.hasView;
   Mat view{}, prevView{};
   if (measure) {
     for (int r = 0; r < 3; ++r) {
@@ -760,6 +760,17 @@ void initDrawTags(const std::string& log, bool latency) {
   }
   pcDrawTagsOn = TRUE;
   aurora_set_block_hook(blockHook);
+}
+
+void rebootDrawTags() {
+  g_node = nullptr;
+  g_packets.nextFrame();
+  g_draws.nextFrame();
+  g_skins.nextFrame();
+  g_skinObjects.nextFrame();
+  g_cacheEntries.nextFrame();
+  g_cacheObjects.nextFrame();
+  g_counts = {};
 }
 
 DrawTagCounts takeDrawTagCounts() {

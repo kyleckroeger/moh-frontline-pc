@@ -448,8 +448,54 @@ index 00ff828..5ceb0e8 100644
      return {ECardResult::NOCARD, 0, 0};
    return {ECardResult::READY, static_cast<uint32_t>(ECardSize::Card2043Mb), BlockSize};
  }
+diff --git a/lib/dolphin/AR.cpp b/lib/dolphin/AR.cpp
+index ab9306b..6d42565 100644
+--- a/lib/dolphin/AR.cpp
++++ b/lib/dolphin/AR.cpp
+@@ -1,4 +1,7 @@
+ #include <dolphin/arq.h>
++#include <cstdlib>
++#include <cstring>
++#include <vector>
+ #include "../internal.hpp"
+ #include "dolphin/os.h"
+ 
+@@ -79,6 +82,33 @@ u32 ARInit(u32* stack_index_addr, u32 num_entries) {
+ 
+ u32 ARGetSize(void) { return aurora::g_config.mem2Size; }
+ 
++// aurora_reboot_state: ARAM and its allocator as the program found them.
++extern "C" void aurora_reboot_ar(bool capture) {
++  static u32 stackPointer;
++  static u32* blockLength;
++  static u32 freeBlocks;
++  static BOOL initFlag;
++  static std::vector<u8> contents;  // ARAM, if it was there
++  if (capture) {
++    stackPointer = AR_StackPointer;
++    blockLength = AR_BlockLength;
++    freeBlocks = AR_FreeBlocks;
++    initFlag = AR_init_flag;
++    contents.assign(sAramBuffer, sAramBuffer != nullptr ? sAramBuffer + aurora::g_config.mem2Size : sAramBuffer);
++    return;
++  }
++  AR_StackPointer = stackPointer;
++  AR_BlockLength = blockLength;
++  AR_FreeBlocks = freeBlocks;
++  AR_init_flag = initFlag;
++  if (contents.empty()) {
++    free(sAramBuffer);  // ARInit allocates it again, zeroed
++    sAramBuffer = nullptr;
++  } else {
++    std::memcpy(sAramBuffer, contents.data(), contents.size());
++  }
++}
++
+ #if !defined(_MSC_VER)
+ #pragma mark ARQ
+ #endif
 diff --git a/lib/dolphin/card.cpp b/lib/dolphin/card.cpp
-index 24b537e..d1f2a9b 100644
+index 24b537e..4e7397d 100644
 --- a/lib/dolphin/card.cpp
 +++ b/lib/dolphin/card.cpp
 @@ -169,7 +169,8 @@ bool aurora_card_raw_insert(const char* imagePath, const void* gci, const size_t
@@ -462,7 +508,33 @@ index 24b537e..d1f2a9b 100644
        return false;
      }
      if (card.format(aurora::card::ECardSlot::SlotA) != aurora::card::ECardResult::READY) {
-@@ -519,6 +520,8 @@ s32 CARDFastOpen(const s32 chan, const s32 fileNo, CARDFileInfo* fileInfo) {
+@@ -291,6 +292,25 @@ void CARDSetBasePath(const char* path, const s32 chan) {
+ 
+ void CARDSetLoadType(CARDFileType type) { SelectedFileType = type; }
+ 
++// aurora_reboot_state: the cards as the program found them. Cards it had set up since are dropped (their files are
++// written as each change is made), so its CARDInit sets them up again.
++extern "C" void aurora_reboot_card(bool capture) {
++  static bool initialized;
++  if (capture) {
++    initialized = Initialized;
++    if (initialized) {
++      Log.warn("aurora_reboot_state: the cards were set up before the program started; they stay");
++    }
++    return;
++  }
++  if (!initialized) {
++    for (auto& channel : CardChannels) {
++      channel.reset();
++    }
++    Initialized = false;
++  }
++}
++
+ void CARDInit(const char* game, const char* maker) {
+   if (Initialized) {
+     return;
+@@ -519,6 +539,8 @@ s32 CARDFastOpen(const s32 chan, const s32 fileNo, CARDFileInfo* fileInfo) {
    const auto res = card->openFile(fileNo, handle);
    if (res == aurora::card::ECardResult::READY)
      CopyKabuFileHandleToDolphin(chan, handle, fileInfo);
@@ -539,10 +611,10 @@ index 6cfb354..9185e8d 100644
    GX_WRITE_AURORA(GX_AURORA_LOAD_VIEWPORT_RENDER);
    GX_WRITE_F32(left);
 diff --git a/lib/dolphin/gx/GXTexture.cpp b/lib/dolphin/gx/GXTexture.cpp
-index 7e31004..4e22e1c 100644
+index 7e31004..5852058 100644
 --- a/lib/dolphin/gx/GXTexture.cpp
 +++ b/lib/dolphin/gx/GXTexture.cpp
-@@ -21,16 +21,34 @@ constexpr GXTexFilter HW2GXFiltConv[8] = {GX_NEAR, GX_NEAR_MIP_NEAR, GX_NEAR_MIP
+@@ -21,16 +21,55 @@ constexpr GXTexFilter HW2GXFiltConv[8] = {GX_NEAR, GX_NEAR_MIP_NEAR, GX_NEAR_MIP
  
  u32 sNextTexObjId = 1;
  u32 sNextTlutObjId = 1;
@@ -552,7 +624,28 @@ index 7e31004..4e22e1c 100644
 +bool sSandboxIds = false;
 +u32 sNextSandboxTexObjId = kSandboxIds;
 +u32 sNextSandboxTlutObjId = kSandboxIds;
++
++}  // namespace
++
++// The game's program loaded again in the same process (the port's in-place restart): capture keeps the IDs as the
++// program starts; restore finishes what the program before sent (the FIFO), forgets the textures cached by ID and
++// starts the IDs where they were, so the program's texture objects hold what a new process gives them.
++extern "C" void aurora_reboot_gx_caches();
++extern "C" void aurora_reboot_gx(bool capture) {
++  static u32 texObjId;
++  static u32 tlutObjId;
++  if (capture) {
++    texObjId = sNextTexObjId;
++    tlutObjId = sNextTlutObjId;
++    return;
++  }
++  AuroraGXSync();
++  aurora_reboot_gx_caches();
++  sNextTexObjId = texObjId;
++  sNextTlutObjId = tlutObjId;
++}
  
++namespace {
  u32 next_tex_obj_id() {
 -  if (sNextTexObjId == 0) {
 +  if (sSandboxIds) {
@@ -579,7 +672,7 @@ index 7e31004..4e22e1c 100644
      FATAL("tlutObj ID overflow");
    }
    return sNextTlutObjId++;
-@@ -102,6 +120,10 @@ void emit_loaded_tlut_metadata(const GXTlutObj_& obj, u32 idx) {
+@@ -102,6 +141,10 @@ void emit_loaded_tlut_metadata(const GXTlutObj_& obj, u32 idx) {
  }
  } // namespace
  
@@ -590,6 +683,81 @@ index 7e31004..4e22e1c 100644
  extern "C" {
  void GXInitTexObj(GXTexObj* obj_, const void* data, u16 width, u16 height, GXTexFmt format, GXTexWrapMode wrapS,
                    GXTexWrapMode wrapT, GXBool mipmap) {
+diff --git a/lib/dolphin/os/OSAlloc.cpp b/lib/dolphin/os/OSAlloc.cpp
+index 790e300..93e4285 100644
+--- a/lib/dolphin/os/OSAlloc.cpp
++++ b/lib/dolphin/os/OSAlloc.cpp
+@@ -37,6 +37,27 @@ static int sNumHeaps = 0;
+ static u8* sArenaStart = nullptr;
+ static u8* sArenaEnd = nullptr;
+ 
++extern "C" void aurora_reboot_os_alloc(bool capture) {
++  static HeapDesc* heapArray;
++  static int numHeaps;
++  static u8* arenaStart;
++  static u8* arenaEnd;
++  static OSHeapHandle current;
++  if (capture) {
++    heapArray = sHeapArray;
++    numHeaps = sNumHeaps;
++    arenaStart = sArenaStart;
++    arenaEnd = sArenaEnd;
++    current = __OSCurrHeap;
++  } else {
++    sHeapArray = heapArray;
++    sNumHeaps = numHeaps;
++    sArenaStart = arenaStart;
++    sArenaEnd = arenaEnd;
++    __OSCurrHeap = current;
++  }
++}
++
+ static uintptr_t roundUp32(const uintptr_t value) {
+   return (value + (kAlignment - 1)) & ~(static_cast<uintptr_t>(kAlignment - 1));
+ }
+diff --git a/lib/dolphin/os/OSArena.cpp b/lib/dolphin/os/OSArena.cpp
+index 5eeb861..916ad87 100644
+--- a/lib/dolphin/os/OSArena.cpp
++++ b/lib/dolphin/os/OSArena.cpp
+@@ -10,6 +10,18 @@
+ static void* ArenaLow;
+ static void* ArenaHigh;
+ 
++extern "C" void aurora_reboot_os_arena(bool capture) {
++  static void* savedLow;
++  static void* savedHigh;
++  if (capture) {
++    savedLow = ArenaLow;
++    savedHigh = ArenaHigh;
++  } else {
++    ArenaLow = savedLow;
++    ArenaHigh = savedHigh;
++  }
++}
++
+ void* OSGetArenaHi() {
+   return ArenaHigh;
+ }
+diff --git a/lib/dolphin/os/OSInit.cpp b/lib/dolphin/os/OSInit.cpp
+index 361dd32..e56b740 100644
+--- a/lib/dolphin/os/OSInit.cpp
++++ b/lib/dolphin/os/OSInit.cpp
+@@ -4,6 +4,15 @@
+ 
+ static bool AlreadyInitialized;
+ 
++extern "C" void aurora_reboot_os_init(bool capture) {
++  static bool saved;
++  if (capture) {
++    saved = AlreadyInitialized;
++  } else {
++    AlreadyInitialized = saved;
++  }
++}
++
+ void OSInit() {
+   if (AlreadyInitialized) {
+     return;
 diff --git a/lib/dolphin/os/OSTime.cpp b/lib/dolphin/os/OSTime.cpp
 index c9da595..e736541 100644
 --- a/lib/dolphin/os/OSTime.cpp
@@ -711,7 +879,7 @@ index 1920bc8..63160c2 100644
  void encode_op(wgpu::CommandEncoder& encoder, FramePacket& frame, const FrameOp& op);
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..db3a740 100644
+index 82e25ea..6b325c2 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -1664,7 +1832,7 @@ index 82e25ea..db3a740 100644
    });
    g_cpuFrameStart = PresentClock::now();
    return true;
-@@ -700,9 +1593,46 @@ void end_frame(EndFrameCallback callback) {
+@@ -700,9 +1593,52 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
@@ -1687,17 +1855,23 @@ index 82e25ea..db3a740 100644
 +                          ? g_replayHook.load(std::memory_order_acquire)
 +                          : nullptr;
 +    float fix[4][4]{};
-+    const bool deferred = hook != nullptr && g_replayPresents.load(std::memory_order_acquire);
-+    const bool turn = hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
-+    if (!turn) {
++    // A frame the host didn't present (aurora_skip_present) is never redrawn either: the redraws stay those of the
++    // last frame shown. A frame held back while the game's picture is black or not drawn yet would otherwise come up
++    // between frames (the port's in-place restart showed the EFB's clear grey that way).
++    const bool shown = !packet.presents.empty();
++    const bool deferred = shown && hook != nullptr && g_replayPresents.load(std::memory_order_acquire);
++    const bool turn = shown && hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
++    if (shown && !turn) {
 +      g_replayCopies.reset();
-+  g_replayLerps.reset();
++      g_replayLerps.reset();
 +    }
-+    if (hook != nullptr) {
++    if (shown && hook != nullptr) {
 +      g_replayFrame.emplace(std::move(packet));
 +      g_replayFrameShown = false;
 +    }
-+    if (deferred) {
++    if (!shown) {
++      // Nothing to present.
++    } else if (deferred) {
 +      // The idle worker's next call to the hook presents it.
 +    } else if (turn) {
 +      Mat4x4<float> matrix;
@@ -1713,7 +1887,7 @@ index 82e25ea..db3a740 100644
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
      packet = {};
-@@ -715,6 +1645,39 @@ void end_frame(EndFrameCallback callback) {
+@@ -715,6 +1651,39 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
@@ -1753,7 +1927,7 @@ index 82e25ea..db3a740 100644
  void gpu_synchronize() { render_worker::synchronize(); }
  
  void synchronize() { render_worker::synchronize(); }
-@@ -728,6 +1691,12 @@ void after_present() noexcept {
+@@ -728,6 +1697,12 @@ void after_present() noexcept {
      const double presentPeriodMs = static_cast<double>(g_presentPeriodNs.load(std::memory_order_acquire)) / 1'000'000.0;
      TracyPlot("aurora: presentPeriodMs", presentPeriodMs);
    }
@@ -3010,6 +3184,27 @@ index bccde64..67ff543 100644
 +  return range;
  }
  } // namespace aurora::gx
+diff --git a/lib/gx/texture.cpp b/lib/gx/texture.cpp
+index 33a8c99..d7d6d70 100644
+--- a/lib/gx/texture.cpp
++++ b/lib/gx/texture.cpp
+@@ -812,6 +812,16 @@ void clear_copy_texture_cache() noexcept {
+   texture::invalidate_bindings();
+ }
+ 
++// The game's program loaded again in the same process (the port's in-place restart), with the FIFO drained: the
++// copies of the EFB are keyed by where in game memory the program put them, and the textures and TLUTs by the IDs
++// their objects got, which both start over.
++extern "C" void aurora_reboot_gx_caches() {
++  clear_copy_texture_cache();
++  do_clear_static_texture_cache();
++  s_tlutObjectCaches.clear();
++  texture::invalidate_bindings();
++}
++
+ void clear_static_texture_cache() noexcept { s_pendingCacheClears.fetch_add(1, std::memory_order_release); }
+ 
+ void evict_copy_texture(const void* dest) noexcept {
 diff --git a/lib/input/profiles.cpp b/lib/input/profiles.cpp
 index 05a4a99..21345de 100644
 --- a/lib/input/profiles.cpp

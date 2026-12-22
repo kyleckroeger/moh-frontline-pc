@@ -368,8 +368,9 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
     return;
   }
   g_planFrame = info.frame;
-  if (prev == nullptr || !frameInfo(prev->user, before) || before.frame + 1 != info.frame || !info.hasView ||
-      !before.hasView) {
+  // Frames of two boots (an in-place restart between them) never blend: the new boot's numbers start again.
+  if (prev == nullptr || !frameInfo(prev->user, before) || before.boot != info.boot || before.frame + 1 != info.frame ||
+      !info.hasView || !before.hasView) {
     g_counts.cut = kBlendNoView;
     return;
   }

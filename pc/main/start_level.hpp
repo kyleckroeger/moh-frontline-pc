@@ -11,7 +11,9 @@ namespace pc {
 // is played, or MISSION_STAGE (6_1 is the first level). False if it's none of them.
 bool parseLevel(const std::string& text, int* mission, int* stage);
 
-void initStartLevel(const Options& options);
+// restarted: the program started again at a level's end (a new process, or in place: inplace_restart.hpp); the
+// level events of a test run go on only with --repeat-every.
+void initStartLevel(const Options& options, bool restarted);
 
 // The campaign's levels, numbered 1 to 19 as --level numbers them, named in the game's words (mission_names.hpp):
 // level n's mission in the order they're played, 1 (D-Day) to 6; its heading, "Mission 1: D-Day"; the level in its

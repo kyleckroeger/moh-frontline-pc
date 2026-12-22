@@ -11,6 +11,7 @@
 
 #include <dolphin/os.h>
 #include <pc/os.h>
+#include <pc/reboot.h>
 #include <pc/si.h>
 
 #include <atomic>
@@ -35,6 +36,9 @@ void retrace() {
 }  // namespace pc::si
 
 extern "C" {
+
+// pc/reboot.h: no sampling callback, as in a new process.
+void pcSIReboot(void) { g_callback = nullptr; }
 
 PADSamplingCallback PADSetSamplingCallback(PADSamplingCallback callback) { return g_callback.exchange(callback); }
 

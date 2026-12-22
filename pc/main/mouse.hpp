@@ -16,6 +16,11 @@ constexpr double kMouseDegreesPerCount = 0.022;
 // window: the game's window, or null for none. scripted: --press drives the game, so the real mouse is ignored and
 // never captured.
 void initMouse(SDL_Window* window, double sensitivity, bool invert, bool scripted);
+// An in-place restart (inplace_restart.hpp), after rebootSmoothView: the motion counted so far, taken or not, and the
+// game frames counted go back to none, as in a new process, so the new boot takes no motion from before it and the
+// cursor is freed until the player is in play again. Sensitivity, inversion, aim scaling and whether the overlay has
+// freed the cursor are settings and UI that stay.
+void rebootMouse();
 
 // Main thread, after events are pumped: captures the cursor while the game window has focus and the player is in
 // play, and frees it otherwise.

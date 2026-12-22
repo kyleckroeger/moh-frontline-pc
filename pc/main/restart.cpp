@@ -1,6 +1,7 @@
 #include "restart.hpp"
 
 #include "cheats.hpp"
+#include "inplace_restart.hpp"
 #include "console.hpp"
 #include "window_state.hpp"
 
@@ -184,6 +185,19 @@ extern "C" {
 void* pcRestartBlock(void) { return g_block; }
 
 void pcRestartGame(void) {
+  std::fprintf(stderr, "frame %d: the game's program starts again (%s)\n",
+               g_countersNow != nullptr ? g_countersNow().frames : -1,
+               pc::canRestartInPlace() ? "in place" : "a new process");
+  if (pc::canRestartInPlace()) {
+    // The program starts again in this process (inplace_restart.hpp), with the block where it is, as a new process
+    // would find it in restart.bin with the trailer's counts.
+    if (g_countersNow != nullptr) {
+      g_counters = g_countersNow();
+    }
+    g_levelRead = g_level;
+    g_level = 0;
+    pc::restartProgramInPlace();
+  }
   Trailer trailer{};
   std::memcpy(trailer.magic, kTrailerMagic, sizeof kTrailerMagic);
   if (g_countersNow != nullptr) {

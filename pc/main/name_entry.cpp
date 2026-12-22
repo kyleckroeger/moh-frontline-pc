@@ -6,6 +6,7 @@
 #include <pc/input.h>
 #include <pc/screen_skip.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -301,6 +302,15 @@ int nameEntryKey(int context, const bool* now, bool* consumed) {
     g_moveFrom = at;
   }
   return key;
+}
+
+void rebootNameEntry() {
+  g_studio = nullptr;
+  g_control = nullptr;
+  g_offset = 0;
+  reset();
+  g_moveFrom = -1;
+  std::fill(std::begin(g_previous), std::end(g_previous), false);
 }
 
 }  // namespace pc

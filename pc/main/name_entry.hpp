@@ -53,4 +53,8 @@ NameKeyCap nameKeyCap(int key);
 // type on the screen now (their bindings then do nothing), and returns the game key to press, or -1.
 int nameEntryKey(int context, const bool* now, bool* consumed);
 
+// An in-place restart (inplace_restart.hpp): forgets the name screen and the typing, as a new process has them. The
+// screen's control is in game memory, which the new boot uses again.
+void rebootNameEntry();
+
 }  // namespace pc

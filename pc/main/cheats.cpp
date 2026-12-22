@@ -86,6 +86,13 @@ void restoreCheatFlags(unsigned flags) {
 
 void cheatsPageHidden() { g_confirm = false; }
 
+void rebootCheats() {
+  g_requests = 0;
+  g_levelWanted = 0;
+  g_confirm = false;
+  g_status.clear();
+}
+
 void drawCheatsPage() {
   const bool inLevel = bindingsContext() == PC_INPUT_PLAY;
   // Start's first click is forgotten once the page was away (another tab, or the overlay closed) or after a while.

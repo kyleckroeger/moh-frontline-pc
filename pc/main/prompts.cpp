@@ -566,6 +566,20 @@ void initPrompts(PromptStyle style, bool watch) {
   }
 }
 
+void rebootPrompts() {
+  g_sprites.clear();
+  g_files.clear();
+  for (auto& [sprite, page] : g_pages) {
+    retire(std::move(page.texture));
+  }
+  g_pages.clear();
+  g_texts.clear();
+  g_runs.clear();
+  g_align = 0.0f;
+  g_controllerScreenMs = 0;
+  g_layoutPageMs = 0;
+}
+
 void setPromptStyle(PromptStyle style) { g_style = style; }
 
 PromptStyle promptStyle() { return g_style.load(); }

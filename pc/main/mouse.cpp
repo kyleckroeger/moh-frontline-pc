@@ -25,6 +25,7 @@
 #include <SDL3/SDL_mouse.h>
 #include <pc/view.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -118,6 +119,20 @@ void initMouse(SDL_Window* window, double sensitivity, bool invert, bool scripte
       .onEvent = passEvent,
       .pointerMode = pointerMode,
   });
+}
+
+void rebootMouse() {
+  {
+    std::lock_guard lock{g_lock};
+    g_motion = {};
+    g_taken = {};
+    g_tookThisFrame = false;
+    std::fill(std::begin(g_arrivalNs), std::end(g_arrivalNs), 0);
+  }
+  g_frame = 0;
+  g_lastTakeFrame = -kInPlayFrames - 1;
+  g_wantCapture = false;  // Aurora frees the cursor at its next poll, as updateMouseCapture would
+  g_captured = false;
 }
 
 void updateMouseCapture() {

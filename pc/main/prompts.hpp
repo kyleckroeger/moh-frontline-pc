@@ -28,6 +28,11 @@ const char* promptStyleName(PromptStyle style);
 
 // Follows which device is used (with a window: a test run's inputs are the keyboard's).
 void initPrompts(PromptStyle style, bool watchDevices);
+// An in-place restart (inplace_restart.hpp): the sprites, files and pages known by their game addresses (used again
+// by the new boot), the queued text runs and replaced texts, the alignment and when the controller screens were last
+// shown are forgotten, as in a new process; pages' textures are retired, as GX may still read them. The style, the
+// device last used (a device the player holds, as the window stays) and the prompts' own textures stay.
+void rebootPrompts();
 void setPromptStyle(PromptStyle style);
 PromptStyle promptStyle();
 

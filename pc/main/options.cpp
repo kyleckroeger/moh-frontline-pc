@@ -125,6 +125,8 @@ first run (README: Controls).
   --window-test N    for tests: from frame N, switch to full screen and back as Alt+Enter does,
                      minimise and restore without taking focus, move the window, check frames keep
                      coming, and exit
+  --restart-mode M   how a level's end starts the game's program again: inplace (the default) in this
+                     process, as the GameCube loads it again over itself; process, in a new process, to compare
   --headless         draw without a window, and play no sound
   --window-size WxH  the window's size (default: as last time, else 1280x960), or with --headless the
                      picture's (default 640x448; 1920x1080 tests --aspect fill at 16:9)
@@ -412,6 +414,12 @@ Options parseOptions(int argc, char** argv) {
       o.restartState = value();
     } else if (arg == "--restart-supervised") {  // internal: restart.cpp passes it in test runs
       o.restartSupervised = true;
+    } else if (arg == "--restart-mode") {
+      const std::string mode = value();
+      if (mode != "inplace" && mode != "process") {
+        fail("--restart-mode is inplace or process, not %s", mode.c_str());
+      }
+      o.restartInPlace = mode == "inplace";
     } else if (arg == "--restart-handover") {  // internal: restart.cpp passes it to a player's next process
       o.restartHandover = std::strtoull(value(), nullptr, 10);
     } else if (arg == "--headless") {

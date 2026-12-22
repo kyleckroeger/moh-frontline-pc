@@ -1,6 +1,7 @@
 // Texture objects and display lists of loaded graphics data (pc/gx_data.h).
 
 #include <pc/gx_data.h>
+#include <pc/reboot.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -29,8 +30,15 @@ void maxIndices(const u8* p, unsigned int vertices, u32 (&max)[4]) {
 
 }  // namespace
 
+namespace {
+// By owner. Never destroyed, nor are the maps pcGXReboot leaves: their elements never move, and the GPU's last frame
+// may still use them.
+auto* g_textures = new std::unordered_map<const void*, GxTexture>;
+auto* g_handles = new std::unordered_map<const void*, unsigned int>;
+}  // namespace
+
 GxTexture* gxNewTexture(const void* owner) {
-  static std::unordered_map<const void*, GxTexture> textures;  // its elements never move
+  auto& textures = *g_textures;
   auto [it, added] = textures.try_emplace(owner);
   if (!added) {
     GXDestroyTexObj(&it->second.tex);
@@ -49,7 +57,7 @@ std::vector<Objects> g_objects(1);  // handle 0 is null
 }  // namespace
 
 unsigned int gxNewObjects(const void* owner, size_t bytes) {
-  static std::unordered_map<const void*, unsigned int> handles;
+  auto& handles = *g_handles;
   auto [it, added] = handles.try_emplace(owner, static_cast<unsigned int>(g_objects.size()));
   if (added) {
     g_objects.push_back({});
@@ -65,6 +73,18 @@ unsigned int gxNewObjects(const void* owner, size_t bytes) {
 }
 
 void* gxObjects(unsigned int handle) { return g_objects[handle].memory; }
+
+}  // namespace pc
+
+// pc/reboot.h: the handles start from 1 again, as in a new process (the game keeps them in its memory). What the
+// program before had is left, not freed.
+extern "C" void pcGXReboot(void) {
+  pc::g_textures = new std::unordered_map<const void*, pc::GxTexture>;
+  pc::g_handles = new std::unordered_map<const void*, unsigned int>;
+  pc::g_objects.assign(1, {});
+}
+
+namespace pc {
 
 unsigned int gxBuildMeshList(void* commands, unsigned char opcode, unsigned int vertices, bool index16) {
   u8* p = static_cast<u8*>(commands);

@@ -111,6 +111,10 @@ bool g_dvdScheduled = false;
 // The port holds them as long, so that game time, and with it the sound system's 100 Hz tick and
 // AX's frames, stands where it stood in the reference at every update after a load.
 std::map<unsigned, unsigned> g_frameHolds;
+// ParityTimingNow's counts are from its first call in this start of the program.
+bool g_timingStarted = false;
+u32 g_timingViBase = 0;
+u32 g_timingAxBase = 0;
 
 // The buttons' bits in PADStatus (input_script.py's BUTTONS).
 u16 buttonBit(const std::string& name) {
@@ -401,11 +405,12 @@ void waitFire() {
 
 // Lockstep: the game thread keeps the CPU until game time reaches `target`, taking interrupts meanwhile, as a
 // GameCube thread running code that long would.
+bool g_waitClockAdded = false;  // pcParityWaitUntil's clock, for this start of the program
+
 void pcParityWaitUntil(OSTime target) {
-  static bool added = false;
-  if (!added) {
+  if (!g_waitClockAdded) {
     pcOSAddLockstepClock(waitDue, waitFire);
-    added = true;
+    g_waitClockAdded = true;
   }
   const BOOL enabled = OSDisableInterrupts();
   OSRestoreInterrupts(enabled);
@@ -669,6 +674,62 @@ bool initParity(const Options& options, bool restarted) {
 
 bool parityInput() { return g_scripted; }
 
+bool rebootParity(const Options& options) {
+  // What initParity found as main() started, as a new process has it, then initParity as for a level's end.
+  if (g_trace != nullptr) {
+    std::fclose(g_trace);
+    g_trace = nullptr;
+  }
+  if (g_botLog != nullptr) {
+    std::fclose(g_botLog);
+    g_botLog = nullptr;
+  }
+  g_steps.clear();
+  g_step = 0;
+  g_scriptText.clear();
+  g_bot = false;
+  g_botFrom = 0;
+  g_botRecordFrom = 0;
+  g_botPrefix.clear();
+  g_botRoute.clear();
+  g_botSteps.clear();
+  g_botResult = -1;
+  g_botWritten = 0;
+  g_scripted = false;
+  g_pads = 1;
+  g_update = 0;
+  g_frameVsyncs = 0;
+  g_seeded = false;
+  g_seed = 0;
+  g_randNext = 1;
+  g_randDraws = 0;
+  g_routeKind = 0;
+  g_routeMission = 0;
+  g_routeStage = 0;
+  g_boot = 0;
+  g_dvdEnds.clear();
+  g_padTimings.clear();
+  g_soundCalls.clear();
+  g_mainThread = nullptr;
+  g_soundCallsMade = 0;
+  g_padTimes.clear();
+  g_axAligned = false;
+  g_timerAligned = false;
+  g_timerTicked = false;
+  g_timerTickAt = 0;
+  g_viCounted = false;
+  g_viBase = 0;
+  g_dvdScheduled = false;
+  g_frameHolds.clear();
+  g_timingStarted = false;
+  g_timingViBase = 0;
+  g_timingAxBase = 0;
+  g_atPad = false;
+  g_waitUntil = -1;
+  g_waitClockAdded = false;
+  return initParity(options, true);
+}
+
 bool botEnded(int* code) {
   if (g_botResult < 0) {
     return false;
@@ -849,9 +910,6 @@ void pcParityTimerTick(void) {
 // The parity trace's timing (X lines): counted from the first call, as the decomp's PT_TIMING does.
 void ParityTimingNow(unsigned int* vi, unsigned int* viAgo, unsigned int* ax, unsigned int* axAgo,
                      unsigned int* timerAgo, unsigned int* soundFrames) {
-  static bool started = false;
-  static u32 viBase = 0;
-  static u32 axBase = 0;
   u32 retraces = 0;
   u32 frames = 0;
   s64 retraceAt = 0;
@@ -859,14 +917,14 @@ void ParityTimingNow(unsigned int* vi, unsigned int* viAgo, unsigned int* ax, un
   pcVIRetraceStamp(&retraces, &retraceAt);
   pcAXFrameStamp(&frames, &frameAt);
   const s64 now = OSGetTime();
-  if (!started) {
-    started = true;
-    viBase = retraces;
-    axBase = frames;
+  if (!g_timingStarted) {
+    g_timingStarted = true;
+    g_timingViBase = retraces;
+    g_timingAxBase = frames;
   }
-  *vi = retraces - viBase;
+  *vi = retraces - g_timingViBase;
   *viAgo = static_cast<unsigned>(now - retraceAt);
-  *ax = frames - axBase;
+  *ax = frames - g_timingAxBase;
   *axAgo = static_cast<unsigned>(now - frameAt);
   *timerAgo = static_cast<unsigned>(now - g_timerTickAt);
   *soundFrames = static_cast<unsigned>(pcSNDFrames());

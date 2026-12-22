@@ -115,6 +115,27 @@ void initWidePass(bool enabled) {
 
 void setWidePass(bool enabled) { g_enabled = enabled; }
 
+void rebootWidePass() {
+  if (pcWideSceneDraw == 2) {
+    // Stopped between a pass and the end of the game's own list: Aurora draws again and tags follow the game.
+    AuroraSetDiscardDraws(false);
+    pcDrawTagsOn = g_tagsOn;
+  }
+  pcWideSceneDraw = 0;
+  std::memset(pcWidePlanes, 0, sizeof(pcWidePlanes));
+  // Game memory was put back wholesale: the shadow is no longer what memory was at any pass's start.
+  g_shadowFull = false;
+  g_gdata.clear();
+  g_gbss.clear();
+  g_pages.clear();
+  g_underWay.clear();
+  g_tags.clear();
+  g_tagsOn = FALSE;
+  g_violations = 0;
+  g_stats = {};
+  g_drawn[0] = g_drawn[1] = g_drawn[2] = g_drawn[3] = 0;
+}
+
 const WidePassStats& widePassStats() { return g_stats; }
 
 void initWideStats(const std::string& path) {

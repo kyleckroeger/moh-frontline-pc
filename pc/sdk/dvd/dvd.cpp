@@ -23,6 +23,7 @@
 #include <dolphin/os.h>
 #include <pc/dvd.h>
 #include <pc/os.h>
+#include <pc/reboot.h>
 
 #include <algorithm>
 #include <chrono>
@@ -193,6 +194,27 @@ void pcDVDReleaseHeld(void) {
 }
 
 void pcDVDSetIssueHook(void (*issued)(u32 offset, u32 length)) { g_issued = issued; }
+
+// pc/reboot.h: no reads. One still under way in Aurora's worker is waited for first, so that it doesn't write into
+// game memory once that has been put back; its interrupt was dropped with the rest.
+void pcDVDReboot(void) {
+  std::unique_lock lk{g_lock};
+  g_posted.wait(lk, [] {
+    for (const auto& [fileInfo, read] : reads()) {
+      if (!read.completed) {
+        return false;
+      }
+    }
+    return true;
+  });
+  reads().clear();
+  for (Delivery* d : g_held) {
+    delete d;
+  }
+  g_held.clear();
+  g_released = 0;
+  g_statOutstanding = 0;
+}
 
 void pcDVDSetReadFailedHook(void (*failed)(u32 offset, s32 length, s32 result)) { g_readFailed = failed; }
 

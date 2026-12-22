@@ -52,6 +52,16 @@ void initMotionLog(const std::string& path);
 // update reported (pcReportLook, pcReportView) to the frame.
 void attachFrameView();
 
+// An in-place restart (inplace_restart.hpp), main thread, the game stopped: what the game thread keeps of the frames
+// so far (the last view and camera, the frame count, what this update reported, the prediction's last target) goes
+// back to what a new process has, and the pads aren't read until the new boot reports its view (its PADInit). The
+// render worker may still redraw or finish the old boot's frames: they carry the boot they're from (FrameInfo::boot),
+// and from here on they're shown as drawn, never turned or moved, so nothing of the old boot meets the new boot's
+// mouse totals (rebootMouse, called after this) or frame numbers. The render worker's own state for the frame on hand
+// goes back too, under the lock replay holds. Kept: the configuration (initSmoothView, initCameraPrediction,
+// initMotionLog, setPresentRate), their open logs, and the statistics printed every few seconds and at exit.
+void rebootSmoothView();
+
 // What a frame carries, for the block statistics (draw_tags.cpp): false if it has nothing.
 struct FrameInfo {
   unsigned frame = 0;       // the game frame's number, from 1
@@ -62,6 +72,7 @@ struct FrameInfo {
   float step = 1.0f;        // the update's steps
   DrawTagCounts tags;
   unsigned carried = 0;     // PC_CARRIED_*: something carries the camera
+  unsigned boot = 0;        // in-place restarts before the frame (rebootSmoothView): frames of two boots don't match
 };
 bool frameInfo(const void* user, FrameInfo& out);
 

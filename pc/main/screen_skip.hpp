@@ -11,6 +11,9 @@ namespace pc {
 
 // Real play only: runs with scripted input (--press) see the screen as the GameCube does.
 void setScreenSkip(bool on);
+// An in-place restart (inplace_restart.hpp): no screen loaded or current, nothing held, as in a new process. Whether
+// the skip is on (setScreenSkip) stays.
+void rebootScreenSkip();
 
 // Each frame shown: true while the screen being gone past would be on screen, from the update it became current until
 // another screen does (its own transition out included), so the frame isn't presented and the one before it stays.

@@ -19,6 +19,7 @@
 #include <dolphin/vi.h>
 #include <pc/os.h>
 #include <pc/vi.h>
+#include <pc/reboot.h>
 
 #include "../internal.hpp"
 
@@ -46,12 +47,17 @@ bool hurry = false;        // game thread: post a retrace as the next frame is h
 bool hurried = false;      // the last frame handed over was
 bool hurryAllowed = true;
 std::atomic<PCVIFrameHook> frameHook;
-std::once_flag clockStarted;
 
 OSTime retraceAt;  // when the last retrace's handler ran, for pcVIRetraceStamp
 
+bool clockStarted = false;  // game thread: the clock runs for this start of the program
+bool clockThread = false;   // the real-time clock's host thread exists (it stays across pcVIReboot)
+
 void retraceHandler(void*) {
   retracePending = false;
+  if (!clockStarted) {
+    return;  // after pcVIReboot, until the program's first VI call: as in a new process, no retraces yet
+  }
   ++retraceCount;
   retraceAt = OSGetTime();
   if (preCB != nullptr) {
@@ -115,15 +121,18 @@ void lockstepFire() {
 }
 
 void startClock() {
-  std::call_once(clockStarted, [] {
-    if (pcOSIsLockstep()) {
-      lockstepNext = OSGetTime() + kPeriod;
-      pcOSAddLockstepClock(lockstepDue, lockstepFire);
-    } else {
-      pcOSSetWaitHook(onWait);
-      std::thread(clock).detach();
-    }
-  });
+  if (clockStarted) {
+    return;
+  }
+  clockStarted = true;
+  if (pcOSIsLockstep()) {
+    lockstepNext = OSGetTime() + kPeriod;
+    pcOSAddLockstepClock(lockstepDue, lockstepFire);
+  } else if (!clockThread) {
+    clockThread = true;
+    pcOSSetWaitHook(onWait);
+    std::thread(clock).detach();
+  }
 }
 
 }  // namespace
@@ -178,6 +187,24 @@ void VISetBlack(BOOL value) {
 u32 VIGetNextField(void) { return 1; }
 
 PCVIFrameHook pcVISetFrameHook(PCVIFrameHook hook) { return frameHook.exchange(hook); }
+
+// pc/reboot.h: as before the program's first VI call. The real-time clock goes on posting retraces, which only count
+// until the program sets its callback again.
+void pcVIReboot(void) {
+  retraceCount = 0;
+  retraceQueue = {};
+  preCB = nullptr;
+  frameBuffer = nullptr;
+  black = true;
+  retracePending = false;
+  resync = false;
+  hurry = false;
+  hurried = false;
+  owed = false;
+  retraceAt = 0;
+  lockstepNext = 0;
+  clockStarted = false;
+}
 
 void pcVIRetraceStamp(u32* count, s64* at) {
   *count = retraceCount;

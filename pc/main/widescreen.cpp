@@ -50,6 +50,21 @@ extern "C" {
 
 s32 pcWideQueued = PC_WIDE_CENTER;
 
+}  // extern "C"
+
+namespace pc {
+
+void rebootWidescreen() {
+  g_tags.clear();
+  pcWideQueued = PC_WIDE_CENTER;
+  // Aurora's anchor goes back to the centre a new process starts with; g_sent keeps saying what Aurora has.
+  send(PC_WIDE_CENTER);
+}
+
+}  // namespace pc
+
+extern "C" {
+
 // Sent whether the picture fills the window or not: the command goes through Aurora's GX FIFO, in host memory, and
 // Aurora ignores it when widescreen is off.
 void pcWideAnchor(s32 anchor) { send(anchor); }
