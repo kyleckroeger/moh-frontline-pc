@@ -89,7 +89,7 @@ struct Thread {
   WaitQueue joiners;
   bool irqEnabled = true;  // its interrupt-enable flag (MSR[EE]) while switched out
   bool started = false;    // host thread created
-  void* hostThread = nullptr;  // its handle, closed once the host thread has ended (freeRetired)
+  void* ended = nullptr;     // an event, set once its host thread is done with it (freeRetired waits for it)
   unsigned long hostId = 0;  // the host thread's id, once it runs (lockstep's stall report)
   bool abandoned = false;    // the program started again (pcOSReboot): its host thread ends when it wakes
   Wakeup cv;

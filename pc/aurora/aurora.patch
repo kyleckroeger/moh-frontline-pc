@@ -543,6 +543,94 @@ index 24b537e..4e7397d 100644
    else
      Log.error("Failed to open file at idx: {}", fileNo);
  
+diff --git a/lib/dolphin/dvd/dvd.cpp b/lib/dolphin/dvd/dvd.cpp
+index be7b040..7173797 100644
+--- a/lib/dolphin/dvd/dvd.cpp
++++ b/lib/dolphin/dvd/dvd.cpp
+@@ -92,6 +92,16 @@ public:
+ 
+ CommandDataNod* s_disc;
+ 
++// The files open (DVDFastOpen to DVDClose), for aurora_reboot_dvd.
++std::mutex s_openLock;
++std::vector<CommandDataBase*> s_open;
++
++CommandDataBase* noteOpen(CommandDataBase* file) {
++  std::lock_guard lock(s_openLock);
++  s_open.push_back(file);
++  return file;
++}
++
+ void clearState() {
+   if (s_partition != nullptr) {
+     nod_free(s_partition);
+@@ -1087,7 +1097,7 @@ BOOL DVDFastOpen(s32 entrynum, DVDFileInfo* fileInfo) {
+       return FALSE;
+     }
+ 
+-    fileInfo->auroraHandle = new CommandDataOverlay(handle);
++    fileInfo->auroraHandle = noteOpen(new CommandDataOverlay(handle));
+   } else {
+     NodHandle* handle = nullptr;
+     NodResult result = nod_partition_open_file(s_partition, entry.origEntryNum, &handle);
+@@ -1095,7 +1105,7 @@ BOOL DVDFastOpen(s32 entrynum, DVDFileInfo* fileInfo) {
+       return FALSE;
+     }
+ 
+-    fileInfo->auroraHandle = new CommandDataNod(handle);
++    fileInfo->auroraHandle = noteOpen(new CommandDataNod(handle));
+   }
+ 
+   return TRUE;
+@@ -1114,6 +1124,10 @@ BOOL DVDClose(DVDFileInfo* fileInfo) {
+     return FALSE;
+   }
+   s_worker.drain_command(&fileInfo->cb);
++  if (auto* file = static_cast<CommandDataBase*>(fileInfo->auroraHandle); file != nullptr) {
++    std::lock_guard lock(s_openLock);
++    std::erase(s_open, file);
++  }
+   delete static_cast<CommandDataBase*>(fileInfo->auroraHandle);
+   fileInfo->auroraHandle = nullptr;
+   atomic_store_release(fileInfo->cb.state, DVD_STATE_END);
+@@ -1473,3 +1487,37 @@ u32 DVDLowGetCoverStatus(void) { return s_initialized ? 0 : 1; }
+ void DVDDumpWaitingQueue(void) {}
+ 
+ } // extern "C"
++
++// PC port: the program starting again in the same process (pc/main/inplace_restart.cpp). capture: the files open
++// and the current directory as the program starts. Otherwise: the files opened since are closed (their DVDFileInfos
++// were in the game's memory, which is put back) and the current directory is put back. No read may be under way.
++extern "C" void aurora_reboot_dvd(bool capture) {
++  static std::vector<CommandDataBase*> open;
++  static FstIndex currentDir;
++  static std::string currentPath;
++  std::vector<CommandDataBase*> closing;
++  {
++    std::lock_guard lock(s_openLock);
++    if (capture) {
++      open = s_open;
++    } else {
++      for (CommandDataBase* file : s_open) {
++        if (std::find(open.begin(), open.end(), file) == open.end()) {
++          closing.push_back(file);
++        }
++      }
++      s_open = open;
++    }
++  }
++  for (CommandDataBase* file : closing) {
++    delete file;
++  }
++  std::lock_guard lock(s_fstLock);
++  if (capture) {
++    currentDir = s_currentDir;
++    currentPath = s_currentPath;
++  } else {
++    s_currentDir = currentDir;
++    s_currentPath = currentPath;
++  }
++}
 diff --git a/lib/dolphin/gx/GXAurora.cpp b/lib/dolphin/gx/GXAurora.cpp
 index 6cfb354..9185e8d 100644
 --- a/lib/dolphin/gx/GXAurora.cpp

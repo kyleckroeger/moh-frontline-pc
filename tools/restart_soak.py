@@ -2,13 +2,16 @@
 """Checks that the in-place restart leaks nothing: many restarts in one headless --lockstep run.
 
     python3 tools/restart_soak.py --exe /mnt/c/.../moh_frontline.exe --disc 'C:\\...\\disc.iso' \\
-        [--restarts 200] [--every 300] [--level 1] [--warmup 5] [--run DIR]
+        [--restarts 200] [--every 300] [--level 1] [--warmup 20] [--run DIR]
 
 The run uses --restart-every: every --every frames the settings' level select starts campaign level --level, so the
 game's program starts again in place (pc/main/inplace_restart.cpp) and loads that level. After each restart the game
-logs its private bytes, its handle count and the graphics memory it uses (DXGI's count for the process). After
---warmup restarts, each must stay flat: the average of the last 10 restarts may be at most --max-bytes (1 MB) of
-private bytes or graphics memory, and --max-handles handles, above the average of the 10 after the warm-up.
+logs its private bytes, its handle count, the graphics memory it uses (DXGI's count for the process) and the bytes
+and blocks in use in its heaps (malloc and new). After --warmup restarts, each must stay flat: the average of the
+last 10 restarts may be at most --max-bytes (1 MB) of private bytes or graphics memory, --max-heap-bytes (256 KB) of
+heap bytes in use and --max-handles handles above the average of the 10 after the warm-up. The heap bytes are the
+finest measure of a leak: private bytes also take the steps of pools that grow now and then (the allocators', the
+graphics driver's).
 
 Prints the numbers per restart (every 10th, and the first and last) and the growth, and writes them all to
 RUN/usage.csv. Exit code 0 if it passes, 1 if something grew or the run failed.
@@ -21,7 +24,8 @@ import subprocess
 import sys
 import time
 
-USAGE = re.compile(r"restart in place (\d+): private (\d+) bytes, (\d+) handles, graphics memory (\d+) bytes")
+USAGE = re.compile(r"restart in place (\d+): private (\d+) bytes, (\d+) handles, graphics memory (\d+) bytes; "
+                   r"heaps: (\d+) bytes in (\d+) blocks, (\d+) committed")
 
 
 def windows_path(path):
@@ -49,6 +53,7 @@ def main():
     ap.add_argument("--warmup", type=int, default=20, help="restarts before growth is counted")
     ap.add_argument("--max-bytes", type=int, default=1 << 20)
     ap.add_argument("--max-handles", type=int, default=10)
+    ap.add_argument("--max-heap-bytes", type=int, default=256 << 10)
     ap.add_argument("--run", default=os.path.join(os.getcwd(), "build", "restart_soak"),
                     help="the run's folder (best on a Windows drive)")
     ap.add_argument("--timeout", type=int, default=3600, help="seconds")
@@ -73,8 +78,9 @@ def main():
                     rows.append(row)
                     n = row[0]
                     if n == 1 or n % 10 == 0:
-                        print("restart %4d: private %7.1f MB, %5d handles, graphics %7.1f MB  (%.0f s)" % (
-                            n, row[1] / 2**20, row[2], row[3] / 2**20, time.monotonic() - start), flush=True)
+                        print("restart %4d: private %7.1f MB, %5d handles, graphics %7.1f MB, heap %7.2f MB in %d "
+                              "blocks  (%.0f s)" % (n, row[1] / 2**20, row[2], row[3] / 2**20, row[4] / 2**20, row[5],
+                                                    time.monotonic() - start), flush=True)
                 if time.monotonic() - start > args.timeout:
                     print("timed out", flush=True)
                     kill(run_win)
@@ -84,9 +90,9 @@ def main():
             kill(run_win)
             raise
     with open(os.path.join(args.run, "usage.csv"), "w") as f:
-        f.write("restart,private_bytes,handles,graphics_bytes\n")
+        f.write("restart,private_bytes,handles,graphics_bytes,heap_bytes,heap_blocks,heap_committed\n")
         for r in rows:
-            f.write("%d,%d,%d,%d\n" % r)
+            f.write("%d,%d,%d,%d,%d,%d,%d\n" % r)
     if proc.returncode != 0:
         print("the run failed (exit code %s): %s" % (proc.returncode, os.path.join(args.run, "out.txt")))
         return 1
@@ -99,15 +105,18 @@ def main():
         "private bytes": (average(last, 1) - average(after, 1), args.max_bytes),
         "handles": (average(last, 2) - average(after, 2), args.max_handles),
         "graphics bytes": (average(last, 3) - average(after, 3), args.max_bytes),
+        "heap bytes in use": (average(last, 4) - average(after, 4), args.max_heap_bytes),
+        "heap blocks in use": (average(last, 5) - average(after, 5), None),
     }
     print("restart %d: private %.1f MB, %d handles, graphics %.1f MB" % (
         rows[-1][0], rows[-1][1] / 2**20, rows[-1][2], rows[-1][3] / 2**20))
     failed = False
     for name, (grown, bound) in growth.items():
-        ok = grown <= bound
+        ok = bound is None or grown <= bound
         failed |= not ok
-        print("%s: %+.0f from restarts %d-%d to %d-%d (at most %d)%s" % (
-            name, grown, after[0][0], after[-1][0], last[0][0], last[-1][0], bound, "" if ok else "  GREW"))
+        print("%s: %+.0f from restarts %d-%d to %d-%d%s%s" % (
+            name, grown, after[0][0], after[-1][0], last[0][0], last[-1][0],
+            "" if bound is None else " (at most %d)" % bound, "" if ok else "  GREW"))
     print("FAIL" if failed else "PASS")
     return 1 if failed else 0
 

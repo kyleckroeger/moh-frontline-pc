@@ -26,7 +26,7 @@
 //
 // What stays out
 // --------------
-// The game's stacks: host threads use their own (8 MB each, CMakeLists.txt). OSContext: there are no
+// The game's stacks: each game thread runs on a fiber of its own (8 MB, startHost). OSContext: there are no
 // register files to save. The game's OS objects: see Thread in os_internal.hpp.
 
 #include "os_internal.hpp"
@@ -55,8 +55,8 @@ namespace {
 
 thread_local Thread* tlsSelf = nullptr;  // the game thread this host thread runs
 thread_local int tlsHandler = 0;         // this host thread is running a handler
-// Where an abandoned game thread's host thread goes to end (trampoline): __builtin_setjmp's buffer.
-thread_local void* tlsExit[5];
+// The host thread's own fiber, which each game thread's fiber goes back to when it ends or is abandoned.
+thread_local void* tlsHostFiber = nullptr;
 
 constexpr s32 kDefaultPriority = 16;
 
@@ -100,6 +100,73 @@ s32 highestReady(const System& s) {
 
 void trampoline(Thread* t);
 
+// Host threads, kept for the next game thread once theirs has ended, as each thread the process creates costs
+// something that its end doesn't give back (the graphics driver keeps a little for each, for one). Each game thread
+// runs on a fiber of its own (with the 8 MB stack a host thread has), which the host thread deletes once it is back
+// from it: when the game thread ends, or when a restart abandons it, mid-call (checkAbandoned). Then the host thread
+// goes back to the pool.
+struct HostThread {
+  HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  Thread* job = nullptr;
+};
+std::mutex g_poolLock;
+std::vector<HostThread*> g_pool;
+
+constexpr SIZE_T kGameStack = 8 << 20;
+
+void CALLBACK gameThreadFiber(void* t) {
+  trampoline(static_cast<Thread*>(t));
+  SwitchToFiber(tlsHostFiber);
+}
+
+DWORD WINAPI hostThreadMain(void* param) {
+  auto* host = static_cast<HostThread*>(param);
+  tlsHostFiber = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
+  if (tlsHostFiber == nullptr) {
+    fatal("ConvertThreadToFiber failed for a host thread (error %lu)", GetLastError());
+  }
+  for (;;) {
+    WaitForSingleObject(host->wake, INFINITE);
+    Thread* t = host->job;
+    const HANDLE ended = t->ended;
+    void* fiber = CreateFiberEx(0, kGameStack, FIBER_FLAG_FLOAT_SWITCH, gameThreadFiber, t);
+    if (fiber == nullptr) {
+      fatal("can't make a fiber for game thread %p (error %lu)", static_cast<void*>(t->handle), GetLastError());
+    }
+    SwitchToFiber(fiber);
+    DeleteFiber(fiber);
+    host->job = nullptr;
+    {
+      std::lock_guard pool(g_poolLock);
+      g_pool.push_back(host);
+    }
+    SetEvent(ended);  // the last use of t: freeRetired may free it from here on
+  }
+}
+
+void startHost(Thread* t) {
+  t->ended = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  HostThread* host = nullptr;
+  {
+    std::lock_guard pool(g_poolLock);
+    if (!g_pool.empty()) {
+      host = g_pool.back();
+      g_pool.pop_back();
+    }
+  }
+  if (host == nullptr) {
+    host = new HostThread;
+    const HANDLE thread = CreateThread(nullptr, 0, hostThreadMain, host, 0, nullptr);
+    if (host->wake == nullptr || t->ended == nullptr || thread == nullptr) {
+      fatal("can't start a host thread for game thread %p (error %lu)", static_cast<void*>(t->handle),
+            GetLastError());
+    }
+    CloseHandle(thread);
+  }
+  host->job = t;
+  SetEvent(host->wake);
+}
+
 // SelectThread: hand the baton to the best ready thread. It doesn't wait; the
 // caller does that with waitTurn if it is a game thread that lost the baton.
 void select(System& s, bool yield) {
@@ -131,12 +198,7 @@ void select(System& s, bool yield) {
   }
   if (!next->started) {
     next->started = true;
-    next->hostThread = CreateThread(
-        nullptr, 0, [](void* t) -> DWORD { trampoline(static_cast<Thread*>(t)); return 0; }, next, 0, nullptr);
-    if (next->hostThread == nullptr) {
-      fatal("can't start a host thread for game thread %p (error %lu)", static_cast<void*>(next->handle),
-            GetLastError());
-    }
+    startHost(next);
   } else {
     next->cv.notify_all();
   }
@@ -171,16 +233,16 @@ void idle(System& s, Lock& lk) {
   noteQuiet(s);
 }
 
-// A thread the program's restart left behind (pcOSReboot): its host thread ends here, mid-call, without going back
-// into game code. It jumps back to its trampoline, which returns, so the host thread ends as any other does, with
-// its thread-locals' destructors run. The frames jumped over are game code and OS calls waiting on the lock, which
-// is let go first; none holds anything else to free.
+// A thread the program's restart left behind (pcOSReboot): it stops here, mid-call, without going back into game
+// code. Its host thread switches back to its own fiber, deletes this one and goes back to the pool (startHost). The
+// frames left on this fiber's stack are game code and OS calls waiting on the lock, which is let go first; none
+// holds anything else to free.
 void checkAbandoned(Lock& lk, Thread* self) {
   if (self != nullptr && self->abandoned) {
     tlsSelf = nullptr;
     tlsHandler = 0;
     lk.unlock();
-    __builtin_longjmp(tlsExit, 1);
+    SwitchToFiber(tlsHostFiber);  // never comes back: the fiber is deleted
   }
 }
 
@@ -221,15 +283,7 @@ void finish(Thread* t, void* val) {
   }
 }
 
-void run(Thread* t);
-
 void trampoline(Thread* t) {
-  if (__builtin_setjmp(tlsExit) == 0) {
-    run(t);
-  }
-}
-
-__attribute__((noinline)) void run(Thread* t) {
   System& s = sys();
   Lock lk(s.lock);
   tlsSelf = t;
@@ -251,7 +305,7 @@ __attribute__((noinline)) void run(Thread* t) {
   finish(t, val);
   select(s, false);
   idle(s, lk);
-  tlsSelf = nullptr;  // the host thread ends; the Thread stays for OSIsThreadTerminated
+  tlsSelf = nullptr;  // the host thread goes back to the pool; the Thread stays for OSIsThreadTerminated
 }
 
 }  // namespace
@@ -551,8 +605,8 @@ extern "C" void pcOSSafePoint(void) {
 
 namespace {
 
-// Frees the retired threads whose host threads have ended, or never started, waiting up to `wait` ms for each that
-// hasn't (with the lock let go meanwhile). A host thread still running after that is logged and kept for next time.
+// Frees the retired threads whose host threads are done with them, or never started, waiting up to `wait` ms for
+// each that isn't (with the lock let go meanwhile). One still running after that is logged and kept for next time.
 void freeRetired(System& s, Lock& lk, DWORD wait) {
   std::vector<std::unique_ptr<Thread>> retired = std::move(s.retired);
   s.retired.clear();
@@ -561,19 +615,19 @@ void freeRetired(System& s, Lock& lk, DWORD wait) {
   }
   std::vector<std::unique_ptr<Thread>> running;
   for (auto& t : retired) {
-    if (t->hostThread == nullptr) {
+    if (t->ended == nullptr) {
       continue;
     }
-    if (WaitForSingleObject(t->hostThread, wait) != WAIT_OBJECT_0) {
+    if (WaitForSingleObject(t->ended, wait) != WAIT_OBJECT_0) {
       if (wait != 0) {
-        std::fprintf(stderr, "os: the host thread of game thread %p (priority %d) hasn't ended after %lu ms\n",
+        std::fprintf(stderr, "os: the host thread of game thread %p (priority %d) is still running it after %lu ms\n",
                      static_cast<void*>(t->handle), static_cast<int>(t->base), static_cast<unsigned long>(wait));
       }
       running.push_back(std::move(t));
       continue;
     }
-    CloseHandle(t->hostThread);
-    t->hostThread = nullptr;
+    CloseHandle(t->ended);
+    t->ended = nullptr;
   }
   if (wait != 0) {
     lk.lock();
