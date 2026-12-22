@@ -206,6 +206,7 @@ struct Item {
   int order = -1;         // on a desk: its control's index, the order the desk turns in
   int enabled = -1;       // the depth of the deepest enabled control above it, -1 for none (the screen's own excluded)
   Shape shape;            // a desk object: its highlight picture's shape
+  bool boxText = false;   // a line of a message box's text (boxTexts), not a choice
   float cx() const { return 0.5f * (x0 + x1); }
   float cy() const { return 0.5f * (y0 + y1); }
 };
@@ -806,6 +807,54 @@ void addDeskList(const Frame& frame, Screen& screen) {
   }
 }
 
+// Message boxes (the memory card screens): one control draws a column of lines at one left edge, its text with blank
+// lines after it, and then, over those blank lines and below them in the same column, its choices (Slot A; YES and
+// NO). The column's lines before the blank ones, and anything else the control draws (the free blocks), are text.
+// Marks those draws; a control with no choices drawn after its column isn't a message box, and nothing is marked.
+std::vector<bool> boxTexts(const Frame& frame) {
+  std::vector<bool> text(frame.draws.size(), false);
+  std::vector<std::vector<int>> byNode(frame.nodes.size());
+  for (size_t j = 0; j < frame.draws.size(); ++j) {
+    const Draw& d = frame.draws[j];
+    if (d.kind == PC_MENU_TEXT && d.node >= 0) {
+      byNode[d.node].push_back(static_cast<int>(j));
+    }
+  }
+  for (const std::vector<int>& draws : byNode) {
+    if (draws.size() < 3) {
+      continue;
+    }
+    const float left = frame.draws[draws[0]].x0;
+    size_t end = 1;  // the column: lines at its left edge, each below the last
+    while (end < draws.size() && std::fabs(frame.draws[draws[end]].x0 - left) < 1.0f &&
+           frame.draws[draws[end]].y0 > frame.draws[draws[end - 1]].y0 + 1.0f) {
+      ++end;
+    }
+    size_t blanks = end;  // where its blank lines at the end start
+    while (blanks > 0 && blank(frame.draws[draws[blanks - 1]].text)) {
+      --blanks;
+    }
+    if (blanks == 0 || blanks == end) {
+      continue;
+    }
+    const float from = frame.draws[draws[blanks]].y0 - 1.0f;
+    std::vector<bool> choice(draws.size(), false);
+    bool any = false;
+    for (size_t k = end; k < draws.size(); ++k) {
+      const Draw& d = frame.draws[draws[k]];
+      choice[k] = !blank(d.text) && std::fabs(d.x0 - left) < 1.0f && d.y0 >= from;
+      any |= choice[k];
+    }
+    if (!any) {
+      continue;
+    }
+    for (size_t k = 0; k < draws.size(); ++k) {
+      text[draws[k]] = !choice[k];
+    }
+  }
+  return text;
+}
+
 Screen analyse(const Frame& frame) {
   Screen screen;
   const auto& nodes = frame.nodes;
@@ -839,6 +888,7 @@ Screen analyse(const Frame& frame) {
     }
   }
   // Items: the visible texts.
+  const std::vector<bool> boxText = boxTexts(frame);
   for (size_t j = 0; j < frame.draws.size(); ++j) {
     const Draw& d = frame.draws[j];
     if (d.kind != PC_MENU_TEXT || legendText[j] || d.node < 0 || !(nodes[d.node].flags & PC_MENU_CURRENT) ||
@@ -860,6 +910,7 @@ Screen analyse(const Frame& frame) {
     std::memcpy(item.rgb, d.color, sizeof item.rgb);
     item.node = d.node;
     item.text = d.text;
+    item.boxText = boxText[j];
     int top = d.node;
     while (nodes[top].parent >= 0 && nodes[nodes[top].parent].parent >= 0) {
       top = nodes[top].parent;
@@ -1136,25 +1187,6 @@ bool inShape(const Shape& shape, float x, float y) {
 }
 
 // The items that can be pointed at and their areas.
-// Lines of one control (the memory card screens: their text, then their choices, all drawn by one control): the lines
-// the highlight has been on since the screen came up are choices; so may be the lines next to one of those (a press
-// tells: if the highlight doesn't land there, it is text). The rest are text and can't be pointed at.
-std::vector<std::string> g_known;
-
-bool knownChoice(const std::string& text) { return std::find(g_known.begin(), g_known.end(), text) != g_known.end(); }
-
-bool nextToChoice(const Screen& screen, const List& list, int item) {
-  std::vector<int> order(list.items.begin(), list.items.end());
-  std::sort(order.begin(), order.end(), [&](int a, int b) { return screen.items[a].cy() < screen.items[b].cy(); });
-  const auto at = std::find(order.begin(), order.end(), item) - order.begin();
-  for (const auto n : {at - 1, at + 1}) {
-    if (n >= 0 && n < static_cast<long>(order.size()) && knownChoice(screen.items[order[n]].text)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 std::vector<Area> hoverAreas(const Screen& screen) {
   std::vector<Area> areas;
   for (size_t i = 0; i < screen.items.size(); ++i) {
@@ -1170,8 +1202,8 @@ std::vector<Area> hoverAreas(const Screen& screen) {
         std::find(g_unreachable.begin(), g_unreachable.end(), item.text) != g_unreachable.end()) {
       continue;
     }
-    if (!list.separate && !knownChoice(item.text) && !nextToChoice(screen, list, static_cast<int>(i))) {
-      continue;
+    if (item.boxText) {
+      continue;  // a message box's text (boxTexts), not one of its choices
     }
     if (list.focus >= 0 && item.node != screen.items[list.focus].node &&
         std::count_if(list.items.begin(), list.items.end(),
@@ -1460,14 +1492,8 @@ void seekStep(const Screen& screen) {
     }
     g_seek.visited.push_back(here);
   }
-  // Lines of one control (a memory card screen's text and its slot): those the highlight never reaches are text,
-  // not items, and aren't pointable on this screen after that. A line not known to be a choice gets one press.
+  // Lines of one control: those the highlight never reaches aren't pointable on this screen after that.
   const bool oneControl = !screen.lists[screen.items[target].list].separate;
-  if (oneControl && !knownChoice(g_seek.text) && g_seek.steps >= 1) {
-    g_unreachable.push_back(g_seek.text);
-    stopSeek("a line of text, not a choice");
-    return;
-  }
   if (g_seek.steps >= kMaxSteps || g_seek.stalls >= 2) {
     if (oneControl) {
       g_unreachable.push_back(g_seek.text);
@@ -1694,10 +1720,6 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
     if (signature != s_signature) {
       s_signature = std::move(signature);
       g_unreachable.clear();
-      g_known.clear();
-    }
-    if (const int focus = screen.focus(); focus >= 0 && !knownChoice(screen.items[focus].text)) {
-      g_known.push_back(screen.items[focus].text);
     }
   }
   if (g_scripted && !g_scriptPoints) {
