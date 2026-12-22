@@ -71,7 +71,8 @@ your display shows, turning the view with the newest mouse input, so turning is 
 default) also draws soldiers, vehicles and props moving smoothly between updates, up to 16.7 ms late.
 
 Between levels: as on the GameCube, the game's program starts again at each level's end. It does so in the same
-window, which keeps the keyboard and mouse; the screen goes black for a moment, then the results show.
+window, which keeps the keyboard and mouse; the screen goes black for a moment, then the results show. If
+the black lasts more than a moment, "Loading..." shows in its bottom right corner.
 
 Widescreen: the picture fills the whole screen by default (Picture shape: Widescreen), with everything at the
 sides drawn and the HUD at its edges, and is never stretched. Original (4:3) keeps the game's shape, with black

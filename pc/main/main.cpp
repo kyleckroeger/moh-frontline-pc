@@ -28,6 +28,7 @@
 #include "options.hpp"
 #include "parity.hpp"
 #include "game_keys.hpp"
+#include "loading_text.hpp"
 #include "mission_names.hpp"
 #include "prompts.hpp"
 #include "screen_skip.hpp"
@@ -206,6 +207,7 @@ void onFrame(void*, BOOL black) {
     if (g_black) {
       showBlack();
     }
+    pc::loadingTextDue(g_black || g_awaitCopy || pc::screenSkipHolding());  // the black's time counts from here
     return;
   }
   ++g_frames;
@@ -243,8 +245,15 @@ void onFrame(void*, BOOL black) {
   // While a screen is being gone past for the player (screen_skip.hpp), the picture before it stays.
   // While VI shows black (VISetBlack), the GameCube shows no frame: the program's first ones, of an EFB cleared to
   // GXInit's grey, came up as a grey screen at a level's end. The picture before stays instead.
-  const bool skipped = (pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16)) ||
-                       pc::screenSkipHolding() || g_black || g_awaitCopy;
+  const bool hurried = pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16);
+  const bool hidden = pc::screenSkipHolding() || g_black || g_awaitCopy;
+  bool skipped = hurried || hidden;
+  // Once that has lasted a moment, black with "Loading..." on it is shown instead (loading_text.hpp).
+  if (pc::loadingTextDue(hidden)) {
+    pc::drawLoadingText();
+    pc::dumpLoadingText(g_frames);
+    skipped = hurried;
+  }
   if (skipped) {
     aurora_skip_present();
   } else {
@@ -768,6 +777,8 @@ int main(int argc, char** argv) {
   pc::PromptStyle prompts = pc::PromptStyle::Automatic;
   pc::parsePromptStyle(g_options.prompts, &prompts);
   pc::loadGameKeys();  // the keys the prompts draw, cut from the disc's own (game_keys.hpp)
+  pc::loadLoadingFont();  // "Loading..." on the port's black screens (loading_text.hpp)
+  pc::initLoadingTextDump(g_options.dumpDir, g_options.dumpEvery);
   pc::loadMissionNames();  // the level select's names, in the game's words (mission_names.hpp)
   pc::initPrompts(prompts, !g_options.headless && !scripted && !pc::scriptedInput());
   // What runs where the command line overrode settings.ini: settings that need a restart show it only when

@@ -6,6 +6,7 @@
 #include "../bindings.hpp"
 #include "../name_entry.hpp"
 #include "../keycaps.hpp"
+#include "../loading_text.hpp"
 #include "../mission_names.hpp"
 #include "../prompts.hpp"
 #include "../screen_skip.hpp"
@@ -399,6 +400,59 @@ TEST_NAMED(name_entry_caps, "name_entry.key_caps_in_rows_apart") {
       CHECK(std::hypot(a.x - b.x, a.y - b.y) > a.r + b.r + 6.0f);  // the areas' 3-pixel margins included
     }
   }
+}
+
+// "Loading..." on the port's black screens: a font as the game's files hold one (a 4-bit picture with an
+// intensity-alpha palette, 12-byte glyphs, a kerning table), read and laid out as FONT_drawtexta places it.
+TEST_NAMED(loading_text_font, "loading_text.reads_and_lays_out_a_game_font") {
+  std::vector<uint8_t> file(0x200, 0);
+  const auto be16 = [&](size_t at, int v) {
+    file[at] = static_cast<uint8_t>(v >> 8);
+    file[at + 1] = static_cast<uint8_t>(v);
+  };
+  const auto be32 = [&](size_t at, int v) {
+    be16(at, v >> 16);
+    be16(at + 2, v & 0xffff);
+  };
+  be16(0x0a, 2);      // glyphs
+  be32(0x14, 0x80);   // the glyph table
+  be32(0x18, 0x98);   // kerning
+  be32(0x1c, 0xa0);   // the picture
+  const uint8_t glyphs[2][12] = {{0, 'L', 4, 6, 0, 0, 0, 0, 5, 1, 2, 0},   // L: 4x6 at (0,0), advance 5
+                                 {0, '.', 2, 2, 0, 4, 0, 6, 3, 0, 6, 1}};  // .: kerns after L
+  std::copy(&glyphs[0][0], &glyphs[0][0] + 24, file.begin() + 0x80);
+  be32(0x98, 1);
+  const uint8_t pair[4] = {0, 'L', static_cast<uint8_t>(-2), '.'};  // the next (the one before), amount, first
+  std::copy(pair, pair + 4, file.begin() + 0x9c);
+  file[0xa0] = 24;            // C4
+  file[0xa3] = 0x30;          // the palette, 0x30 on
+  be16(0xa4, 8);              // 8x8
+  be16(0xa6, 8);
+  file[0xb0] = 0xf0;          // pixel (0,0) index 15, (1,0) index 0
+  file[0xd0] = '0';           // IA8
+  for (int i = 0; i < 16; ++i) {
+    file[0xe0 + i * 2] = static_cast<uint8_t>(i * 17);  // alpha
+    file[0xe0 + i * 2 + 1] = 255;                       // intensity
+  }
+  pc::GameFont font;
+  CHECK(pc::parseGameFont(file.data(), file.size(), &font));
+  CHECK_EQ(font.width, 8);
+  CHECK_EQ(font.rgba[3], 255);
+  CHECK_EQ(font.rgba[4 + 3], 0);
+  CHECK_EQ(font.rgba[0], 255);
+  float width = 0.0f;
+  const auto placed = pc::layoutText(font, "L.?", &width);  // ? isn't in the font: left out
+  CHECK_EQ(placed.size(), 2u);
+  CHECK_EQ(placed[0].x, 1.0f);
+  CHECK_EQ(placed[1].x, 3.0f);  // 5 on, 2 back for the pair
+  CHECK_EQ(placed[1].y, 6.0f);
+  CHECK_EQ(width, 5.0f);
+  file[0xd0] = '1';  // an RGB565 palette: not a text font
+  CHECK(!pc::parseGameFont(file.data(), file.size(), &font));
+  CHECK_EQ(pc::loadingText(0.3), std::string("Loading."));
+  CHECK_EQ(pc::loadingText(0.7), std::string("Loading.."));
+  CHECK_EQ(pc::loadingText(1.1), std::string("Loading..."));
+  CHECK_EQ(pc::loadingText(1.5), std::string("Loading."));
 }
 
 // Two keys an action; left and right Ctrl (Shift, Alt) are one key, as are Enter and the keypad's Enter.
