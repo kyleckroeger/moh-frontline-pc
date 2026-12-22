@@ -256,6 +256,15 @@ std::vector<HeldSound> g_heldSounds;
 Ref g_under;
 Ref g_clickFor;
 int g_clickWait = 0;
+// The item pointed at last, until it is selected: a jump that gets part of the way (a list that takes one press an
+// update, the memory card's files reading the file after each) goes on in the next updates, aimed again each time,
+// so a scrolling list ends with the row under the pointer selected. Given up after kPendingIdle updates without a move.
+Ref g_pending;
+int g_pendingIdle = 0;
+const MenuGroupDesc* g_pendingGroup = nullptr;
+int g_pendingLeft[2] = {0, 0};  // where the last jump left its list (its selection, its row): moved since, by the keys
+bool g_pendingKnown = false;
+constexpr int kPendingIdle = 120;
 std::vector<Ref> g_unreachable;
 const void* g_screenData = nullptr;  // the screen they are on
 // The port's own item to select or leave (takeMenuExtraPoint).
@@ -693,6 +702,13 @@ bool readWord(const Screen& screen, unsigned control, unsigned offset, int* valu
   return true;
 }
 
+// A list's selection and row (the row 0 where it has none).
+bool listPlace(const Screen& screen, const MenuGroupDesc& g, int place[2]) {
+  place[1] = 0;
+  return readWord(screen, g.control, g.offset, &place[0]) &&
+         (g.cursorControl == 0xffffu || readWord(screen, g.cursorControl, g.cursorOffset, &place[1]));
+}
+
 // UISControlInfo_t: enable at +4, eventsEnabled at +0x60.
 bool controlEnabled(const Screen& screen, unsigned control) {
   const auto* c = static_cast<const uint8_t*>(pcMenuStudioControl(screen.studio, control));
@@ -868,6 +884,24 @@ Area areaOf(const Frame& frame, const MenuItemDesc& it) {
       }
     }
     break;
+  case kMenuAreaRows: {
+    std::vector<const Draw*> shown;
+    for (const Draw& d : frame.draws) {
+      if (d.node >= 0 && d.kind == PC_MENU_TEXT && d.color[3] >= 8.0f && !blank(d.text) &&
+          frame.nodes[d.node].control >= it.control && frame.nodes[d.node].control <= it.last &&
+          (frame.nodes[d.node].flags & PC_MENU_CURRENT)) {
+        shown.push_back(&d);
+      }
+    }
+    std::stable_sort(shown.begin(), shown.end(), [](const Draw* l, const Draw* r) { return l->y0 < r->y0; });
+    if (it.value >= 0 && static_cast<size_t>(it.value) < shown.size()) {
+      const Draw& d = *shown[it.value];
+      float x0, x1;
+      textBox(d, &x0, &x1);
+      a.add(x0 - kTextMargin, d.y0 - kTextMargin, x1 + kTextMargin, d.y1 + kTextMargin);
+    }
+    break;
+  }
   case kMenuAreaExtra:
     for (const Draw& d : frame.draws) {
       if (d.node >= 0 && frame.nodes[d.node].control == 0xffffu && d.text == it.extra) {
@@ -1098,12 +1132,19 @@ void select(const Screen& screen, Ref ref) {
       return;
     }
   }
+  if (g_pending != ref) {
+    g_pendingIdle = 0;
+  }
+  g_pending = ref;
+  g_pendingGroup = &g;
+  g_pendingKnown = false;
   g_jump = stepsTo(screen, ref);
   g_jumpWanted = !g_jump.empty();
   g_jumpStudio = screen.studio;
   g_jumpTo = ref;
   if (g_log) {
-    std::fprintf(stderr, "menu mouse: jump to %s (%zu steps)\n", it.name, g_jump.size());
+    std::fprintf(stderr, "menu mouse: jump to %s (%zu steps, to %d)\n", it.name, g_jump.size(),
+                 g_jump.empty() ? -1 : g_jump.back().value);
   }
 }
 
@@ -1134,7 +1175,10 @@ void logCheck(const Screen& screen, const std::vector<Area>& list, Ref selected,
   std::string items;
   for (const Area& a : list) {
     float px = -1.0f, py = -1.0f, best = 1e18f;
-    const float cx = 0.5f * (a.x0 + a.x1), cy = 0.5f * (a.y0 + a.y1);
+    // A list's rows: near the text's left end, where every row's text is whatever the list scrolls into it.
+    const bool row = screen.desc != nullptr && screen.desc->groups[a.ref.group].items[a.ref.item].area == kMenuAreaRows;
+    const float cx = row ? std::min(a.x0 + kTextMargin + 6.0f, 0.5f * (a.x0 + a.x1)) : 0.5f * (a.x0 + a.x1);
+    const float cy = 0.5f * (a.y0 + a.y1);
     for (float y = std::floor(a.y0) + 1.0f; y < a.y1; y += 2.0f) {
       for (float x = std::floor(a.x0) + 1.0f; x < a.x1; x += 2.0f) {
         const float d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
@@ -1398,6 +1442,8 @@ void rebootMenuMouse() {
   g_under = {};
   g_clickFor = {};
   g_clickWait = 0;
+  g_pending = {};
+  g_pendingIdle = 0;
   g_unreachable.clear();
   g_screenData = nullptr;
   g_extraPoint = {};
@@ -1540,6 +1586,7 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
     g_unreachable.clear();
     g_under = {};
     g_clickFor = {};
+    g_pending = {};
   }
   const std::vector<Area> list = areas(screen);
   const bool inside = x >= 0.0f && y >= 0.0f && x < kGameWidth && y < kGameHeight;
@@ -1563,11 +1610,27 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
       press(kKeyA, "click");
       return g_pressKey;
     }
-    if (--g_clickWait <= 0) {
+    if (g_pending != g_clickFor && --g_clickWait <= 0) {
       if (g_log) {
         std::fprintf(stderr, "menu mouse: the click's item isn't selected: no A\n");
       }
       g_clickFor = {};
+    }
+  }
+  // The item pointed at last, on its way: on, one more part, until it is selected.
+  if (g_pending.valid() && !g_jumpWanted) {
+    int place[2];
+    const bool keys = g_pendingKnown && screen.desc != nullptr && g_pending.group < screen.desc->groupCount &&
+                      g_pendingGroup == &screen.desc->groups[g_pending.group] &&
+                      listPlace(screen, *g_pendingGroup, place) && (place[0] != g_pendingLeft[0] || place[1] != g_pendingLeft[1]);
+    if (keys || screen.desc == nullptr || g_pending.group >= screen.desc->groupCount ||
+        g_pending.item >= screen.desc->groups[g_pending.group].itemCount || isSelected(screen, g_pending) ||
+        g_pendingIdle > kPendingIdle) {
+      g_pending = {};
+    } else if (!shown(screen, screen.desc->groups[g_pending.group])) {
+      ++g_pendingIdle;  // the list is busy (the card's files, reading the file moved to): on when it's back
+    } else {
+      select(screen, g_pending);
     }
   }
   // Only a moving pointer selects: entering an item's area selects it, once. Moving inside the area, leaving it for
@@ -1603,6 +1666,9 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
       }
       select(screen, pointed);  // then A once it is selected
       g_clickFor = pointed;
+      g_clickWait = 3;
+    } else if (list.empty() && g_pending.valid()) {
+      g_clickFor = g_pending;  // the list is busy on the way to the item pointed at last (the card's files): A there
       g_clickWait = 3;
     } else if (list.empty()) {
       // A screen with nothing to point at (the title's "press start", a message, a screen not described): A.
@@ -1683,17 +1749,25 @@ BOOL pcMenuHeldSound(unsigned int index, unsigned short* group, unsigned short* 
   return TRUE;
 }
 
-void pcMenuJumped(unsigned int presses, BOOL reached) {
+void pcMenuJumped(unsigned int presses, BOOL reached, BOOL moved) {
   if (g_log) {
     std::fprintf(stderr, "menu mouse: jumped with %u presses, %zu sounds (the last press's) played: %s\n", presses,
-                 reached ? g_heldSounds.size() : size_t{0}, reached ? "there" : "not there");
+                 reached || moved ? g_heldSounds.size() : size_t{0},
+                 reached ? "there" : moved ? "part of the way" : "not there");
   }
-  if (!reached && g_jumpTo.valid() && g_log) {
-    std::fprintf(stderr, "menu check: %d missed %d.%d\n", bindingsFrame(), g_jumpTo.group, g_jumpTo.item);
-  }
-  if (!reached && g_jumpTo.valid()) {
-    g_unreachable.push_back(g_jumpTo);  // not selectable now (the desk's Next Mission without a game)
+  // Presses that went round and back (the desk's Next Mission without a game): not selectable now. Presses that
+  // moved go on next update; presses the screen didn't take (busy) are tried again for a while.
+  const bool round = !reached && !moved && presses > 1;
+  g_pendingKnown = g_pendingGroup != nullptr &&
+                   listPlace(Screen{g_jumpStudio, nullptr, {}, nullptr, {}}, *g_pendingGroup, g_pendingLeft);
+  g_pendingIdle = reached || moved ? 0 : g_pendingIdle + 1;
+  if (g_jumpTo.valid() && (round || g_pendingIdle > kPendingIdle)) {
+    if (g_log) {
+      std::fprintf(stderr, "menu check: %d missed %d.%d\n", bindingsFrame(), g_jumpTo.group, g_jumpTo.item);
+    }
+    g_unreachable.push_back(g_jumpTo);
     g_clickFor = {};
+    g_pending = {};
   }
   g_jump.clear();
   g_jumpWanted = false;

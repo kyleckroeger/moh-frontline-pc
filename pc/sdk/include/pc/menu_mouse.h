@@ -65,15 +65,16 @@ const void* pcMenuStudioControl(const void* studio, unsigned int index);
  * one to do it. Step `step` (0, 1, ...) while TRUE: send pad event `event` (2 to 5) until the big-endian word at `offset` in control `control`'s variables
  * is `value` (at most `most` presses; it stops early if a press changes nothing or the word comes back to where it
  * was). The steps stop at the first that doesn't get there. The sounds of every press are held back
- * (pcMenuHoldSounds, pcMenuSoundHeld); if all got there, the last press's play (pcMenuHeldSound). Then
- * pcMenuJumped. */
+ * (pcMenuHoldSounds, pcMenuSoundHeld); if all got there, or the last step's word moved, the last press's play
+ * (pcMenuHeldSound). Then pcMenuJumped: `moved` if the last step's word isn't where it started (a list that takes
+ * one press an update, as the memory card's files do while they read the file, gets there over several). */
 BOOL pcMenuJumpWanted(const void* studio, unsigned int step, unsigned int* event, unsigned int* control, unsigned int* offset, int* value,
                       unsigned int* most);
 void pcMenuHoldSounds(BOOL on);
 /* GameMessage's sound message (530) from screen `group`/`id`: TRUE if held back. */
 BOOL pcMenuSoundHeld(unsigned short group, unsigned short id, int sound);
 BOOL pcMenuHeldSound(unsigned int index, unsigned short* group, unsigned short* id, int* sound);
-void pcMenuJumped(unsigned int presses, BOOL reached);
+void pcMenuJumped(unsigned int presses, BOOL reached, BOOL moved);
 
 #ifdef __cplusplus
 }

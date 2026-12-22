@@ -87,6 +87,10 @@ def line(c, words):
     return Area("line", (c, words))
 
 
+def rows(first, last):
+    return Area("rows", (first, last))
+
+
 SCREENS = [
     # The title and the main menu's desk are one screen; the desk is control 0 enabled. Control 0's events 4 and 5
     # (0x5635, 0x56de) step +0x74 round 0..5, past 3 (Next Mission) while there's no game (+0x828 clear); 0x5450
@@ -206,14 +210,16 @@ SCREENS = [
         ]),
     ]),
     # Saving: each message box is a control drawing its lines and choices. The card (control 2, +0x8c, events 2 and
-    # 3 at 0x12fab, 0x13126); the files (control 5: +0x4d8 the file, from 0 NEW SAVE; +0x4f4 its row on the screen,
-    # the list scrolling past the fourth; events 2 and 3 at 0x1aab8, 0x1ac34; rows drawn by controls 6 to 12);
+    # 3 at 0x12fab, 0x13126); the files (control 5: +0x4d8 the file, from 0 NEW SAVE; +0x4f4 its row on the screen
+    # of seven, the list scrolling while the row is the fourth, until its end; events 2 and 3 at 0x1aab8, 0x1ac34,
+    # each move reading the file for about 12 updates, the list hidden and taking no presses; file k drawn by control
+    # 6 + k mod 9, so a row is the r-th text of controls 6 to 14 from the top);
     # overwrite (control 18, +0x90, events 2 and 3 at 0x1d869, 0x1d910); exit without saving (control 19, +0x84,
     # events 2 and 3 at 0x1e541, 0x1e5e8).
     Screen("Save_MEM_Main.SCR", "saving: the card, the files, overwrite and exit", [
         G("card", (2, 0x8c), UP, DOWN, show=[Enabled(2)], items=[Item(0, line(2, "Slot A"), "Slot A")]),
         G("files", (5, 0x4d8), UP, DOWN, show=[Enabled(5)], cursor=(5, 0x4f4),
-          items=[Item(r, texts(6 + r), "row %d" % r) for r in range(7)]),
+          items=[Item(r, rows(6, 14), "row %d" % r) for r in range(7)]),
         G("overwrite?", (18, 0x90), UP, DOWN, show=[Enabled(18)], items=[
             Item(0, line(18, "YES"), "YES"),
             Item(1, line(18, "NO"), "NO"),
@@ -224,15 +230,16 @@ SCREENS = [
         ]),
     ]),
     # Loading: the card (control 1, +0x8c, events 2 and 3 at 0xffb2, 0x1012d) and the files (control 4: +0x4d0 the
-    # file, +0x4ec its row; events 2 and 3 at 0x16c7b, 0x16df7; rows drawn by controls 5 to 11).
+    # file, +0x4ec its row; events 2 and 3 at 0x16c7b, 0x16df7; as the saving screen's, file k drawn by control
+    # 5 + k mod 9).
     Screen("Load_MEM_Main.SCR", "loading: the card and the files", [
         G("card", (1, 0x8c), UP, DOWN, show=[Enabled(1)], items=[Item(0, line(1, "Slot A"), "Slot A")]),
         G("files", (4, 0x4d0), UP, DOWN, show=[Enabled(4)], cursor=(4, 0x4ec),
-          items=[Item(r, texts(5 + r), "row %d" % r) for r in range(7)]),
+          items=[Item(r, rows(5, 13), "row %d" % r) for r in range(7)]),
     ]),
 ]
 
-KINDS = {"draws": 0, "texts": 1, "desk": 2, "extra": 3, "key": 4, "line": 5}
+KINDS = {"draws": 0, "texts": 1, "desk": 2, "extra": 3, "key": 4, "line": 5, "rows": 6}
 CONDS = {"is": 0, "isnot": 1, "enabled": 2}
 
 
@@ -256,13 +263,17 @@ def generate():
             out.append("constexpr MenuItemDesc %s_items[] = {" % p)
             for it in g.items:
                 ctl = it.area.control
-                if isinstance(ctl, tuple):
+                last = 0
+                if isinstance(ctl, tuple) and isinstance(ctl[1], int):
+                    number, last, text = ctl[0], ctl[1], "nullptr"
+                elif isinstance(ctl, tuple):
                     number, text = ctl[0], cstr(ctl[1])
                 elif isinstance(ctl, str):
                     number, text = 0, cstr(ctl)
                 else:
                     number, text = ctl, "nullptr"
-                out.append("    {%d, %d, %d, %s, %s}," % (it.value, KINDS[it.area.kind], number, text, cstr(it.name)))
+                out.append("    {%d, %d, %d, %d, %s, %s}," % (it.value, KINDS[it.area.kind], number, last, text,
+                                                           cstr(it.name)))
             out.append("};")
         out.append("constexpr MenuGroupDesc s%d_groups[] = {" % si)
         for gi, g in enumerate(s.groups):
@@ -302,7 +313,8 @@ def check_scripts(folder):
         for g in s.groups:
             controls = [g.select[0]] + [c.control for c in g.show + g.focus] + [e.control for e in g.enter]
             controls += [it.area.control for it in g.items if isinstance(it.area.control, int) and it.area.kind != "key"]
-            controls += [it.area.control[0] for it in g.items if isinstance(it.area.control, tuple)]
+            controls += [c for it in g.items if isinstance(it.area.control, tuple)
+                         for c in it.area.control if isinstance(c, int)]
             for c in controls:
                 if c >= count:
                     print("%s %s: control %d, but the screen has %d" % (s.file, g.name, c, count))
