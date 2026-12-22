@@ -850,8 +850,9 @@ void drawHints(float scale) {
     ImGui::End();
   }
   const int context = bindingsContext();
-  // (Not on the pause screen while it shows its SETTINGS item: pause_settings.cpp.)
-  if ((context == PC_INPUT_PAUSE && !pauseSettingsShown()) || context == PC_INPUT_MENU) {
+  // Only in the front end's menus (the results and after-mission screens are the front end's too): never in a level,
+  // where the pause screen has its own SETTINGS item (pause_settings.cpp) and its dialogs have no room for it.
+  if (context == PC_INPUT_MENU) {
     // F1 SETTINGS as one of the game's own legends, in the picture's bottom right (settings_legend.hpp).
     drawSettingsLegend(ImGui::GetBackgroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
   }
