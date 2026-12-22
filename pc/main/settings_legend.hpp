@@ -33,9 +33,10 @@ SettingsLegendPlace placeSettingsLegend(const MenuLayout& layout, float textWidt
 
 // A left click at x, y in the game's 640x448 (the menu mouse asks before its own): on the hint as last drawn (its
 // key's picture or its word, with the margin the game's legends get), it opens the settings, as F1 does, with the
-// menus' choose sound, and takes the click (true): the game doesn't get it. The legends don't change when pointed
-// at, so neither does the hint.
-bool clickSettingsLegend(float x, float y);
+// screen's choose sound, and takes the click (true): the game doesn't get it. The legends don't change when pointed
+// at, so neither does the hint. context: pc/input.h's (the front end's screens and the pause screen choose with
+// different sounds).
+bool clickSettingsLegend(float x, float y, int context);
 
 // Draws it into `list` (the overlay's, under its windows) for a window `width` x `height`.
 void drawSettingsLegend(ImDrawList* list, float width, float height);

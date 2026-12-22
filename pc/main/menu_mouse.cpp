@@ -1951,7 +1951,7 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
     press(kKeyB, "right button");
     return g_pressKey;
   }
-  if (pressed[0] && inside && clickSettingsLegend(x, y)) {  // the F1 SETTINGS legend's (taken: the game's not)
+  if (pressed[0] && inside && clickSettingsLegend(x, y, context)) {  // the F1 SETTINGS legend's (taken: the game's not)
     stopSeek("settings");
     return -1;
   }

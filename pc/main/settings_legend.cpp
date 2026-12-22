@@ -7,6 +7,7 @@
 #include "settings_overlay.hpp"
 
 #include <imgui.h>
+#include <pc/input.h>
 
 #include <algorithm>
 #include <chrono>
@@ -50,10 +51,13 @@ std::chrono::steady_clock::time_point g_areaDrawn{};
 constexpr auto kAreaFresh = std::chrono::milliseconds(250);  // not drawn since: gone (another screen, the overlay)
 constexpr float kClickMargin = 2.0f;  // as the menu mouse gives the game's legends
 
-// The sound a click plays, as message 530 numbers it: the choose sound of the front end's lists (A in the Mission
-// Log) and of the pause screen. The main menu's desk plays each object's own as A goes into it, none of them the
-// settings'; the results and after-mission screens choose with 1 (0 is their move).
-constexpr int kChooseSound = 0;
+// The choose sound a click plays, as message 530 numbers it. The front end's screens (shell.viv's .scr scripts) all
+// play from the shell's sounds: 0 as they move, 1 as A chooses, 2 as B goes back (the Mission Log, Options' lists,
+// the journals, the results and after-mission screens, the save screens). The main menu's desk plays each object's
+// own as A goes into it, none of them the settings': it gets the lists' 1. The pause screen plays from the in-level
+// sounds, where 0 chooses and 1 moves (PauseScr.scr's, as pause_settings.cpp has them).
+constexpr int kFrontEndChoose = 1;
+constexpr int kPauseChoose = 0;
 
 bool overlaps(const MenuRect& a, const MenuRect& b) {
   return std::min(a.x1, b.x1) > std::max(a.x0, b.x0) && std::min(a.y1, b.y1) > std::max(a.y0, b.y0);
@@ -214,7 +218,7 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
   }
 }
 
-bool clickSettingsLegend(float x, float y) {
+bool clickSettingsLegend(float x, float y, int context) {
   {
     std::lock_guard lock{g_areaLock};
     if (g_area.x1 <= g_area.x0 || std::chrono::steady_clock::now() - g_areaDrawn > kAreaFresh ||
@@ -223,7 +227,7 @@ bool clickSettingsLegend(float x, float y) {
       return false;
     }
   }
-  const int sound = kChooseSound;
+  const int sound = context == PC_INPUT_MENU ? kFrontEndChoose : kPauseChoose;
   if (g_log || std::getenv("PC_MENU_MOUSE_LOG") != nullptr) {
     std::fprintf(stderr, "settings hint: clicked at %.0f,%.0f: the settings open (sound %d)\n", x, y, sound);
   }
