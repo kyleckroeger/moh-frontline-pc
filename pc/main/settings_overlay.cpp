@@ -5,6 +5,7 @@
 #include "focus_pause.hpp"
 #include "keycaps.hpp"
 #include "mouse.hpp"
+#include "overlay_theme.hpp"
 #include "prompts.hpp"
 #include "user_settings.hpp"
 
@@ -13,7 +14,6 @@
 #include <aurora/gfx.h>  // aurora_get_fps
 #include <imgui.h>
 #include <imgui_internal.h>  // ImGui::ClearActiveID
-#include <imgui_internal.h>
 #include <pc/game_options.h>
 #include <pc/input.h>
 
@@ -32,21 +32,7 @@
 namespace pc {
 namespace {
 
-// The palette: olive drab, charcoal, bone and brass, as the game's own menus.
-constexpr ImVec4 rgba(int r, int g, int b, float a = 1.0f) { return {r / 255.f, g / 255.f, b / 255.f, a}; }
-constexpr ImVec4 kBack = rgba(28, 29, 23, 0.97f);
-constexpr ImVec4 kPanel = rgba(40, 41, 33);
-constexpr ImVec4 kPanelHover = rgba(56, 58, 45);
-constexpr ImVec4 kPanelActive = rgba(68, 71, 52);
-constexpr ImVec4 kOlive = rgba(84, 90, 50);
-constexpr ImVec4 kOliveHover = rgba(102, 110, 60);
-constexpr ImVec4 kOliveActive = rgba(118, 127, 70);
-constexpr ImVec4 kBrass = rgba(184, 158, 92);
-constexpr ImVec4 kBrassBright = rgba(212, 186, 116);
-constexpr ImVec4 kText = rgba(234, 228, 206);
-constexpr ImVec4 kTextDim = rgba(150, 146, 124);
-constexpr ImVec4 kBorder = rgba(78, 79, 62);
-constexpr ImVec4 kWarn = rgba(214, 160, 82);
+using namespace theme;  // the colours and fonts: overlay_theme.hpp
 
 const char* const kTabs[] = {"Video", "Sound", "Controls", "Game", "Cheats"};
 constexpr int kTabCount = 5;
@@ -56,6 +42,8 @@ constexpr float kFontSizes[] = {15, 18, 22, 27, 33, 40, 48};
 constexpr int kFontCount = sizeof(kFontSizes) / sizeof(kFontSizes[0]);
 ImFont* g_fonts[kFontCount]{};
 ImFont* g_titleFonts[kFontCount]{};
+ImFont* g_typeFonts[kFontCount]{};
+int g_fontIndex = 0;  // the sizes in use
 
 SDL_Window* g_window = nullptr;
 OverlayOptions g_options;
@@ -103,10 +91,11 @@ int g_dumpEvery = 60;
 
 // --- fonts and style ---
 
-std::string fontPath() {
+template <size_t N>
+std::string fontPath(const char* const (&names)[N]) {
   const char* windir = std::getenv("WINDIR");
   const std::string fonts = std::string(windir != nullptr ? windir : "C:\\Windows") + "\\Fonts\\";
-  for (const char* name : {"bahnschrift.ttf", "segoeui.ttf", "arial.ttf"}) {
+  for (const char* name : names) {
     std::error_code ec;
     if (std::filesystem::exists(fonts + name, ec)) {
       return fonts + name;
@@ -116,7 +105,8 @@ std::string fontPath() {
 }
 
 void addFonts(ImGuiIO& io) {
-  const std::string path = fontPath();
+  const std::string path = fontPath(kBodyFonts);
+  const std::string typePath = fontPath(kTypeFonts);
   for (int i = 0; i < kFontCount; ++i) {
     ImFontConfig config;
     config.OversampleH = 2;
@@ -126,8 +116,15 @@ void addFonts(ImGuiIO& io) {
       config.SizePixels = kFontSizes[i];
       g_fonts[i] = io.Fonts->AddFontDefault(&config);
     }
-    g_titleFonts[i] = path.empty() ? g_fonts[i]
-                                   : io.Fonts->AddFontFromFileTTF(path.c_str(), kFontSizes[i] * 1.45f, &config);
+    g_typeFonts[i] =
+        typePath.empty() ? nullptr : io.Fonts->AddFontFromFileTTF(typePath.c_str(), kFontSizes[i] * kTypeScale, &config);
+    if (g_typeFonts[i] == nullptr) {
+      g_typeFonts[i] = g_fonts[i];
+    }
+    const std::string& titlePath = typePath.empty() ? path : typePath;
+    g_titleFonts[i] = titlePath.empty() ? g_fonts[i]
+                                        : io.Fonts->AddFontFromFileTTF(titlePath.c_str(), kFontSizes[i] * kTitleScale,
+                                                                       &config);
     if (g_titleFonts[i] == nullptr) {
       g_titleFonts[i] = g_fonts[i];
     }
@@ -139,6 +136,22 @@ float uiScale() {
   const ImVec2 size = ImGui::GetIO().DisplaySize;
   return std::clamp(std::min(size.y / 1080.0f, size.x / 1600.0f), 0.6f, 4.0f);
 }
+
+}  // namespace
+
+ImFont* theme::typeFont() { return g_typeFonts[g_fontIndex]; }
+
+void theme::heading(const char* text) {
+  ImGui::Spacing();
+  ImGui::PushFont(theme::typeFont());
+  ImGui::PushStyleColor(ImGuiCol_Text, kInkBright);
+  ImGui::TextUnformatted(text);
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+  ImGui::Separator();
+}
+
+namespace {
 
 int fontIndex(float scale) {
   const float want = 22.0f * scale;
@@ -162,54 +175,82 @@ void applyStyle(float scale) {
   style.PopupRounding = 3;
   style.ScrollbarRounding = 3;
   style.WindowBorderSize = 1;
-  style.FrameBorderSize = 0;
+  style.FrameBorderSize = 1;  // the keys' thin metal rim round every field and button
+  style.PopupBorderSize = 1;
+  style.TabBorderSize = 0;
+  style.TabBarBorderSize = 1;
+  style.TabBarOverlineSize = 0;
   style.WindowPadding = {22, 18};
   style.FramePadding = {10, 6};
   style.ItemSpacing = {12, 9};
   style.ItemInnerSpacing = {8, 6};
   style.CellPadding = {8, 5};
   style.ScrollbarSize = 14;
-  style.GrabMinSize = 14;
+  style.GrabMinSize = 9;  // narrow, so the cream grab hides little of the value under it
   style.WindowTitleAlign = {0.5f, 0.5f};
   ImVec4* c = style.Colors;
-  c[ImGuiCol_Text] = kText;
-  c[ImGuiCol_TextDisabled] = kTextDim;
+  c[ImGuiCol_Text] = kInk;
+  c[ImGuiCol_TextDisabled] = kInkFaint;
   c[ImGuiCol_WindowBg] = kBack;
   c[ImGuiCol_ChildBg] = rgba(0, 0, 0, 0);
-  c[ImGuiCol_PopupBg] = rgba(34, 35, 28, 0.98f);
-  c[ImGuiCol_Border] = kBorder;
+  c[ImGuiCol_PopupBg] = kPopup;
+  c[ImGuiCol_Border] = kRimDim;
+  c[ImGuiCol_BorderShadow] = rgba(0, 0, 0, 0);
   c[ImGuiCol_FrameBg] = kPanel;
   c[ImGuiCol_FrameBgHovered] = kPanelHover;
   c[ImGuiCol_FrameBgActive] = kPanelActive;
   c[ImGuiCol_TitleBg] = kBack;
   c[ImGuiCol_TitleBgActive] = kBack;
-  c[ImGuiCol_CheckMark] = kBrassBright;
-  c[ImGuiCol_SliderGrab] = kBrass;
-  c[ImGuiCol_SliderGrabActive] = kBrassBright;
-  c[ImGuiCol_Button] = kOlive;
-  c[ImGuiCol_ButtonHovered] = kOliveHover;
-  c[ImGuiCol_ButtonActive] = kOliveActive;
-  c[ImGuiCol_Header] = kOlive;
-  c[ImGuiCol_HeaderHovered] = kOliveHover;
-  c[ImGuiCol_HeaderActive] = kOliveActive;
-  c[ImGuiCol_Separator] = kBorder;
-  c[ImGuiCol_Tab] = kPanel;
-  c[ImGuiCol_TabHovered] = kOliveHover;
-  c[ImGuiCol_TabSelected] = kOlive;
-  c[ImGuiCol_TabSelectedOverline] = kBrass;
+  c[ImGuiCol_CheckMark] = kCream;
+  c[ImGuiCol_SliderGrab] = kInkDim;
+  c[ImGuiCol_SliderGrabActive] = kCreamBright;
+  c[ImGuiCol_Button] = kPanel;
+  c[ImGuiCol_ButtonHovered] = kPanelHover;
+  c[ImGuiCol_ButtonActive] = kPanelActive;
+  c[ImGuiCol_Header] = kHeader;
+  c[ImGuiCol_HeaderHovered] = kHeaderHover;
+  c[ImGuiCol_HeaderActive] = kHeaderHover;
+  c[ImGuiCol_Separator] = kLine;
+  c[ImGuiCol_SeparatorHovered] = kRimDim;
+  c[ImGuiCol_SeparatorActive] = kRim;
+  c[ImGuiCol_Tab] = rgba(0, 0, 0, 0);  // a tab is a typed word; the open one is inverted, cream with black type
+  c[ImGuiCol_TabHovered] = kPanelHover;
+  c[ImGuiCol_TabSelected] = kCream;
+  c[ImGuiCol_TabSelectedOverline] = kCream;
+  c[ImGuiCol_TabDimmed] = rgba(0, 0, 0, 0);
+  c[ImGuiCol_TabDimmedSelected] = kCream;
   c[ImGuiCol_TableHeaderBg] = kPanel;
   c[ImGuiCol_TableRowBg] = rgba(0, 0, 0, 0);
   c[ImGuiCol_TableRowBgAlt] = rgba(255, 255, 255, 0.025f);
-  c[ImGuiCol_TableBorderLight] = kBorder;
-  c[ImGuiCol_TableBorderStrong] = kBorder;
+  c[ImGuiCol_TableBorderLight] = kLine;
+  c[ImGuiCol_TableBorderStrong] = kRimDim;
   c[ImGuiCol_ScrollbarBg] = rgba(0, 0, 0, 0.2f);
-  c[ImGuiCol_ScrollbarGrab] = kOlive;
-  c[ImGuiCol_ScrollbarGrabHovered] = kOliveHover;
-  c[ImGuiCol_ScrollbarGrabActive] = kOliveActive;
-  c[ImGuiCol_NavCursor] = kBrassBright;
+  c[ImGuiCol_ScrollbarGrab] = kRimDim;
+  c[ImGuiCol_ScrollbarGrabHovered] = kRim;
+  c[ImGuiCol_ScrollbarGrabActive] = kCream;
+  c[ImGuiCol_NavCursor] = kCreamBright;
+  c[ImGuiCol_TextSelectedBg] = rgba(222, 214, 192, 0.3f);
   c[ImGuiCol_ModalWindowDimBg] = rgba(0, 0, 0, 0.45f);
   style.ScaleAllSizes(scale);
   ImGui::GetStyle() = style;
+}
+
+// A key as the prompts draw the game's typewriter keys: a matte black face, round-ended, in a thin dull metal rim
+// with a dark edge, its label in cream; lit (listened for), the face is cream and the label black.
+void drawKey(ImDrawList* draw, ImVec2 min, ImVec2 max, const char* label, bool lit, bool hovered, bool dim = false) {
+  const float h = max.y - min.y;
+  const float edge = std::max(1.0f, h * 0.04f);
+  const float ring = std::max(1.5f, h * 0.11f);
+  const auto inset = [](ImVec2 a, float d) { return ImVec2{a.x + d, a.y + d}; };
+  draw->AddRectFilled({min.x - edge, min.y - edge}, {max.x + edge, max.y + edge}, ImGui::GetColorU32(kKeyOutline),
+                      h * 0.5f + edge);
+  draw->AddRectFilled(min, max, ImGui::GetColorU32(lit ? kCreamBright : hovered ? kInkDim : kRim), h * 0.5f);
+  const ImVec4 face = lit ? kCream : hovered ? kPanelHover : kPanel;
+  draw->AddRectFilled(inset(min, ring), inset(max, -ring), ImGui::GetColorU32(face), h * 0.5f - ring);
+  const ImVec2 size = ImGui::CalcTextSize(label);
+  const ImVec4 ink = lit ? kInkOnCream : dim ? kInkDim : kInk;
+  draw->AddText({std::floor((min.x + max.x - size.x) * 0.5f), std::floor((min.y + max.y - size.y) * 0.5f)},
+                ImGui::GetColorU32(ink), label);
 }
 
 // --- opening and closing ---
@@ -548,16 +589,6 @@ void bindingsTable(bool play) {
         ImGui::PopID();
         continue;
       }
-      if (listening) {
-        ImGui::PushStyleColor(ImGuiCol_Button, kBrass);
-        ImGui::PushStyleColor(ImGuiCol_Text, rgba(26, 24, 18));
-      } else if (!bound) {
-        ImGui::PushStyleColor(ImGuiCol_Button, kPanel);
-        ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
-      } else {
-        ImGui::PushStyleColor(ImGuiCol_Button, kPanel);
-        ImGui::PushStyleColor(ImGuiCol_Text, kText);
-      }
       // A name too long for the button loses its "Button": "Middle Mouse", "Mouse 4". The tooltip has it whole.
       const float width = unit * 8.5f;
       const bool shortened = bound && ImGui::CalcTextSize(text.c_str()).x > width - ImGui::GetStyle().FramePadding.x * 2;
@@ -569,10 +600,13 @@ void bindingsTable(bool play) {
           }
         }
       }
-      if (ImGui::Button(text.c_str(), {width, 0}) && !listening) {
+      // Drawn as the prompts' keys; the one listened for is lit.
+      const bool pressed = ImGui::InvisibleButton("##key", {width, ImGui::GetFrameHeight()}, ImGuiButtonFlags_EnableNav);
+      drawKey(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), text.c_str(), listening,
+              ImGui::IsItemHovered() || ImGui::IsItemActive(), !bound && !listening);
+      if (pressed && !listening) {
         startListening(action, slot);
       }
-      ImGui::PopStyleColor(2);
       if (bound && ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s%sClick to change, right-click to remove", shortened ? inputLabel(inputs[slot]).c_str() : "",
                           shortened ? "\n" : "");
@@ -605,7 +639,7 @@ void bindingsTable(bool play) {
       // The column is what's left of the window: one shared key says only "also Fire" (the tooltip says which key),
       // and a longer note wraps.
       ImGui::AlignTextToFramePadding();
-      ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+      ImGui::PushStyleColor(ImGuiCol_Text, kInkDim);
       ImGui::TextWrapped("%s", sharedKeys == 1 ? sharedShort.c_str() : shared.c_str());
       ImGui::PopStyleColor();
       if (sharedKeys == 1 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
@@ -619,14 +653,6 @@ void bindingsTable(bool play) {
 
 // --- the window ---
 
-void heading(const char* text) {
-  ImGui::Spacing();
-  ImGui::PushStyleColor(ImGuiCol_Text, kBrass);
-  ImGui::TextUnformatted(text);
-  ImGui::PopStyleColor();
-  ImGui::Separator();
-}
-
 void drawWindow(float scale) {
   ImGuiIO& io = ImGui::GetIO();
   const ImVec2 size{std::min(io.DisplaySize.x * 0.92f, 1180 * scale), std::min(io.DisplaySize.y * 0.9f, 820 * scale)};
@@ -634,16 +660,15 @@ void drawWindow(float scale) {
   ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f}, ImGuiCond_Always, {0.5f, 0.5f});
   ImGui::SetNextWindowBgAlpha(kBack.w);
   // Darken the game behind it.
-  ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(8, 8, 6, 150));
+  ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, io.DisplaySize, kDimBehind);
   const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar;
   if (!ImGui::Begin("Settings##pc", nullptr, flags)) {
     ImGui::End();
     return;
   }
-  const int font = fontIndex(scale);
-  ImGui::PushFont(g_titleFonts[font]);
-  ImGui::PushStyleColor(ImGuiCol_Text, kBrassBright);
+  ImGui::PushFont(g_titleFonts[g_fontIndex]);
+  ImGui::PushStyleColor(ImGuiCol_Text, kInkBright);
   ImGui::TextUnformatted("SETTINGS");
   ImGui::PopStyleColor();
   ImGui::PopFont();
@@ -653,14 +678,27 @@ void drawWindow(float scale) {
     const float w = ImGui::CalcTextSize(hint).x;
     ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetTextLineHeight() * 0.6f));
-    ImGui::TextColored(kTextDim, "%s", hint);
+    ImGui::TextColored(kInkDim, "%s", hint);
   }
   ImGui::Spacing();
   const float footer = ImGui::GetFrameHeightWithSpacing() * 1.6f;
-  if (ImGui::BeginTabBar("tabs")) {
+  // The tabs are typed words; the open one is inverted, black type on cream.
+  ImGui::PushFont(typeFont());
+  const bool tabBar = ImGui::BeginTabBar("tabs");
+  ImGui::PopFont();
+  if (tabBar) {
+    // The tab ImGui draws as open this frame: its choice made last frame, taken when the first tab is laid out.
+    const ImGuiTabBar* bar = ImGui::GetCurrentTabBar();
+    const ImGuiID openId = bar->NextSelectedTabId != 0 ? bar->NextSelectedTabId : bar->SelectedTabId;
     for (int i = 0; i < kTabCount; ++i) {
       const ImGuiTabItemFlags tabFlags = g_wantTab == i ? ImGuiTabItemFlags_SetSelected : 0;
-      if (ImGui::BeginTabItem(kTabs[i], nullptr, tabFlags)) {
+      const bool open = openId != 0 ? ImGui::GetID(kTabs[i]) == openId : i == 0;
+      ImGui::PushFont(typeFont());
+      ImGui::PushStyleColor(ImGuiCol_Text, open ? kInkOnCream : kInkDim);
+      const bool selected = ImGui::BeginTabItem(kTabs[i], nullptr, tabFlags);
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
+      if (selected) {
         g_tab = i;
         ImGui::BeginChild("page", {0, -footer}, ImGuiChildFlags_None);
         ImGui::Spacing();
@@ -669,23 +707,23 @@ void drawWindow(float scale) {
           settingsSection("Video");
           break;
         case 1:
-          heading("The game's sound (also in its Options screen)");
+          theme::heading("The game's sound (also in its Options screen)");
           gameSoundSection();
-          heading("After the game's mix");
+          theme::heading("After the game's mix");
           settingsSection("Sound");
           break;
         case 2:
-          heading("Mouse and prompts");
+          theme::heading("Mouse and prompts");
           settingsSection("Controls");
           if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
-            ImGui::TextColored(kTextDim, "The game's own Invert look is on too: it turns the mouse over as well.");
+            ImGui::TextColored(kInkDim, "The game's own Invert look is on too: it turns the mouse over as well.");
           }
-          heading("Keyboard layout");
+          theme::heading("Keyboard layout");
           settingsSection("Layout");
-          heading("Keys while playing");
+          theme::heading("Keys while playing");
           bindingsTable(true);
-          heading("Keys in the menus and on the pause screen");
-          ImGui::TextColored(kTextDim, "These stand for the GameCube buttons the screens name.");
+          theme::heading("Keys in the menus and on the pause screen");
+          ImGui::TextColored(kInkDim, "These stand for the GameCube buttons the screens name.");
           bindingsTable(false);
           ImGui::Spacing();
           if (ImGui::Button("Reset all keys to their defaults")) {
@@ -709,11 +747,11 @@ void drawWindow(float scale) {
   g_wantTab = -1;
   ImGui::Separator();
   if (!g_note.empty()) {
-    ImGui::TextColored(listeningForInput() ? kBrassBright : kText, "%s", g_note.c_str());
+    ImGui::TextColored(listeningForInput() ? kInkBright : kInk, "%s", g_note.c_str());
   } else if (userSettings().anyRestartNeeded()) {
     ImGui::TextColored(kWarn, "Some changes take effect when the game starts again.");
   } else {
-    ImGui::TextColored(kTextDim, "Hover over a setting to see what it does.");
+    ImGui::TextColored(kInkDim, "Hover over a setting to see what it does.");
   }
   {
     const char* label = "Close";
@@ -736,7 +774,9 @@ void drawHints(float scale) {
     ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.035f}, ImGuiCond_Always, {0.5f, 0.0f});
     ImGui::SetNextWindowBgAlpha(0.88f);
     if (ImGui::Begin("##controllernote", nullptr, flags)) {
-      ImGui::TextColored(kBrassBright, "These layouts are for a controller.");
+      ImGui::PushFont(typeFont());
+      ImGui::TextColored(kInkBright, "These layouts are for a controller.");
+      ImGui::PopFont();
       ImGui::TextUnformatted("Your keyboard and mouse keys are in Settings (F1) > Controls.");
     }
     ImGui::End();
@@ -745,12 +785,18 @@ void drawHints(float scale) {
   if (context == PC_INPUT_PAUSE || context == PC_INPUT_MENU) {
     ImGui::SetNextWindowPos({io.DisplaySize.x - 14 * scale, io.DisplaySize.y - 12 * scale}, ImGuiCond_Always,
                             {1.0f, 1.0f});
-    ImGui::SetNextWindowBgAlpha(0.55f);
+    ImGui::SetNextWindowBgAlpha(0.6f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * scale, 5 * scale});
     if (ImGui::Begin("##settingshint", nullptr, flags)) {
-      ImGui::TextColored(kBrass, "F1");
+      // F1 as one of the prompts' keys, then the word typed.
+      const float h = ImGui::GetFrameHeight() * 0.9f;
+      ImGui::Dummy({h * 1.5f, h});
+      drawKey(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), "F1", false, false);
       ImGui::SameLine();
-      ImGui::TextColored(kTextDim, "Settings");
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (h - ImGui::GetTextLineHeight()) * 0.5f);
+      ImGui::PushFont(typeFont());
+      ImGui::TextColored(kInk, "Settings");
+      ImGui::PopFont();
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -776,12 +822,14 @@ void drawFpsCounter(float scale) {
                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
                                  ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_AlwaysAutoResize;
   ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x - 10 * scale, 8 * scale}, ImGuiCond_Always, {1.0f, 0.0f});
-  ImGui::SetNextWindowBgAlpha(0.45f);
+  ImGui::SetNextWindowBgAlpha(0.55f);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * scale, 3 * scale});
   if (ImGui::Begin("##fps", nullptr, flags)) {
-    ImGui::TextColored(kBrassBright, "%d", shown);
+    ImGui::PushFont(typeFont());
+    ImGui::TextColored(kInkBright, "%d", shown);
     ImGui::SameLine();
-    ImGui::TextColored(kTextDim, "FPS");
+    ImGui::TextColored(kInkDim, "FPS");
+    ImGui::PopFont();
   }
   ImGui::End();
   ImGui::PopStyleVar();
@@ -804,7 +852,8 @@ void buildUi() {
   if (g_swallowMouse) {
     ImGui::ClearActiveID();  // the press began on a button: its release mustn't press it
   }
-  ImGui::PushFont(g_fonts[fontIndex(scale)]);
+  g_fontIndex = fontIndex(scale);
+  ImGui::PushFont(g_fonts[g_fontIndex]);
   if (g_open) {
     drawWindow(scale);
   } else {
