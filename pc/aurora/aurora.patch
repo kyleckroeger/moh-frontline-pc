@@ -1,5 +1,5 @@
 diff --git a/include/aurora/aurora.h b/include/aurora/aurora.h
-index ac91e99..e701ec1 100644
+index ac91e99..e487d55 100644
 --- a/include/aurora/aurora.h
 +++ b/include/aurora/aurora.h
 @@ -158,6 +158,9 @@ typedef struct {
@@ -49,7 +49,7 @@ index ac91e99..e701ec1 100644
  } AuroraConfig;
  
  typedef struct {
-@@ -198,6 +231,174 @@ const AuroraEvent* aurora_update();
+@@ -198,10 +231,211 @@ const AuroraEvent* aurora_update();
  bool aurora_begin_frame();
  void aurora_end_frame();
  
@@ -224,6 +224,43 @@ index ac91e99..e701ec1 100644
  void aurora_set_log_level(AuroraLogLevel level);
  void aurora_set_pause_on_focus_lost(bool value);
  void aurora_set_background_input(bool value);
+ void aurora_set_resampler(AuroraSampler sampler);
++/** How the presentation draws the game's picture into the window, after the game is done with it: nothing here
++ * changes what the game draws or reads back. The picture is scaled with sharp bilinear filtering when it is smaller
++ * than the window (whole pixels where the ratio is whole), and averaged over each window pixel's area when bigger. */
++typedef struct {
++  /** Applies the display copy's vertical filter the game set with GXSetCopyFilter (the GameCube's deflicker), in
++   * lines of the game's 640x448 picture. */
++  bool copyFilter;
++  /** Contrast-adaptive sharpening, 0 (off) to 1. */
++  float sharpen;
++  /** 1 leaves the picture alone; above 1 lifts the dark and middle tones, below 1 darkens them. */
++  float gamma;
++  /** A colour grade: saturation, then c * gain + lift * (1 - c), then contrast about the middle grey. Off with
++   * grade false. */
++  bool grade;
++  float lift[3];
++  float gain[3];
++  float contrast;
++  float saturation;
++  /** Film and TV effects, each 0 (none) to about 1: grain, a darkening towards the corners, the exposure's flicker,
++   * scratches and dust, the scan lines of the game's 448 lines, a horizontal blur of a line's height. */
++  float grain;
++  float vignette;
++  float flicker;
++  float scratches;
++  float scanlines;
++  float blur;
++  /** How much of the grade and the effects show, 0 to 1 (1 if 0 is given and any is set). */
++  float intensity;
++} AuroraPresentFilter;
++void aurora_set_present_filter(const AuroraPresentFilter* filter);
++/** For tests: color captures (AuroraReadbackCaptureColor) give the picture as presented to a window of this size
++ * (scaled and filtered as aurora_set_present_filter says, without the bars), instead of the EFB. 0 turns it off. */
++void aurora_set_capture_presented(uint32_t width, uint32_t height);
+ /** Sets the clock timescale. Default 1.0f. 0.0f is paused. Range 0.0f-16.0f. */
+ void aurora_set_timescale(float scale);
+ 
 diff --git a/include/aurora/gfx.h b/include/aurora/gfx.h
 index 94504b1..995aa0a 100644
 --- a/include/aurora/gfx.h
@@ -380,7 +417,7 @@ index 60a64be..8ff48d4 100644
   * Sets the actual render viewport in native framebuffer coordinates.
   * Overrides the automatically scaled values set by the logical GXSetViewport.
 diff --git a/lib/aurora.cpp b/lib/aurora.cpp
-index 0806828..4d74d32 100644
+index 0806828..40c4e1c 100644
 --- a/lib/aurora.cpp
 +++ b/lib/aurora.cpp
 @@ -1,3 +1,4 @@
@@ -433,6 +470,28 @@ index 0806828..4d74d32 100644
 +}
  SDL_Window* aurora_get_window() { return aurora::window::get_sdl_window(); }
  AuroraWindowSize aurora_get_window_size() { return aurora::window::get_window_size(); }
+ 
+@@ -419,6 +443,21 @@ void aurora_set_resampler(AuroraSampler sampler) {
+   (void)sampler;
+ #endif
+ }
++void aurora_set_present_filter(const AuroraPresentFilter* filter) {
++#ifdef AURORA_ENABLE_GX
++  aurora::webgpu::set_present_filter(filter != nullptr ? *filter : AuroraPresentFilter{});
++#else
++  (void)filter;
++#endif
++}
++void aurora_set_capture_presented(uint32_t width, uint32_t height) {
++#ifdef AURORA_ENABLE_GX
++  aurora::webgpu::set_capture_presented(width, height);
++#else
++  (void)width;
++  (void)height;
++#endif
++}
+ void aurora_set_timescale(float scale) { aurora::time::set_scale(scale); }
+ float aurora_get_timescale() { return aurora::time::scale(); }
  
 diff --git a/lib/card/CardGciFolder.cpp b/lib/card/CardGciFolder.cpp
 index 00ff828..5ceb0e8 100644
@@ -698,6 +757,22 @@ index 6cfb354..9185e8d 100644
  void GXSetViewportRender(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
    GX_WRITE_AURORA(GX_AURORA_LOAD_VIEWPORT_RENDER);
    GX_WRITE_F32(left);
+diff --git a/lib/dolphin/gx/GXFrameBuffer.cpp b/lib/dolphin/gx/GXFrameBuffer.cpp
+index 85c29e7..3eb3be6 100644
+--- a/lib/dolphin/gx/GXFrameBuffer.cpp
++++ b/lib/dolphin/gx/GXFrameBuffer.cpp
+@@ -225,7 +225,10 @@ void GXSetCopyClear(GXColor color, u32 depth) {
+   __gx->bpSent = 1;
+ }
+ 
+-void GXSetCopyFilter(GXBool aa, const u8 sample_pattern[12][2], GXBool vf, const u8 vfilter[7]) {}
++void GXSetCopyFilter(GXBool aa, const u8 sample_pattern[12][2], GXBool vf, const u8 vfilter[7]) {
++  // Not applied to the copies: the presentation applies it to the picture if asked (aurora_set_present_filter).
++  aurora::webgpu::set_copy_filter(vf != GX_FALSE, vfilter);
++}
+ 
+ void GXSetDispCopyGamma(GXGamma gamma) {}
+ 
 diff --git a/lib/dolphin/gx/GXTexture.cpp b/lib/dolphin/gx/GXTexture.cpp
 index 7e31004..5852058 100644
 --- a/lib/dolphin/gx/GXTexture.cpp
@@ -2435,7 +2510,7 @@ index ee960cb..3d7c3cb 100644
  bool replace_xfb_surface(const AuroraSurfaceDesc& desc);
  
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..91be74b 100644
+index c2e51f5..f5ae98d 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
 @@ -1,5 +1,7 @@
@@ -2446,6 +2521,15 @@ index c2e51f5..91be74b 100644
  #include "encoding.hpp"
  #include "frame.hpp"
  #include "lru_cache.hpp"
+@@ -634,7 +636,7 @@ present::Request record_present(present::TargetSnapshot target, webgpu::TextureW
+     source.sampler = destination.sampler;
+   }
+ 
+-  const auto uniform = push_uniform(webgpu::resample_uniform(width, height));
++  const auto uniform = push_uniform(webgpu::resample_uniform(width, height, source.size.width, source.size.height));
+   const auto taskIndex = static_cast<uint32_t>(frame.resampleTasks.size());
+   frame.resampleTasks.push_back({
+       .source = std::move(source),
 @@ -680,6 +682,16 @@ void begin_recording(FramePacket& packet, size_t frameSlot) {
    pass.label = pass_label("EFB");
    set_efb_targets(pass);
@@ -2473,7 +2557,95 @@ index c2e51f5..91be74b 100644
  }
  
  static bool push_clear_draw(ClipRect rect, bool clearColor, bool clearAlpha, bool clearDepth,
-@@ -1452,7 +1465,8 @@ void push_draw_command(rmlui::DrawData data) {
+@@ -1312,7 +1325,46 @@ bool readback::capture_color(StreamHandle stream, uint64_t key, uint32_t* widthO
+     return false;
+   }
+ 
+-  const auto bytes = uint64_t{color.size.width} * color.size.height * 4;
++  // For tests, the picture as presented to a window of the size asked (aurora_set_capture_presented).
++  const auto [presentedWidth, presentedHeight] = webgpu::capture_presented();
++  webgpu::TextureWithSampler presented;
++  if (presentedWidth > 0 && presentedHeight > 0) {
++    const auto viewport =
++        webgpu::calculate_present_viewport(presentedWidth, presentedHeight, color.size.width, color.size.height);
++    const auto width = std::max(1u, static_cast<uint32_t>(std::lround(viewport.width)));
++    const auto height = std::max(1u, static_cast<uint32_t>(std::lround(viewport.height)));
++    presented = webgpu::create_render_texture(width, height, false);
++    webgpu::TextureWithSampler source{
++        .texture = pass.copySourceTexture,
++        .view = pass.copySourceView,
++        .size = color.size,
++        .format = color.format,
++        .sampler = presented.sampler,
++    };
++    pass.presentConsumer = true;
++    pass.discardable = false;
++    auto& frame = current_frame_packet();
++    enqueue_pass(frame, g_recorder.currentRenderPass);
++    resume_pass_loading(pass);
++    const auto uniform =
++        push_uniform(webgpu::resample_uniform(width, height, color.size.width, color.size.height));
++    const auto taskIndex = static_cast<uint32_t>(frame.resampleTasks.size());
++    frame.resampleTasks.push_back({
++        .source = std::move(source),
++        .destination = presented,
++        .uniformRange = uniform,
++    });
++    const auto opIndex = static_cast<uint32_t>(frame.ops.size());
++    frame.ops.emplace_back(capture_frame_op(frame, FrameOpType::Resample, taskIndex));
++    enqueue_op(frame, opIndex);
++  }
++  const wgpu::Extent3D captureSize = presented.texture ? presented.size : color.size;
++  const auto captureFormat = presented.texture ? presented.format : color.format;
++  if (captureFormat != wgpu::TextureFormat::RGBA8Unorm && captureFormat != wgpu::TextureFormat::BGRA8Unorm) {
++    return false;
++  }
++
++  const auto bytes = uint64_t{captureSize.width} * captureSize.height * 4;
+   if (bytes > UINT32_MAX) {
+     return false;
+   }
+@@ -1326,24 +1378,26 @@ bool readback::capture_color(StreamHandle stream, uint64_t key, uint32_t* widthO
+     return false;
+   }
+ 
+-  job->colorTexture = pass.copySourceTexture;
+-  job->colorWidth = color.size.width;
+-  job->colorHeight = color.size.height;
+-  job->colorRowPitch = AURORA_ALIGN(color.size.width * 4, 256);
+-  job->colorFormat = color.format;
+-  job->packet->imageWidth = color.size.width;
+-  job->packet->imageHeight = color.size.height;
++  job->colorTexture = presented.texture ? presented.texture : pass.copySourceTexture;
++  job->colorWidth = captureSize.width;
++  job->colorHeight = captureSize.height;
++  job->colorRowPitch = AURORA_ALIGN(captureSize.width * 4, 256);
++  job->colorFormat = captureFormat;
++  job->packet->imageWidth = captureSize.width;
++  job->packet->imageHeight = captureSize.height;
+   if (widthOut) {
+-    *widthOut = color.size.width;
++    *widthOut = captureSize.width;
+   }
+   if (heightOut) {
+-    *heightOut = color.size.height;
++    *heightOut = captureSize.height;
+   }
+ 
+-  pass.presentConsumer = true;
+-  pass.discardable = false;
+-  enqueue_pass(current_frame_packet(), g_recorder.currentRenderPass);
+-  resume_pass_loading(pass);
++  if (!presented.texture) {
++    pass.presentConsumer = true;
++    pass.discardable = false;
++    enqueue_pass(current_frame_packet(), g_recorder.currentRenderPass);
++    resume_pass_loading(pass);
++  }
+   return push_readback_op(std::move(job), false);
+ }
+ 
+@@ -1452,7 +1506,8 @@ void push_draw_command(rmlui::DrawData data) {
  
  template <>
  PipelineRef pipeline_ref(const gx::PipelineConfig& config) {
@@ -2483,7 +2655,7 @@ index c2e51f5..91be74b 100644
  }
  
  #ifdef AURORA_ENABLE_RMLUI
-@@ -1500,6 +1514,94 @@ Range push_uniform(const uint8_t* data, size_t length) {
+@@ -1500,6 +1555,94 @@ Range push_uniform(const uint8_t* data, size_t length) {
    return push(current_frame_packet().uniforms, data, length, resources().limits.minUniformBufferOffsetAlignment);
  }
  
@@ -3308,11 +3480,14 @@ index 05a4a99..21345de 100644
      migration.emplace();
      detail::migrate_legacy(path, migrated, *migration);
 diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
-index 97f886f..056bc6c 100644
+index 97f886f..4170d1a 100644
 --- a/lib/webgpu/gpu.cpp
 +++ b/lib/webgpu/gpu.cpp
-@@ -5,6 +5,8 @@
+@@ -3,8 +3,11 @@
+ #include <algorithm>
+ #include <atomic>
  #include <array>
++#include <chrono>
  #include <cmath>
  #include <map>
 +#include <optional>
@@ -3320,7 +3495,7 @@ index 97f886f..056bc6c 100644
  #include <cstdint>
  #include <span>
  #include <string>
-@@ -13,6 +15,15 @@
+@@ -13,6 +16,15 @@
  #include <vector>
  
  #include <aurora/aurora.h>
@@ -3336,7 +3511,15 @@ index 97f886f..056bc6c 100644
  #include <aurora/webgpu.hpp>
  #include <aurora/gfx.h>
  #include <magic_enum.hpp>
-@@ -31,6 +42,9 @@
+@@ -20,6 +32,7 @@
+ 
+ #include "../gx/gx.hpp"
+ #include "../gfx/efb.hpp"
++#include "../dolphin/vi/vi_internal.hpp"
+ #include "../gfx/frame.hpp"
+ #include "../gfx/present_target.hpp"
+ #include "../gfx/recording.hpp"
+@@ -31,6 +44,9 @@
  #ifdef WEBGPU_DAWN
  #include "../dawn/TracyPlatform.hpp"
  #include <dawn/native/DawnNative.h>
@@ -3346,7 +3529,21 @@ index 97f886f..056bc6c 100644
  #endif
  
  namespace aurora::webgpu {
-@@ -58,11 +72,13 @@ wgpu::Instance g_instance;
+@@ -50,6 +66,13 @@ TextureWithSampler g_normalBuffer;
+ static wgpu::BindGroupLayout g_CopyBindGroupLayout;
+ static std::map<wgpu::TextureFormat, std::array<wgpu::RenderPipeline, 2>> g_CopyPipelines;
+ static std::atomic g_Resampler = SAMPLER_BILINEAR;
++// The presentation's filters (aurora_set_present_filter) and the game's display copy filter (GXSetCopyFilter).
++static std::mutex g_presentFilterMutex;
++static AuroraPresentFilter g_presentFilter{.gamma = 1.f, .gain = {1.f, 1.f, 1.f}, .contrast = 1.f, .saturation = 1.f};
++static bool g_copyFilterOn = false;
++static std::array<float, 3> g_copyFilter{0.f, 1.f, 0.f};
++static std::atomic<uint32_t> g_capturePresentedWidth = 0;
++static std::atomic<uint32_t> g_capturePresentedHeight = 0;
+ static wgpu::BindGroupLayout g_ResampleBindGroupLayout;
+ static wgpu::RenderPipeline g_ResamplePipeline;
+ 
+@@ -58,11 +81,13 @@ wgpu::Instance g_instance;
  wgpu::AdapterInfo g_adapterInfo;
  bool g_hasCoreFeatures = false;
  bool g_dualSourceBlendingSupported = false;
@@ -3360,7 +3557,7 @@ index 97f886f..056bc6c 100644
  
  namespace {
  
-@@ -85,6 +101,100 @@ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
+@@ -85,11 +110,113 @@ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
    Log.report(wgpu_log_level(type), "WebGPU message: {}", message);
  }
  
@@ -3461,7 +3658,207 @@ index 97f886f..056bc6c 100644
  constexpr std::string_view resampleShaderSource = R"(
  struct Uniforms {
      sampler_mode: u32,
-@@ -210,6 +320,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
+     frame_width: f32,
+     frame_height: f32,
++    flags: u32,
++    vfilter: vec4<f32>,
++    tone: vec4<f32>,
++    lift: vec4<f32>,
++    gain: vec4<f32>,
++    sharpen_step: vec4<f32>,
++    effects: vec4<f32>,
++    effects2: vec4<f32>,
+ };
+ 
+ struct VertexOutput {
+@@ -120,6 +247,10 @@ fn vs_main(@builtin(vertex_index) vtxIdx: u32) -> VertexOutput {
+     return out;
+ }
+ 
++fn target_size() -> vec2<f32> {
++    return max(vec2<f32>(uniforms.frame_width, uniforms.frame_height), vec2<f32>(1.0, 1.0));
++}
++
+ // BEGIN AREA SAMPLER REGION
+ 
+ fn sample_by_pixel(pixel: vec2<i32>) -> vec4<f32> {
+@@ -129,13 +260,14 @@ fn sample_by_pixel(pixel: vec2<i32>) -> vec4<f32> {
+     return textureLoad(t, coord, 0);
+ }
+ 
+-fn sample_area(frag_position: vec4<f32>) -> vec4<f32> {
++// The source averaged over the destination pixel centred at frag_position (destination pixels).
++fn sample_area(frag_position: vec2<f32>) -> vec4<f32> {
+     let source_size = vec2<f32>(textureDimensions(t));
+-    let target_size = max(vec2<f32>(uniforms.frame_width, uniforms.frame_height), vec2<f32>(1.0, 1.0));
++    let target_size = target_size();
+ 
+-    let source_min = clamp((frag_position.xy - vec2<f32>(0.5, 0.5)) / target_size,
++    let source_min = clamp((frag_position - vec2<f32>(0.5, 0.5)) / target_size,
+                            vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0)) * source_size;
+-    let source_max = clamp((frag_position.xy + vec2<f32>(0.5, 0.5)) / target_size,
++    let source_max = clamp((frag_position + vec2<f32>(0.5, 0.5)) / target_size,
+                            vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0)) * source_size;
+ 
+     let first_pixel = vec2<i32>(floor(source_min));
+@@ -169,13 +301,152 @@ fn sample_area(frag_position: vec4<f32>) -> vec4<f32> {
+ 
+ // END AREA SAMPLER REGION
+ 
++// Sharp bilinear: each source pixel is scaled up by the largest whole factor that fits, then filtered linearly, so
++// pixels stay square and sharp with at most one blended destination pixel between them (none at a whole ratio).
++fn sample_sharp(uv: vec2<f32>) -> vec4<f32> {
++    let source_size = vec2<f32>(textureDimensions(t));
++    let texel = uv * source_size;
++    let scale = max(floor(target_size() / source_size), vec2<f32>(1.0, 1.0));
++    let region_range = vec2<f32>(0.5, 0.5) - vec2<f32>(0.5, 0.5) / scale;
++    let center_dist = fract(texel) - vec2<f32>(0.5, 0.5);
++    let f = (center_dist - clamp(center_dist, -region_range, region_range)) * scale + vec2<f32>(0.5, 0.5);
++    return textureSampleLevel(t, s, (floor(texel) + f) / source_size, 0.0);
++}
++
++// The source at a destination position (in destination pixels).
++fn source_at(p: vec2<f32>) -> vec3<f32> {
++    if (uniforms.sampler_mode == 1u) {
++        return sample_area(p).rgb;
++    }
++    let uv = p / target_size();
++    if (uniforms.sampler_mode == 2u) {
++        return sample_sharp(uv).rgb;
++    }
++    return textureSampleLevel(t, s, uv, 0.0).rgb;
++}
++
++// With the display copy's vertical filter: the line, and those above and below it in the game's picture.
++fn filtered_at(p: vec2<f32>) -> vec3<f32> {
++    if ((uniforms.flags & 1u) == 0u) {
++        return source_at(p);
++    }
++    let step = vec2<f32>(0.0, uniforms.vfilter.w);
++    return clamp(uniforms.vfilter.x * source_at(p - step) + uniforms.vfilter.y * source_at(p) +
++                 uniforms.vfilter.z * source_at(p + step), vec3<f32>(0.0), vec3<f32>(1.0));
++}
++
++// Contrast-adaptive sharpening on the cross of neighbours: sharpens more where the local contrast is low, so edges
++// that are sharp already don't ring.
++fn sharpened_at(p: vec2<f32>) -> vec3<f32> {
++    let c = filtered_at(p);
++    if ((uniforms.flags & 2u) == 0u) {
++        return c;
++    }
++    let dx = vec2<f32>(uniforms.sharpen_step.x, 0.0);
++    let dy = vec2<f32>(0.0, uniforms.sharpen_step.y);
++    let a = filtered_at(p - dy);
++    let b = filtered_at(p - dx);
++    let d = filtered_at(p + dx);
++    let e = filtered_at(p + dy);
++    let mn = min(min(min(a, b), min(d, e)), c);
++    let mx = max(max(max(a, b), max(d, e)), c);
++    let amp = sqrt(clamp(min(mn, vec3<f32>(1.0) - mx) / max(mx, vec3<f32>(0.0001)), vec3<f32>(0.0), vec3<f32>(1.0)));
++    let w = amp * (-1.0 / mix(8.0, 5.0, uniforms.tone.x));
++    return clamp((c + (a + b + d + e) * w) / (vec3<f32>(1.0) + 4.0 * w), vec3<f32>(0.0), vec3<f32>(1.0));
++}
++
++fn hash12(p: vec2<f32>) -> f32 {
++    var p3 = fract(vec3<f32>(p.xyx) * 0.1031);
++    p3 += dot(p3, p3.yzx + 33.33);
++    return fract((p3.x + p3.y) * p3.z);
++}
++
++fn hash11(x: f32) -> f32 {
++    return hash12(vec2<f32>(x, x * 1.618 + 7.0));
++}
++
++// Film and TV effects on a graded colour at destination position p. Film effects change 24 times a second.
++fn effects_at(color_in: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
++    var color = color_in;
++    let size = target_size();
++    let uv = p / size;
++    let film_frame = floor(uniforms.effects2.w * 24.0);
++    let line = max(uniforms.sharpen_step.z, 1.0);
++    // Scan lines: each of the game's lines brightest in its middle, darker towards its edges.
++    if (uniforms.effects2.x > 0.0) {
++        let phase = fract(p.y / line);
++        let profile = 0.5 - 0.5 * cos(6.2831853 * phase);
++        color *= mix(1.0, 0.55 + 0.45 * profile, uniforms.effects2.x) * (1.0 + 0.25 * uniforms.effects2.x);
++    }
++    // The exposure's flicker, a few percent.
++    if (uniforms.effects.z > 0.0) {
++        color *= 1.0 + uniforms.effects.z * 0.06 * (hash11(film_frame) - 0.5);
++    }
++    // Scratches (thin vertical lines that last a few frames) and dust (specks for a frame).
++    if (uniforms.effects.w > 0.0) {
++        let px = max(size.y / 1080.0, 0.5);
++        var mark = 0.0;
++        for (var i: i32 = 0; i < 2; i = i + 1) {
++            let seed = floor(film_frame / 6.0) * 2.0 + f32(i);
++            if (hash11(seed + 0.3) < 0.6) {
++                let x = hash11(seed + 0.7) * size.x;
++                let width = (0.6 + hash11(seed + 0.9)) * px;
++                let along = smoothstep(0.0, 0.2, uv.y - hash11(seed + 1.1) * 0.4) *
++                            (1.0 - smoothstep(0.8, 1.0, uv.y + hash11(seed + 1.3) * 0.3));
++                mark = max(mark, (1.0 - smoothstep(0.0, width, abs(p.x - x))) * along * 0.5);
++            }
++        }
++        let cell = floor(p / (24.0 * px));
++        let h = hash12(cell + vec2<f32>(film_frame * 13.0, film_frame * 7.0));
++        if (h > 0.9975) {
++            let centre = (cell + vec2<f32>(hash11(h * 91.0), hash11(h * 53.0))) * 24.0 * px;
++            let radius = (1.0 + 2.5 * hash11(h * 17.0)) * px;
++            mark = max(mark, 1.0 - smoothstep(radius * 0.5, radius, length(p - centre)));
++        }
++        color = mix(color, vec3<f32>(0.04), mark * uniforms.effects.w * 0.8);
++    }
++    // Grain: noise in clumps of about two pixels at 1080 lines, strongest in the middle tones.
++    if (uniforms.effects.x > 0.0) {
++        let grain_cell = floor(p / max(size.y / 540.0, 1.0));
++        let n = hash12(grain_cell + vec2<f32>(film_frame * 17.0, film_frame * 29.0)) +
++                hash12(grain_cell * 1.37 + vec2<f32>(film_frame * 3.0, 11.0)) - 1.0;
++        let luma = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
++        color += vec3<f32>(n * uniforms.effects.x * 0.12 * (0.35 + 2.6 * luma * (1.0 - luma)));
++    }
++    // A darkening towards the corners.
++    if (uniforms.effects.y > 0.0) {
++        let d = (uv - vec2<f32>(0.5)) * vec2<f32>(size.x / size.y, 1.0);
++        color *= 1.0 - uniforms.effects.y * smoothstep(0.35, 1.05, length(d));
++    }
++    return clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
++}
++
+ @fragment
+ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+-    var color = textureSample(t, s, in.uv);
+-    if (uniforms.sampler_mode == 1u) {
+-        color = sample_area(in.position);
++    let p = in.position.xy;
++    var color = sharpened_at(p);
++    let original = color;
++    // A TV's blur, across half a line each side.
++    if ((uniforms.flags & 16u) != 0u && uniforms.effects2.y > 0.0) {
++        let dx = vec2<f32>(0.5 * max(uniforms.sharpen_step.z, 1.0), 0.0);
++        color = mix(color, 0.25 * sharpened_at(p - dx) + 0.5 * color + 0.25 * sharpened_at(p + dx), uniforms.effects2.y);
+     }
+-    return vec4(color.rgb, 1.0);
++    if ((uniforms.flags & 4u) != 0u) {
++        let luma = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
++        color = clamp(mix(vec3<f32>(luma), color, uniforms.tone.w), vec3<f32>(0.0), vec3<f32>(1.0));
++        color = color * uniforms.gain.rgb + uniforms.lift.rgb * (vec3<f32>(1.0) - color);
++        color = clamp((color - vec3<f32>(0.5)) * uniforms.tone.z + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
++    }
++    if ((uniforms.flags & 16u) != 0u) {
++        color = effects_at(color, p);
++    }
++    if ((uniforms.flags & 20u) != 0u) {
++        color = mix(original, color, uniforms.effects2.z);
++    }
++    if ((uniforms.flags & 8u) != 0u) {
++        color = pow(max(color, vec3<f32>(0.0)), vec3<f32>(uniforms.tone.y));
++    }
++    return vec4(color, 1.0);
+ }
+ )"sv;
+ 
+@@ -210,6 +481,9 @@ wgpu::PresentMode select_present_mode(std::span<const wgpu::PresentMode> modes,
        return wgpu::PresentMode::FifoRelaxed;
      }
    } else {
@@ -3471,7 +3868,113 @@ index 97f886f..056bc6c 100644
      // Dawn only disables CAMetalLayer displaySyncEnabled for Immediate on Metal
      if (g_backendType != wgpu::BackendType::Metal && supports(wgpu::PresentMode::Mailbox)) {
        return wgpu::PresentMode::Mailbox;
-@@ -736,6 +849,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -627,12 +901,103 @@ wgpu::BindGroup create_copy_bind_group(const TextureWithSampler& source) {
+   return g_device.CreateBindGroup(&bindGroupDescriptor);
+ }
+ 
+-ResampleUniformBlock resample_uniform(uint32_t width, uint32_t height) noexcept {
+-  return {
++ResampleUniformBlock resample_uniform(uint32_t width, uint32_t height, uint32_t sourceWidth,
++                                      uint32_t sourceHeight) noexcept {
++  ResampleUniformBlock block{
+       .samplerMode = sampler_mode(g_Resampler.load(std::memory_order_acquire)),
+       .frameWidth = static_cast<float>(width),
+       .frameHeight = static_cast<float>(height),
+   };
++  if (sourceWidth == 0 || sourceHeight == 0 || width == 0 || height == 0) {
++    return block;
++  }
++  // Smaller than the destination: sharp bilinear; bigger: averaged over each destination pixel's area.
++  if (block.samplerMode == 0) {
++    if (sourceWidth < width && sourceHeight < height) {
++      block.samplerMode = 2;
++    } else if (sourceWidth > width || sourceHeight > height) {
++      block.samplerMode = 1;
++    }
++  }
++  std::lock_guard lock{g_presentFilterMutex};
++  const AuroraPresentFilter& f = g_presentFilter;
++  // The game's picture: 640x448, its height the source's in the game's shape or wider, more lines in a taller one.
++  const auto [baseWidth, baseHeight] = vi::configured_fb_size();
++  const double lineScale =
++      baseWidth > 0 && baseHeight > 0
++          ? std::min(static_cast<double>(sourceWidth) / baseWidth, static_cast<double>(sourceHeight) / baseHeight)
++          : 1.0;
++  const float destPerSource = static_cast<float>(height) / static_cast<float>(sourceHeight);
++  if (f.copyFilter && g_copyFilterOn) {
++    block.flags |= 1;
++    block.vfilter[0] = g_copyFilter[0];
++    block.vfilter[1] = g_copyFilter[1];
++    block.vfilter[2] = g_copyFilter[2];
++    block.vfilter[3] = static_cast<float>(lineScale) * destPerSource;
++  }
++  if (f.sharpen > 0.f) {
++    block.flags |= 2;
++    block.tone[0] = std::clamp(f.sharpen, 0.f, 1.f);
++    // A source pixel, at least a destination pixel.
++    block.sharpenStep[0] = std::max(1.f, static_cast<float>(width) / static_cast<float>(sourceWidth));
++    block.sharpenStep[1] = std::max(1.f, destPerSource);
++  }
++  if (f.grade) {
++    block.flags |= 4;
++    for (int i = 0; i < 3; ++i) {
++      block.lift[i] = f.lift[i];
++      block.gain[i] = f.gain[i];
++    }
++    block.tone[2] = f.contrast;
++    block.tone[3] = f.saturation;
++  }
++  // Destination pixels a line of the game's picture.
++  block.sharpenStep[2] = static_cast<float>(lineScale) * destPerSource;
++  const bool effects =
++      f.grain > 0.f || f.vignette > 0.f || f.flicker > 0.f || f.scratches > 0.f || f.scanlines > 0.f || f.blur > 0.f;
++  if (effects) {
++    block.flags |= 16;
++    block.effects[0] = f.grain;
++    block.effects[1] = f.vignette;
++    block.effects[2] = f.flicker;
++    block.effects[3] = f.scratches;
++    block.effects2[0] = f.scanlines;
++    block.effects2[1] = f.blur;
++    static const auto start = std::chrono::steady_clock::now();
++    block.effects2[3] = static_cast<float>(
++        std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), 3600.0));
++  }
++  block.effects2[2] = f.intensity > 0.f ? std::min(f.intensity, 1.f) : 1.f;
++  if (std::isfinite(f.gamma) && f.gamma > 0.f && f.gamma != 1.f) {
++    block.flags |= 8;
++    block.tone[1] = 1.f / f.gamma;
++  }
++  return block;
++}
++
++void set_present_filter(const AuroraPresentFilter& filter) noexcept {
++  std::lock_guard lock{g_presentFilterMutex};
++  g_presentFilter = filter;
++}
++
++void set_copy_filter(bool vf, const uint8_t vfilter[7]) noexcept {
++  std::lock_guard lock{g_presentFilterMutex};
++  g_copyFilterOn = vf && vfilter != nullptr;
++  if (g_copyFilterOn) {
++    // The seven taps weigh the lines above, the line and the lines below (as the GameCube's non-AA pattern samples
++    // them), out of 64.
++    g_copyFilter = {(vfilter[0] + vfilter[1]) / 64.f, (vfilter[2] + vfilter[3] + vfilter[4]) / 64.f,
++                    (vfilter[5] + vfilter[6]) / 64.f};
++  }
++}
++
++void set_capture_presented(uint32_t width, uint32_t height) noexcept {
++  g_capturePresentedWidth = width;
++  g_capturePresentedHeight = height;
++}
++
++std::array<uint32_t, 2> capture_presented() noexcept {
++  return {g_capturePresentedWidth.load(), g_capturePresentedHeight.load()};
+ }
+ 
+ void resample(const wgpu::CommandEncoder& encoder, const TextureWithSampler& source,
+@@ -736,6 +1101,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
  #else
      dawnInstanceDescriptor.backendValidationLevel = dawn::native::BackendValidationLevel::Disabled;
  #endif
@@ -3487,7 +3990,7 @@ index 97f886f..056bc6c 100644
      dawnInstanceDescriptor.SetLoggingCallback(wgpu_log);
  #ifdef TRACY_ENABLE
      dawnInstanceDescriptor.platform = tracy_dawn_platform();
-@@ -766,12 +888,32 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -766,12 +1140,32 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      return false;
    }
    {
@@ -3521,7 +4024,7 @@ index 97f886f..056bc6c 100644
      Log.info("Requesting adapter\n  Feature level: {}\n  Power preference: {}\n  Backend: {}\n  Compatible surface: {}",
               magic_enum::enum_name(options.featureLevel), magic_enum::enum_name(options.powerPreference),
               magic_enum::enum_name(options.backendType), static_cast<bool>(options.compatibleSurface));
-@@ -876,6 +1018,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -876,6 +1270,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      g_astcTexturesSupported = false;
      g_textureComponentSwizzleSupported = false;
      g_dualSourceBlendingSupported = false;
@@ -3529,7 +4032,7 @@ index 97f886f..056bc6c 100644
      wgpu::SupportedFeatures supportedFeatures;
      g_adapter.GetFeatures(&supportedFeatures);
      for (size_t i = 0; i < supportedFeatures.featureCount; ++i) {
-@@ -896,11 +1039,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -896,11 +1291,15 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
          }
          requiredFeatures.push_back(feature);
        }
@@ -3548,7 +4051,7 @@ index 97f886f..056bc6c 100644
      }
      std::string featureList;
      for (auto featureName : requiredFeatures) {
-@@ -919,7 +1066,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -919,7 +1318,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
            store_to_cache(key.data(), key.size(), value.data(), value.size(), nullptr);
          });
  
@@ -3557,7 +4060,7 @@ index 97f886f..056bc6c 100644
  #if _WIN32
          "use_dxc",
  #ifndef NDEBUG
-@@ -927,7 +1074,6 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -927,7 +1326,6 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
  #endif
  #endif
  #ifdef NDEBUG
@@ -3565,7 +4068,7 @@ index 97f886f..056bc6c 100644
          "disable_robustness",
  #endif
  #ifndef ANDROID
-@@ -937,6 +1083,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -937,6 +1335,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
          "enable_immediate_error_handling",
          "gl_allow_context_on_multi_threads",
      };
@@ -3577,7 +4080,7 @@ index 97f886f..056bc6c 100644
      constexpr std::array disableToggles{
          "timestamp_quantization",
          // Adreno strikes again!
-@@ -961,7 +1112,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -961,7 +1364,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
      });
      deviceDescriptor.SetUncapturedErrorCallback(
          [](const wgpu::Device& device, wgpu::ErrorType type, wgpu::StringView message) {
@@ -3588,7 +4091,7 @@ index 97f886f..056bc6c 100644
              FATAL("WebGPU error {}: {}", underlying(type), message);
            } else {
              Log.warn("WebGPU error {}: {}", underlying(type), message);
-@@ -1075,3 +1228,8 @@ void aurora_enable_vsync(const bool enabled) {
+@@ -1075,3 +1480,8 @@ void aurora_enable_vsync(const bool enabled) {
    aurora::webgpu::g_vsyncEnabled.store(enabled, std::memory_order_release);
    aurora::gfx::present::set_vsync(enabled);
  }
@@ -3598,7 +4101,7 @@ index 97f886f..056bc6c 100644
 +  aurora::gfx::present::reselect_present_mode();
 +}
 diff --git a/lib/webgpu/gpu.hpp b/lib/webgpu/gpu.hpp
-index 62d4040..99eb04e 100644
+index 62d4040..9497c1a 100644
 --- a/lib/webgpu/gpu.hpp
 +++ b/lib/webgpu/gpu.hpp
 @@ -59,6 +59,7 @@ extern bool g_bcTexturesSupported;
@@ -3609,6 +4112,37 @@ index 62d4040..99eb04e 100644
  
  bool initialize(AuroraBackend backend, bool allowCpu);
  void shutdown();
+@@ -71,12 +72,27 @@ AuroraSampler get_resampler() noexcept;
+ Viewport calculate_present_viewport(uint32_t surface_width, uint32_t surface_height, uint32_t content_width,
+                                     uint32_t content_height) noexcept;
+ struct ResampleUniformBlock {
+-  uint32_t samplerMode = 0;
++  uint32_t samplerMode = 0;  // 0 bilinear, 1 area, 2 sharp bilinear
+   float frameWidth = 0.f;
+   float frameHeight = 0.f;
+-  uint32_t padding = 0;
++  uint32_t flags = 0;               // 1 the copy filter, 2 sharpening, 4 the grade, 8 gamma, 16 effects
++  float vfilter[4]{};               // above, the line, below; the step in destination pixels
++  float tone[4]{};                  // sharpening, 1 / gamma, contrast, saturation
++  float lift[4]{};
++  float gain[4]{};
++  float sharpenStep[4]{};           // the sharpening's step in destination pixels (x, y); destination pixels a line
++  float effects[4]{};               // grain, vignette, flicker, scratches
++  float effects2[4]{};              // scan lines, blur, intensity, seconds
+ };
+-ResampleUniformBlock resample_uniform(uint32_t width, uint32_t height) noexcept;
++// The resample from a source of sourceWidth x sourceHeight to a destination of width x height.
++ResampleUniformBlock resample_uniform(uint32_t width, uint32_t height, uint32_t sourceWidth = 0,
++                                      uint32_t sourceHeight = 0) noexcept;
++void set_present_filter(const AuroraPresentFilter& filter) noexcept;
++// The vertical filter of the game's display copies (GXSetCopyFilter), or vf false.
++void set_copy_filter(bool vf, const uint8_t vfilter[7]) noexcept;
++void set_capture_presented(uint32_t width, uint32_t height) noexcept;
++// 0 x 0 when color captures are the EFB's.
++std::array<uint32_t, 2> capture_presented() noexcept;
+ void resample(const wgpu::CommandEncoder& encoder, const TextureWithSampler& source,
+               const TextureWithSampler& destination, const wgpu::Buffer& uniforms, uint32_t offset);
+ wgpu::RenderPipeline copy_pipeline(wgpu::TextureFormat format, bool premultipliedAlpha = false);
 diff --git a/lib/webgpu/gpu_cache.cpp b/lib/webgpu/gpu_cache.cpp
 index 6ef44ea..1f6f783 100644
 --- a/lib/webgpu/gpu_cache.cpp

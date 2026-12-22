@@ -69,6 +69,7 @@ struct Options {
                                  // -1: settings.ini, else off
   std::string prompts;           // button prompts: auto, keyboard or gamecube; empty: settings.ini, else auto
   std::string uiDump;            // for tests: draw the settings overlay in software, pictures here
+  bool dumpPresented = false;    // for tests: frame dumps are the picture as presented, not the game's frame
   int pauseOnFocusLoss = -1;      // open the pause screen when the window loses focus; -1: settings.ini, else on
   bool screenSkip = false;        // for tests: go past the screens a keyboard player skips, as in real play
   int restartEvery = 0;           // for tests: every N frames, the level select starts restartLevelPick
