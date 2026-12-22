@@ -1,15 +1,17 @@
 --- a/src/game/player.cpp
 +++ b/src/game/player.cpp
-@@ -24,6 +24,8 @@
+@@ -24,6 +24,10 @@
  #include "game/CQuaternion.h"
  #include "game/BSGO_Basic.h"
  #include "game/CPlayerObject.h"
 +#include <pc/input.h>  // PC
 +#include <pc/view.h>  // PC
++class CPlayerObject;
++static void PCAimStrafeOrLean(CPlayerObject* player, bool onGround);  // PC
  #include "game/CPlayerWeaponObject.h"
  #include "game/CWeapon.h"
  #include "game/WeaponProperties.h"
-@@ -99,7 +101,9 @@
+@@ -99,7 +103,9 @@
  class CShellMenu;
  class CPlayerObject;
  extern CInputManager g_inputMgr;
@@ -19,7 +21,7 @@
  void CreateDumpObject(const CVector3&, const CQuaternion&, int, int);
  // ---- player_begincrouch
  class CVolCapsule;
-@@ -413,6 +417,7 @@
+@@ -413,6 +419,7 @@
  // ---- player_bounds
  class IVolume;
  // ---- player_draw
@@ -27,7 +29,7 @@
  #include "game/CViewport.h"
  extern CViewport g_viewport;
  extern PopUpMessageHandler* g_pPopUpMessageHandler[];
-@@ -440,7 +445,7 @@
+@@ -440,7 +447,7 @@
  };
  struct WeaponSetResource {
      unsigned char unknown00[8];
@@ -36,7 +38,7 @@
  };
  extern int g_levelWeaponSetID;
  // ---- player_respawn
-@@ -493,7 +498,7 @@
+@@ -493,7 +500,7 @@
  static int RESPAWN_FIRE_DELAY = 120;
  static float MMG_TURNSPEED = 0.015f;
  static float g_MPAnimMeshZOffset = -0.4f;
@@ -45,7 +47,7 @@
  static CSprite* g_pMGCrossHair;
  static CSprite* g_pBazookaOverlay;
  static CScreen* g_pScreen;
-@@ -545,9 +550,9 @@
+@@ -545,9 +552,9 @@
  }
  
  bool CPlayerObject::SetWeaponEnable(EWeaponTypes type, bool enable) {
@@ -57,7 +59,7 @@
          return true;
      }
      return false;
-@@ -687,6 +692,7 @@
+@@ -687,6 +694,7 @@
  }
  
  void CPlayerObject::Respawn() {
@@ -65,7 +67,7 @@
      if (!g_bMPEndLevel) {
          BSObject* script = (BSObject*)(GetScriptObject());
          if (script) {
-@@ -1003,6 +1009,7 @@
+@@ -1003,6 +1011,7 @@
          right = (int)((float)width * g_viewport.m_right);
          top = (int)((float)height * g_viewport.m_top);
          bottom = (int)((float)height * g_viewport.m_bottom);
@@ -73,7 +75,7 @@
          switch (weapon->m_type) {
          default:
              if (g_NumPlayers == 2) {
-@@ -1171,7 +1178,9 @@
+@@ -1171,7 +1180,9 @@
                  reticle[2].y = bottom - insetBottom;
                  reticle[3].x = left + insetLeft;
                  reticle[3].y = bottom - insetBottom;
@@ -83,7 +85,7 @@
              } else {
                  verts[0].y = bottom;
                  verts[1].x = midX - 1;
-@@ -1190,6 +1199,7 @@
+@@ -1190,6 +1201,7 @@
              break;
          }
          }
@@ -91,7 +93,7 @@
      }
      if (m_usingMountedWeapon) {
          if (m_mountedWeapon != m_lastWeapon && m_mountedWeapon->GetMuzzleFlashStatus() && !g_cheats.m_noMuzzleFlash && g_pStaticObjectMuzzleFlashPlayer)
-@@ -1246,7 +1256,10 @@
+@@ -1246,7 +1258,10 @@
      m_worldCapsule.TransformedCopy(m_localCapsule, m_tm);
  }
  
@@ -102,7 +104,7 @@
      for (int i = 0; i < 45; i++) {
          if (m_weapons[i])
              m_weapons[i]->m_lightVolumes.Update(dt);
-@@ -1396,6 +1409,8 @@
+@@ -1396,6 +1411,8 @@
          m_heightSpeed = m_heightSpeed / dt;
      }
      g_CameraOffset.d.v[2] = 0.1f + m_localCapsule.m_line.GetEnd().d.v[2];
@@ -111,7 +113,7 @@
      if (m_aiming) {
          if (m_flag396_01) {
              if (g_bInMultiplayerMode) {
-@@ -1410,8 +1425,15 @@
+@@ -1410,8 +1427,15 @@
                      pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 138));
                  else
                      pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 10));
@@ -127,7 +129,7 @@
              CPlayerWeaponObject* playerWeapon = GetCurrentPlayerWeapon();
              if (playerWeapon) {
                  float scale = 1.0f;
-@@ -1423,6 +1445,12 @@
+@@ -1423,6 +1447,12 @@
                      scale *= 2.0f;
                  pitchRate *= scale;
                  yawRate *= scale;
@@ -140,7 +142,22 @@
              }
          } else {
              pitchRate = 0.0f;
-@@ -1471,11 +1499,11 @@
+@@ -1431,8 +1461,12 @@
+         if (!m_flag395_02) {
+             m_localVelocity.d.v[0] = 0.0f;
+             m_localVelocity.d.v[1] = 0.0f;
+-            if (!m_noExplosionPush)
+-                PeekLeftRight();
++            if (!m_noExplosionPush) {
++                if (pcKeyboardLayout() == PC_LAYOUT_CLASSIC)
++                    PeekLeftRight();
++                else
++                    PCAimStrafeOrLean(this, onGround);  // PC: the keyboard layouts that step while aiming
++            }
+         } else {
+             m_lastGroundPosition = m_tm.GetPos();
+         }
+@@ -1471,11 +1505,11 @@
          }
      } else if (m_usingMountedWeapon) {
          if (m_mgIsHier) {
@@ -154,7 +171,7 @@
              view = matrix;
              CVector3 front(view.front);
              float oldAngle = MathFunAtan2F(m_mgDirection.d.v[0], m_mgDirection.d.v[1]);
-@@ -1494,8 +1522,12 @@
+@@ -1494,8 +1528,12 @@
          else
              pitchRate = m_turnScale * ((0.0078125f * turnSpeed) * (invert * (float)g_inputMgr.GetValue(m_controller, 10)));
          yawRate = m_turnScale * ((0.0078125f * turnSpeed) * (float)-g_inputMgr.GetValue(m_controller, 9));
@@ -168,7 +185,7 @@
                  if (m_flag397_02) {
                      BSObjectTriggerEvent(m_script, 23, 0, 0, true);
                      m_flag397_02 = 0;
-@@ -1508,6 +1540,8 @@
+@@ -1508,6 +1546,8 @@
          ShakeCamera(pitchRate, yawRate, dt);
          m_mgYaw = yawRate * dt + m_mgYaw;
          m_mgPitch = pitchRate * dt + m_mgPitch;
@@ -177,7 +194,7 @@
          if (m_mgYawLimit < 3.1415927f) {
              m_mgYaw = m_mgYaw >= m_mgYawLimit ? m_mgYawLimit : m_mgYaw;
              m_mgYaw = m_mgYaw <= -m_mgYawLimit ? -m_mgYawLimit : m_mgYaw;
-@@ -1520,8 +1554,8 @@
+@@ -1520,8 +1560,8 @@
              m_mgYaw += 6.2831855f;
          CMatrix mount;
          if (!m_mgIsHier) {
@@ -188,7 +205,7 @@
              node->m_rotation.GetMatrix(mount);
              mount.RotateZ(-m_mgYaw);
              CMatrix axis(mount);
-@@ -1588,7 +1622,7 @@
+@@ -1588,7 +1628,7 @@
                  } else {
                      m_localVelocity.d.v[0] = 0.09175843f * (0.1f * strafe) + m_localVelocity.d.v[0];
                      m_localVelocity.d.v[1] = 0.09175843f * (0.1f * forward) + m_localVelocity.d.v[1];
@@ -197,7 +214,7 @@
                      if (lengthSq > 0.0084196096f) {
                          float scale = 0.09175843f / std::sqrtf(lengthSq);
                          m_localVelocity.d.v[0] *= scale;
-@@ -1623,6 +1657,14 @@
+@@ -1623,6 +1663,14 @@
                  invert = g_inputMgr.m_inverted ? -1.0f : 1.0f;
              pitchRate = 0.00035156251f * (invert * (float)g_inputMgr.GetValue(m_controller, 10));
              yawRate = 0.00035156251f * (float)-g_inputMgr.GetValue(m_controller, 9);
@@ -212,7 +229,7 @@
          } else {
              pitchRate = 0.0f;
              yawRate = 0.0f;
-@@ -1690,10 +1732,20 @@
+@@ -1690,10 +1738,20 @@
          if (m_deathTime > 0.0f)
              UpdateDeathSequence(dt);
      }
@@ -233,7 +250,7 @@
          if (m_yaw > (double)6.2831855f)
              m_yaw -= (double)6.2831855f;
          else if (m_yaw < -(double)6.2831855f)
-@@ -1734,7 +1786,14 @@
+@@ -1734,7 +1792,14 @@
          m_recoilPitch -= recoil;
          if (m_recoilPitch < 0.0f)
              m_recoilPitch = 0.0f;
@@ -248,7 +265,7 @@
      UpdateMovePath(dt);
      if (!m_noExplosionPush || m_flag396_01) {
          m_cameraTM.BuildRotX(-m_pitch);
-@@ -1766,7 +1825,7 @@
+@@ -1766,7 +1831,7 @@
          if (!fired && !m_weaponHidden && (m_currentWeapon >= 0 || m_usingMountedWeapon)) {
              if (fire) {
                  if (m_respawnFireDelay <= 0) {
@@ -257,7 +274,7 @@
                      m_fireValue = fire;
                      if (m_usingMountedWeapon && m_mountedWeapon != m_lastWeapon) {
                          static float osc = 0.0f;
-@@ -1795,7 +1854,7 @@
+@@ -1795,7 +1860,7 @@
                      }
                  }
              } else if (!fire && m_fireValue) {
@@ -266,7 +283,7 @@
                  if (m_usingMountedWeapon)
                      m_mountedWeapon->Shoot((EWeaponShootType)1, 0.0f, -1.0f);
                  else
-@@ -1819,7 +1878,7 @@
+@@ -1819,7 +1884,7 @@
              if (g_inputMgr.GetValue(m_controller, 13)) {
                  if (!g_bInMultiplayerMode) {
                      if (m_triggerChecks && m_grenadeHoldTime < 0.0f && m_fireDelay < 0.0f)
@@ -275,7 +292,7 @@
                  } else if (g_Shell.PassPlayersMultiPlayerControllerValue(m_controller) != 2) {
                      BSObjectTriggerEvent(m_script, 18, 0, 0, false);
                  }
-@@ -2405,7 +2464,7 @@
+@@ -2405,7 +2470,7 @@
          m_velocity.d.v[0] = velocity.d.v[0] - bx;
          m_velocity.d.v[1] = velocity.d.v[1] - by;
          m_velocity.d.v[2] = velocity.d.v[2] - bz;
@@ -284,7 +301,7 @@
          changed = true;
          for (it = begin; it != end; ++it) {
              if (it == first)
-@@ -2426,14 +2485,14 @@
+@@ -2426,14 +2491,14 @@
          axis.d.v[0] = n1.d.v[1] * n2.d.v[2] - n1.d.v[2] * n2.d.v[1];
          axis.d.v[1] = n1.d.v[2] * n2.d.v[0] - n1.d.v[0] * n2.d.v[2];
          axis.d.v[2] = n1.d.v[0] * n2.d.v[1] - n1.d.v[1] * n2.d.v[0];
@@ -301,7 +318,7 @@
              changed = true;
          }
      }
-@@ -2845,7 +2904,7 @@
+@@ -2845,7 +2910,7 @@
      }
      if (m_motionShaking) {
          float step = m_motionShakeStrength / m_motionShakeTime;
@@ -310,7 +327,7 @@
          if (speed > 1.0f)
              speed = 1.0f;
          if (speed * m_motionShakeStrength >= m_motionShakeElapsed)
-@@ -2970,6 +3029,7 @@
+@@ -2970,6 +3035,7 @@
  }
  
  void CPlayerObject::SetUsingMountedMachineGun(bool use, CStaticObject* mg) {
@@ -318,7 +335,7 @@
      if (use && !m_usingMountedWeapon && !m_mountingMG) {
          m_weaponNode = mg;
          m_mgIsHier = mg->AsHierObject() != 0;
-@@ -3184,9 +3244,9 @@
+@@ -3184,9 +3250,9 @@
      if (m_currentWeapon >= 0) {
          m_weapons[m_currentWeapon]->m_drawEnabled = false;
          m_weapons[m_currentWeapon]->Shoot((EWeaponShootType)1, 0);
@@ -330,7 +347,77 @@
      }
      m_deathTime = 180.0f;
      m_flag396_01 = false;
-@@ -3400,7 +3460,7 @@
+@@ -3288,6 +3354,12 @@
+     m_heightSpeed = -(g_bInMultiplayerMode ? 0.02666667f : 0.07333334f);
+ }
+ 
++// PC: the Lean keys and No lean keyboard layouts (pc/input.h). PeekLeftRight's lean is then the lean keys', not the
++// strafe's (s_pcPeekSet), from where the lean began; strafing steps as when not aiming.
++PC_HOST_STATIC bool s_pcPeekSet;
++PC_HOST_STATIC float s_pcPeek;
++PC_HOST_STATIC bool s_pcLeaning;  // leaning, or going back to where the lean began
++
+ void CPlayerObject::PeekLeftRight() {
+     CVector3 dir;
+     CVector3 local;
+@@ -3296,6 +3368,8 @@
+     float peek;
+     float len;
+     peek = 0.0078125f * g_inputMgr.GetValue(m_controller, 8);
++    if (s_pcPeekSet)  // PC: the lean keys' lean
++        peek = s_pcPeek;
+     m_peekStarted = false;
+     if ((float)fabs(peek) > 0.01f) {
+         if (!m_peeking)
+@@ -3331,6 +3405,47 @@
+     m_localVelocity.d.v[1] = local.d.v[1];
+ }
+ 
++// PC: while aiming in the Lean keys and No lean layouts. A lean key held peeks as PeekLeftRight does for the
++// strafe on the GameCube, from where the lean began; let go, the player goes back there as there. Otherwise the
++// strafe steps at the walking speed, as when not aiming.
++unsigned int PCHeldActions();
++
++static void PCAimStrafeOrLean(CPlayerObject* player, bool onGround) {
++    float lean = 0.0f;
++    if (pcKeyboardLayout() == PC_LAYOUT_LEAN && player->m_controller == 0) {
++        unsigned int held = PCHeldActions();
++        if (held & PC_ACTION_LEAN_LEFT)
++            lean -= 0.9921875f;  // as far as a stick held over: 127 / 128
++        if (held & PC_ACTION_LEAN_RIGHT)
++            lean += 0.9921875f;
++    }
++    float strafe = 0.0078125f * (float)g_inputMgr.GetValue(player->m_controller, 8);
++    CVector3 pos = player->m_tm.GetPos();
++    if (!player->m_flag394_04)
++        s_pcLeaning = false;  // aiming just began
++    if (lean != 0.0f && !s_pcLeaning) {
++        player->m_lastGroundPosition = pos;
++        s_pcLeaning = true;
++    }
++    if (s_pcLeaning && lean == 0.0f) {
++        float dx = pos.d.v[0] - player->m_lastGroundPosition.d.v[0];
++        float dy = pos.d.v[1] - player->m_lastGroundPosition.d.v[1];
++        if (strafe != 0.0f || dx * dx + dy * dy < 0.0025f)
++            s_pcLeaning = false;  // back, or stepping away instead
++    }
++    if (s_pcLeaning) {
++        s_pcPeekSet = true;
++        s_pcPeek = lean;
++        player->PeekLeftRight();
++        s_pcPeekSet = false;
++        return;
++    }
++    player->m_peeking = false;
++    player->m_peekStarted = false;
++    if (onGround)
++        player->m_localVelocity.d.v[0] = 0.09175843f * strafe;
++}
++
+ void CPlayerObject::PeekUp(float t) {
+     float low = g_bInMultiplayerMode ? 0.7f : 0.0f;
+     float high = 1.1f;
+@@ -3400,7 +3515,7 @@
              m_landTimer = 0;
          }
      }
@@ -339,7 +426,7 @@
      if (m_onPath || speed < 1e-05f) {
          if (m_footstepTimer > 0.0f && (moving || m_climbing)) {
              PlayerSoundEvent event;
-@@ -3547,3 +3607,230 @@
+@@ -3547,3 +3662,230 @@
  bool GelziabarStone::Visit(ISceneNode& node) {
      return true;
  }

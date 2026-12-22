@@ -36,6 +36,10 @@ Space jump, Q melee, F grenade, mouse wheel next or previous weapon, V level the
 Number keys: 1 rifle, submachine gun or machine gun, 2 pistol, 3 sniper rifle, shotgun, bazooka or Panzerschreck,
 4 grenades; press again for the next one of that kind.
 
+Keyboard layout (F1, Controls): Classic leans round corners when you strafe while aiming, as on the GameCube.
+Lean keys: strafing while aiming steps, and Q and E lean instead; use moves to F, melee to V, grenade to G.
+No lean: strafing while aiming steps, and nothing leans. Keys you changed yourself stay when you switch.
+
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
 Or the mouse: point at an item, left-click to accept, right-click to go back, the wheel to scroll.
 

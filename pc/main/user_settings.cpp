@@ -107,6 +107,12 @@ std::vector<SettingInfo> makeInfos() {
        .type = SettingType::Choice,
        .choices = {{"auto", "Automatic"}, {"keyboard", "Keyboard and mouse"}, {"gamecube", "GameCube buttons"}},
        .fallback = "auto"});
+  add({.key = "keyboard_layout", .section = "Layout", .label = "Keyboard layout",
+       .help = "What strafing while aiming does. Classic: as on the GameCube, it leans round a corner, the player "
+               "held where aiming began. Lean keys: it steps, and Q and E lean instead (use moves to F, melee to V, "
+               "the grenade to G; keys you changed yourself stay). No lean: it steps, and nothing leans.",
+       .type = SettingType::Choice,
+       .choices = {{"classic", "Classic"}, {"lean", "Lean keys"}, {"nolean", "No lean"}}, .fallback = "classic"});
   // Game
   add({.key = "pause_on_focus_loss", .section = "Game", .label = "Pause when the window loses focus",
        .help = "Alt+Tab or a click on another window opens the game's pause screen.", .type = SettingType::Toggle,

@@ -25,6 +25,8 @@
 #include "options.hpp"
 #include "parity.hpp"
 #include "prompts.hpp"
+
+#include <pc/input.h>
 #include "settings_overlay.hpp"
 #include "user_settings.hpp"
 #include "profiler.hpp"
@@ -360,6 +362,12 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
   } else if (key == "invert_mouse") {
     pc::setInvertMouse(on);
+  } else if (key == "keyboard_layout") {
+    int layout;
+    if (!pc::parseKeyboardLayout(value, &layout)) {
+      return false;
+    }
+    pc::setKeyboardLayout(layout, true);
   } else if (key == "button_prompts") {
     pc::PromptStyle style;
     if (pc::parsePromptStyle(value, &style)) {
@@ -645,6 +653,9 @@ int main(int argc, char** argv) {
                 scripted);
   pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
   pc::initMenuMouse(g_options.headless ? nullptr : info.window, scripted);
+  int keyboardLayout = PC_LAYOUT_CLASSIC;  // before the bindings: missing keys get the layout's defaults
+  pc::parseKeyboardLayout(model.get("keyboard_layout"), &keyboardLayout);
+  pc::setKeyboardLayout(keyboardLayout, false);
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
   if (!g_options.headless && !scripted) {
     pc::initBindings();

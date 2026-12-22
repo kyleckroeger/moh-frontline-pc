@@ -66,6 +66,17 @@ void setBoundInputs(int action, const std::vector<int>& inputs);
 void resetBindings();
 // Writes bindings.ini as it stands. False if it can't.
 bool saveBindings();
+// The keyboard layout (pc/input.h's PC_LAYOUT_*: Classic, Lean keys, No lean), settings.ini's keyboard_layout
+// (classic, lean, nolean). Set it before loadBindings at start-up, so missing keys get the layout's defaults. With
+// moveKeys (the player switching layouts), each action still on the old layout's default keys gets the new
+// layout's; keys the player chose are kept. bindings.ini is written if any changed.
+bool parseKeyboardLayout(const std::string& text, int* layout);
+const char* keyboardLayoutName(int layout);
+int keyboardLayout();
+void setKeyboardLayout(int layout, bool moveKeys);
+// An action's default keys in a layout.
+std::vector<int> layoutDefaultInputs(int action, int layout);
+
 // Changes whenever a binding does.
 unsigned bindingsVersion();
 

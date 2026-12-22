@@ -25,6 +25,18 @@ extern "C" {
  * (PCPlayerActions in input.cpp): */
 #define PC_ACTION_GRENADE 1u      /* select a grenade, throw it, switch back */
 #define PC_ACTION_WEAPON(n) (1u << (n)) /* n 1-4: a weapon of a kind: main, pistol, heavy or special, grenade */
+#define PC_ACTION_LEAN_LEFT (1u << 12)  /* the Lean keys layout's lean (pcKeyboardLayout) */
+#define PC_ACTION_LEAN_RIGHT (1u << 13)
+
+/* The keyboard layout picked in the settings: what strafing while aiming does.
+ * CLASSIC: as on the GameCube, it peeks round a corner (CPlayerObject::
+ * PeekLeftRight), the player held at the spot aiming began. LEAN: it steps as
+ * when not aiming, and the lean keys peek the same way instead. NO_LEAN: it
+ * steps, and nothing peeks. Classic changes nothing in the game. */
+#define PC_LAYOUT_CLASSIC 0
+#define PC_LAYOUT_LEAN 1
+#define PC_LAYOUT_NO_LEAN 2
+int pcKeyboardLayout(void);
 
 typedef struct PCInputKeys {
   u8 down[PC_INPUT_KEYS];   /* digital keys: 1 while held */

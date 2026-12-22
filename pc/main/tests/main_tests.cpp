@@ -310,6 +310,39 @@ TEST_NAMED(bindings_round_trip, "bindings.rebinding_round_trips_through_bindings
   CHECK_EQ(pc::inputLabel(pc::inputFromName("Mouse1")), std::string("Left Mouse Button"));
 }
 
+// Switching to the Lean keys layout moves the keys still at Classic's defaults (use to F, melee to V, the grenade to G,
+// Q and E to lean) and keeps the player's own; switching back returns them. No lean keeps Classic's keys.
+TEST_NAMED(bindings_layouts, "bindings.layouts_move_default_keys_and_keep_the_players") {
+  const std::filesystem::path dir = freshDir("bindings_layouts");
+  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC, false);
+  pc::loadBindings(dir.string());
+  const auto keys = [](const char* action) { return pc::boundInputs(pc::findBinding(action, true)); };
+  const auto one = [](const char* name) { return std::vector<int>{pc::inputFromName(name)}; };
+  CHECK(keys("use") == one("E"));
+  CHECK(keys("lean_left").empty());
+  pc::setBoundInputs(pc::findBinding("grenade", true), one("X"));  // the player's own
+  pc::setKeyboardLayout(PC_LAYOUT_LEAN, true);
+  CHECK_EQ(pc::keyboardLayout(), PC_LAYOUT_LEAN);
+  CHECK(keys("use") == one("F"));
+  CHECK(keys("melee") == one("V"));
+  CHECK(keys("lean_left") == one("Q"));
+  CHECK(keys("lean_right") == one("E"));
+  CHECK(keys("center_view").empty());
+  CHECK(keys("grenade") == one("X"));
+  CHECK(keys("reload") == one("R"));
+  pc::loadBindings(dir.string());  // written to bindings.ini
+  CHECK(keys("use") == one("F"));
+  pc::setKeyboardLayout(PC_LAYOUT_NO_LEAN, true);
+  CHECK(keys("use") == one("E"));
+  CHECK(keys("lean_left").empty());
+  CHECK(keys("grenade") == one("X"));
+  int layout = -1;
+  CHECK(pc::parseKeyboardLayout("nolean", &layout) && layout == PC_LAYOUT_NO_LEAN);
+  CHECK(!pc::parseKeyboardLayout("sideways", &layout));
+  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC, true);
+  pc::resetBindings();
+}
+
 // Two keys an action; left and right Ctrl (Shift, Alt) are one key, as are Enter and the keypad's Enter.
 TEST_NAMED(bindings_two_keys, "bindings.two_keys_and_one_ctrl") {
   const std::filesystem::path dir = freshDir("bindings_two_keys");
@@ -531,10 +564,16 @@ int main(int argc, char** argv) {
     pc::writePromptPictures(argv[2]);
     return 0;
   }
-  if (argc >= 4 && std::string(argv[1]) == "--page-pictures") {  // DIR FILE.gsh...: journal pages and layouts
+  if (argc >= 4 && std::string(argv[1]) == "--page-pictures") {  // DIR [--layout L] FILE.gsh...: journal pages, layouts
+    int first = 3;
+    int layout = PC_LAYOUT_CLASSIC;
+    if (argc >= 6 && std::string(argv[3]) == "--layout" && pc::parseKeyboardLayout(argv[4], &layout)) {
+      first = 5;
+    }
+    pc::setKeyboardLayout(layout, false);
     pc::loadBindings("");
     int bad = 0;
-    for (int i = 3; i < argc; ++i) {
+    for (int i = first; i < argc; ++i) {
       const std::filesystem::path in{argv[i]};
       const std::filesystem::path out = std::filesystem::path(argv[2]) / (in.stem().string() + ".png");
       if (!pc::writePagePicture(in.string(), out.string())) {

@@ -9,6 +9,7 @@
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_timer.h>
 #include <dolphin/gx.h>
+#include <pc/input.h>
 #include <pc/prompts.h>
 
 #include <algorithm>
@@ -108,7 +109,9 @@ std::unordered_map<std::string, std::string> g_runs;  // a queued run's bytes ->
 float g_align = 0.0f;  // game thread: pcPromptSetAlign
 
 // What the prompts show depends on the bindings and the device.
-unsigned version() { return bindingsVersion() * 2u + (keyboardPrompts() ? 1u : 0u); }
+unsigned version() {
+  return (bindingsVersion() * 3u + static_cast<unsigned>(keyboardLayout())) * 2u + (keyboardPrompts() ? 1u : 0u);
+}
 
 bool SDLCALL watchDevices(void*, SDL_Event* event) {
   switch (event->type) {
@@ -381,6 +384,19 @@ std::vector<pages::CardRow> cardRows() {
       {"hint", "CALL HQ"},        {"pause", "PAUSE"},
   };
   for (const auto& row : kRows) {
+    // Lean keys: the lean keys in place of levelling the view, which that layout leaves unbound.
+    if (std::string_view{row.action} == "center_view" && keyboardLayout() == PC_LAYOUT_LEAN) {
+      keycaps::Image pair;
+      pair.width = pages::kCardKeyWidth;
+      pair.height = pages::kCardKeyHeight;
+      pair.rgba.assign(static_cast<size_t>(pair.width) * pair.height * 4, 0);
+      const int size = pages::kCardKeyWidth / 2 - 2;
+      keycaps::blit(pair, inputPicture(firstInput("lean_left", true), size, size), 0, (pair.height - size) / 2);
+      keycaps::blit(pair, inputPicture(firstInput("lean_right", true), size, size), pair.width - size,
+                    (pair.height - size) / 2);
+      rows.push_back({std::move(pair), "LEAN LEFT/RIGHT (Aim mode)"});
+      continue;
+    }
     if (std::string_view{row.action} == "zoom_in" && firstInput("zoom_in", true) == kInputWheelUp &&
         firstInput("zoom_out", true) == kInputWheelDown) {
       rows.push_back({keycaps::drawMouse(3, pages::kCardKeyHeight, pages::kCardKeyHeight), row.label});
@@ -389,6 +405,22 @@ std::vector<pages::CardRow> cardRows() {
     rows.push_back({key(row.action), row.label});
   }
   return rows;
+}
+
+// The keyboard layout card's title and the line under it (the layout's lean, and where to change it).
+std::string cardHeading() {
+  const int layout = keyboardLayout();
+  return layout == PC_LAYOUT_LEAN      ? "KEYBOARD: LEAN KEYS"
+         : layout == PC_LAYOUT_NO_LEAN ? "KEYBOARD: NO LEAN"
+                                       : "KEYBOARD: CLASSIC";
+}
+
+std::string cardFooter() {
+  const int layout = keyboardLayout();
+  const char* lean = layout == PC_LAYOUT_LEAN      ? "Aiming, strafe steps; the lean keys lean."
+                     : layout == PC_LAYOUT_NO_LEAN ? "Aiming, strafe steps; no lean."
+                                                   : "Aim and strafe to lean round corners.";
+  return std::string{lean} + " Layout and keys: Settings (F1), Controls.";
 }
 
 // The picture for a journal page or layout, as the prompts are now; null if it can't be made.
@@ -402,8 +434,7 @@ std::unique_ptr<Texture> makePage(int kind, const ShapeFile& file) {
       kind == kJournal
           ? pages::journalPage(page, firstInput("accept", false), firstInput("back", false), inputPicture, wideCap,
                                &out)
-          : pages::layoutPage(page, cardRows(), "KEYBOARD AND MOUSE",
-                              "Your keys work the same in every layout. Change them in Settings (F1).", &out);
+          : pages::layoutPage(page, cardRows(), cardHeading(), cardFooter(), &out);
   return made ? textureOf(std::move(out)) : nullptr;
 }
 
@@ -588,9 +619,7 @@ bool writePagePicture(const std::string& shapeFile, const std::string& png) {
   }
   const bool made = journal ? pages::journalPage(page, firstInput("accept", false), firstInput("back", false),
                                                  inputPicture, wideCap, &out)
-                            : pages::layoutPage(page, cardRows(), "KEYBOARD AND MOUSE",
-                                                "Your keys work the same in every layout. Change them in Settings (F1).",
-                                                &out);
+                            : pages::layoutPage(page, cardRows(), cardHeading(), cardFooter(), &out);
   if (!made) {
     return false;
   }

@@ -680,6 +680,8 @@ void drawWindow(float scale) {
           if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
             ImGui::TextColored(kTextDim, "The game's own Invert look is on too: it turns the mouse over as well.");
           }
+          heading("Keyboard layout");
+          settingsSection("Layout");
           heading("Keys while playing");
           bindingsTable(true);
           heading("Keys in the menus and on the pause screen");
