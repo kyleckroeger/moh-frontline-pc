@@ -467,11 +467,33 @@ TEST_NAMED(bindings_round_trip, "bindings.rebinding_round_trips_through_bindings
 
 // settings.ini's lean (the Lean keys layout, removed): the keys it moved that are still at its defaults go back to
 // the defaults, the player's own stay, and its lean keys' lines are dropped. No lean keeps the default keys.
+// The grenade key was removed: a bindings.ini with it loads (its line dropped, the rest kept) and is written again
+// without it; F, its default, is no action's now.
+TEST_NAMED(bindings_no_grenade, "bindings.removed_grenade_key_is_dropped") {
+  const std::filesystem::path dir = freshDir("bindings_no_grenade");
+  {
+    std::ofstream file{dir / "bindings.ini"};
+    file << "[play]\ngrenade = F, Mouse4\nreload = T\n";
+  }
+  pc::loadBindings(dir.string());
+  CHECK(pc::findBinding("grenade", true) < 0);
+  CHECK(pc::boundInputs(pc::findBinding("reload", true)) == std::vector<int>{pc::inputFromName("T")});
+  const std::string written = readFile(dir / "bindings.ini");
+  CHECK(written.find("\ngrenade") == std::string::npos);  // (the comments name grenades)
+  CHECK(written.find("reload = T") != std::string::npos);
+  pc::loadBindings("");  // the defaults: nothing on F
+  for (const char* action : {"fire", "use", "melee", "reload", "weapon_4", "jump", "crouch", "center_view"}) {
+    for (int input : pc::boundInputs(pc::findBinding(action, true))) {
+      CHECK(input != pc::inputFromName("F"));
+    }
+  }
+}
+
 TEST_NAMED(bindings_layouts, "bindings.lean_keys_layout_migrates_to_classic") {
   const std::filesystem::path dir = freshDir("bindings_layouts");
   {
     std::ofstream file{dir / "bindings.ini"};
-    file << "[play]\nuse = F\nmelee = V\ngrenade = X\ncenter_view =\nlean_left = Q\nlean_right = E\nreload = T\n";
+    file << "[play]\nuse = F\nmelee = V\ncenter_view =\nlean_left = Q\nlean_right = E\nreload = T\n";
   }
   pc::setKeyboardLayout(PC_LAYOUT_CLASSIC);
   pc::loadBindings(dir.string());
@@ -483,12 +505,11 @@ TEST_NAMED(bindings_layouts, "bindings.lean_keys_layout_migrates_to_classic") {
   CHECK(keys("use") == one("E"));
   CHECK(keys("melee") == one("Q"));
   CHECK(keys("center_view") == one("V"));
-  CHECK(keys("grenade") == one("X"));  // the player's own
-  CHECK(keys("reload") == one("T"));
+  CHECK(keys("reload") == one("T"));  // the player's own
   CHECK(readFile(dir / "bindings.ini").find("lean_left") == std::string::npos);
   pc::loadBindings(dir.string());  // written to bindings.ini
   CHECK(keys("use") == one("E"));
-  CHECK(keys("grenade") == one("X"));
+  CHECK(keys("reload") == one("T"));
   pc::setKeyboardLayout(PC_LAYOUT_NO_LEAN);
   CHECK_EQ(pc::keyboardLayout(), PC_LAYOUT_NO_LEAN);
   CHECK(keys("use") == one("E"));

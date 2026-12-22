@@ -114,7 +114,7 @@
 +static void PCPlayerActions(CPlayerObject* player);  // PC
 +
  void CPlayerObject::BeginUpdate(float dt) {
-+    PCPlayerActions(this);  // PC: the keyboard's grenade and weapon keys (pc/input.h)
++    PCPlayerActions(this);  // PC: the keyboard's weapon keys (pc/input.h)
      for (int i = 0; i < 45; i++) {
          if (m_weapons[i])
              m_weapons[i]->m_lightVolumes.Update(dt);
@@ -428,31 +428,32 @@
      if (m_onPath || speed < 1e-05f) {
          if (m_footstepTimer > 0.0f && (moving || m_climbing)) {
              PlayerSoundEvent event;
-@@ -3547,3 +3646,230 @@
+@@ -3547,3 +3646,182 @@
  bool GelziabarStone::Visit(ISceneNode& node) {
      return true;
  }
 +
-+// PC: the grenade key and the weapon number keys, which the GameCube didn't have, done with the player's own keys
-+// as a player would press them: next or previous weapon (keys 19 and 20), and the switch the player's script then
-+// makes (its PlayerSwitchWeapons) goes straight to the weapon wanted (PCDirectSwitch), with the script's own
-+// animations and timing; then for a grenade fire (key 14) held until the pin is pulled and released to throw, then
-+// back to the weapon before. Should a switch land elsewhere, the keys press on, a step at a time, until the weapon
-+// is up. Counted in player updates, so the same presses do the same every run. Where the player couldn't switch
-+// (dead, on a ladder, on a mounted gun, aiming, the weapon put away) or has no grenade, nothing happens.
++// PC: the weapon number keys, which the GameCube didn't have, done with the player's own keys as a player would
++// press them: next or previous weapon (keys 19 and 20), and the switch the player's script then makes (its
++// PlayerSwitchWeapons) goes straight to the weapon wanted (PCDirectSwitch), with the script's own animations and
++// timing. Should a switch land elsewhere, the keys press on, a step at a time, until the weapon is up. Counted in
++// player updates, so the same presses do the same every run. Where the player couldn't switch (dead, on a ladder,
++// on a mounted gun, aiming, the weapon put away), nothing happens.
 +unsigned int PCTakeActions(bool inPlay, unsigned int* held);
 +void PCSetKey(unsigned int key, int value);
 +
-+enum { PC_IDLE, PC_SELECT, PC_PULL, PC_THROW, PC_RETURN };
++// 2 and 3 were the removed grenade key's (pin pulled, thrown): kept unused, as are its fields below, so the game's
++// globals keep their layout and values.
++enum { PC_IDLE, PC_SELECT, PC_RETURN = 4 };
 +static const int kPCStageUpdates = 300;  // give up on a step after 5 seconds
 +static const int kPCRepress = 8;         // press a switch key again if the weapon hasn't changed after this many
 +
 +static struct {
 +    int stage;
-+    bool grenade;     // throw once selected
++    bool unused1;     // the removed grenade key's
 +    int target;       // the weapon slot being selected
 +    int previous;     // the slot to go back to, -1 for none
-+    int grenades;     // grenades carried when released
++    int unused2;      // the removed grenade key's
 +    int pressedFrom;  // the weapon when a switch key was last pressed, -1 for none
 +    int pressAge;
 +    int age;          // updates in this stage
@@ -482,11 +483,6 @@
 +        }
 +    }
 +    return 0;
-+}
-+
-+static int PCGrenades(CPlayerObject* player, int slot) {
-+    CPlayerWeaponObject* weapon = player->m_weapons[slot];
-+    return weapon ? weapon->m_weapon->m_loaded + weapon->m_weapon->m_reserve : 0;
 +}
 +
 +// One step toward the target: true once it is the current weapon, false while switching. *failed if it can't be.
@@ -583,30 +579,7 @@
 +    case PC_IDLE:
 +        if (!pressed || !PCCanSwitch(player))
 +            break;
-+        if (pressed & PC_ACTION_GRENADE) {
-+            // The grenade the fewest presses away.
-+            int best = -1;
-+            int bestSteps = 0;
-+            for (int slot = 33; slot <= 34; slot++) {
-+                if (slot == player->m_currentWeapon && PCSelectable(player, slot)) {
-+                    best = slot;
-+                    break;
-+                }
-+                int next = PCSteps(player, slot, 1);
-+                int previous = PCSteps(player, slot, -1);
-+                int steps = next && (!previous || next <= previous) ? next : previous;
-+                if (steps && (best < 0 || steps < bestSteps)) {
-+                    best = slot;
-+                    bestSteps = steps;
-+                }
-+            }
-+            if (best < 0)
-+                break;
-+            s_pcMacro.grenade = true;
-+            s_pcMacro.target = best;
-+            s_pcMacro.previous = best == player->m_currentWeapon ? -1 : player->m_currentWeapon;
-+            PCStage(PC_SELECT);
-+        } else {
++        {
 +            // A weapon of the number's kind: 1 main, 2 pistol, 3 heavy or special, 4 grenade.
 +            int target = -1;
 +            for (int i = PC_KIND_MAIN; i <= PC_KIND_GRENADE && target < 0; i++) {
@@ -615,7 +588,6 @@
 +            }
 +            if (target < 0 || target == player->m_currentWeapon)
 +                break;
-+            s_pcMacro.grenade = false;
 +            s_pcMacro.target = target;
 +            s_pcMacro.previous = -1;
 +            PCStage(PC_SELECT);
@@ -627,32 +599,12 @@
 +            break;
 +        }
 +        if (PCSwitchTo(player, s_pcMacro.target, &failed))
-+            PCStage(s_pcMacro.grenade ? PC_PULL : PC_IDLE);
++            PCStage(PC_IDLE);
 +        else if (failed)
 +            PCStage(PC_RETURN);
 +        break;
-+    case PC_PULL:
-+        // Fire held until the pin is pulled (the script's StartGrenadeHold), then for as long as the key is.
-+        if (player->m_currentWeapon != s_pcMacro.target || player->IsDisabled() || s_pcMacro.age > kPCStageUpdates) {
-+            PCSetKey(14, 0);
-+            PCStage(PC_RETURN);
-+        } else if (player->m_grenadeHoldTime >= 0.0f && !(held & PC_ACTION_GRENADE)) {
-+            s_pcMacro.grenades = PCGrenades(player, s_pcMacro.target);
-+            PCSetKey(14, 0);
-+            PCStage(PC_THROW);
-+        } else {
-+            PCSetKey(14, 1);
-+        }
-+        break;
-+    case PC_THROW:
-+        // Until the grenade has left the hand.
-+        PCSetKey(14, 0);
-+        if (PCGrenades(player, s_pcMacro.target) < s_pcMacro.grenades || player->m_currentWeapon != s_pcMacro.target ||
-+            s_pcMacro.age > kPCStageUpdates)
-+            PCStage(PC_RETURN);
-+        break;
 +    case PC_RETURN:
-+        // Presses during the throw's animation are ignored by the script, so they repeat until one takes.
++        // Back to the weapon before, if any (none since the grenade key went: the step ends here).
 +        if (!PCSelectable(player, s_pcMacro.previous) || !PCCanSwitch(player) || s_pcMacro.age > kPCStageUpdates ||
 +            PCSwitchTo(player, s_pcMacro.previous, &failed) || failed)
 +            PCStage(PC_IDLE);

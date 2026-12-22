@@ -84,8 +84,6 @@ constexpr Action kActions[] = {
     {true, "use", "Use", Kind::Key, 13, 0, "E", "open, pick up, use (ACTION)"},
     {true, "reload", "Reload", Kind::Key, 15, 0, "R", "reload (RELOAD)"},
     {true, "melee", "Melee", Kind::Key, 21, 0, "Q", "hit with the weapon (MELEE)"},
-    {true, "grenade", "Grenade", Kind::Pc, PC_ACTION_GRENADE, 0, "F",
-     "throw a grenade: switch to it, throw when the pin is pulled and the key is let go, switch back"},
     {true, "next_weapon", "Next weapon", Kind::Key, 19, 0, "Wheel Down", "next weapon (NEXT WEAPON)"},
     {true, "previous_weapon", "Previous weapon", Kind::Key, 20, 0, "Wheel Up", "previous weapon (PREV. WEAPON)"},
     {true, "weapon_1", "Main weapon", Kind::Pc, PC_ACTION_WEAPON(1), 0, "1",
@@ -94,7 +92,7 @@ constexpr Action kActions[] = {
     {true, "weapon_3", "Heavy / special", Kind::Pc, PC_ACTION_WEAPON(3), 0, "3",
      "the sniper rifle, shotgun, bazooka or Panzerschreck; again for the next one carried"},
     {true, "weapon_4", "Grenades", Kind::Pc, PC_ACTION_WEAPON(4), 0, "4",
-     "switch to the grenades (the grenade key throws one at once); again for the other kind"},
+     "switch to the grenades (Fire throws one); again for the other kind"},
     {true, "zoom_in", "Zoom in", Kind::Key, 142, 0, "Wheel Up", "zoom the sniper scope in, while looking through it"},
     {true, "zoom_out", "Zoom out", Kind::Key, 143, 0, "Wheel Down", "zoom it out"},
     {true, "center_view", "Level the view", Kind::Key, 22, 0, "V", "level the view (CENTER VIEW)"},
@@ -279,7 +277,7 @@ struct LayoutKey {
   const char* action;
   const char* keys;
 };
-constexpr LayoutKey kOldLeanKeys[] = {{"use", "F"}, {"melee", "V"}, {"grenade", "G"}, {"center_view", ""}};
+constexpr LayoutKey kOldLeanKeys[] = {{"use", "F"}, {"melee", "V"}, {"center_view", ""}};
 
 void setDefaults() {
   for (int i = 0; i < kActionCount; ++i) {
@@ -481,6 +479,7 @@ void loadBindings(const std::string& userDir) {
   int number = 0;
   int section = -1;  // 1 play, 0 menu
   int reported = 0;
+  bool removed = false;
   constexpr int kReportedMost = 20;  // a file of nothing but bad lines doesn't flood the log
   for (std::string line : lines) {
     ++number;
@@ -527,6 +526,10 @@ void loadBindings(const std::string& userDir) {
     if (found < 0 && section == 1 && (name == "lean_left" || name == "lean_right")) {
       continue;  // the removed Lean keys layout's lean keys
     }
+    if (found < 0 && section == 1 && name == "grenade") {
+      removed = true;  // the removed grenade key: the file is written again without it
+      continue;
+    }
     if (found < 0) {
       report("no such action");
       continue;
@@ -545,6 +548,9 @@ void loadBindings(const std::string& userDir) {
              joinInputs(dropped));
     }
     g_bound[found] = inputs;
+  }
+  if (removed) {
+    saveBindings();
   }
 }
 

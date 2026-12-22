@@ -23,7 +23,7 @@ extern "C" {
 
 /* Actions the GameCube had no key for, done with the game's own keys
  * (PCPlayerActions in input.cpp): */
-#define PC_ACTION_GRENADE 1u      /* select a grenade, throw it, switch back */
+/* Bit 0 was the removed grenade key's (select a grenade, throw it, switch back): reserved. */
 #define PC_ACTION_WEAPON(n) (1u << (n)) /* n 1-4: a weapon of a kind: main, pistol, heavy or special, grenade */
 /* Bits 12 and 13 were the removed Lean keys layout's lean keys: reserved. */
 

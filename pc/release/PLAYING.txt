@@ -32,9 +32,9 @@ Keys
 ----
 
 Mouse to look, W A S D to move, left mouse button to fire, right to aim, E use, R reload, Ctrl or C crouch,
-Space jump, Q melee, F grenade, mouse wheel next or previous weapon, V level the view, Tab hint from HQ, Esc pause.
+Space jump, Q melee, mouse wheel next or previous weapon, V level the view, Tab hint from HQ, Esc pause.
 Number keys: 1 rifle, submachine gun or machine gun, 2 pistol, 3 sniper rifle, shotgun, bazooka or Panzerschreck,
-4 grenades; press again for the next one of that kind.
+4 grenades (fire throws one); press again for the next one of that kind.
 
 Lean (F1, Controls): Lean (classic) leans round corners when you strafe while aiming, as on the GameCube.
 No lean: while aiming you walk forward, back and to the sides, as when not aiming; nothing leans.
