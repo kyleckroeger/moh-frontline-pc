@@ -170,6 +170,8 @@ jobs:
             build/windows/ci-paths.txt
             build/windows/**/CTestTestfile.cmake
             build/windows/pc/sdk/*.exe
+            build/windows/pc_main_tests/*.exe
+            build/windows/pc_main_tests/*.dll
           if-no-files-found: error
           retention-days: 1
 
