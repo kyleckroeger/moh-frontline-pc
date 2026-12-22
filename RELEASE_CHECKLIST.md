@@ -5,7 +5,7 @@ The steps to cut a release, in order. A release is a version tag `vX.Y.Z`; the a
 ## 1. Before tagging
 
 - [ ] `main` builds and its tests pass on GitHub (Actions, Build).
-- [ ] Locally, on the commit to be released: `ctest --test-dir build/windows`, `python3 -m unittest discover -s tests`, `python3 tools/golden.py check`, `python3 tools/parity_check.py check`, `python3 tools/level_smoke.py --transition end,retry,death`, `python3 tools/level_smoke.py --mp-solo` and `python3 tools/bad_input_check.py` (see the README for their options).
+- [ ] Locally, on the commit to be released: `ctest --test-dir build/windows`, `python3 -m unittest discover -s tests`, `python3 tools/golden.py check`, `python3 tools/parity_check.py check`, `python3 tools/level_smoke.py --transition end,retry,death`, `python3 tools/level_smoke.py --mp-solo`, `python3 tools/bad_input_check.py` and `python3 tools/restart_soak.py --every 1500` (200 in-place restarts: memory, handles and graphics memory must stay flat) (see the README for their options).
 - [ ] [KNOWN_ISSUES.md](KNOWN_ISSUES.md) says what is known in this version; anything fixed since the last release is under Fixed.
 - [ ] The README's player guide and `pc/release/PLAYING.txt` match what the game does (keys, settings, defaults).
 
