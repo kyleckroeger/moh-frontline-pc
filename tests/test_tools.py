@@ -11,7 +11,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import export_public  # noqa: E402
 import game_flags  # noqa: E402
 import game_src  # noqa: E402
 import gen_sources  # noqa: E402
@@ -509,34 +508,6 @@ class Docs(unittest.TestCase):
         for n, line in enumerate(text.splitlines(), 1):
             self.assertLessEqual(len(line), 116, "PLAYING.txt line %d is longer than 116 characters" % n)
             self.assertNotIn("`", line, "PLAYING.txt line %d: Markdown in a text file" % n)
-
-
-class ExportPublic(unittest.TestCase):
-    """tools/export_public.py: the public tree builds from HEAD's files and leaks nothing dev-only or personal."""
-
-    def test_head_exports_cleanly(self):
-        files = export_public.build_export("HEAD")
-        export_public.check(files)  # exits if anything leaks
-        self.assertIn("tools/package.py", files)
-        self.assertIn("extern/decomp", files)
-        for path in files:
-            self.assertFalse(path.startswith(("tests/", "pc/main/tests/", "pc/public/")), path)
-        self.assertNotIn("RELEASE_CHECKLIST.md", files)
-        self.assertNotIn("tools/golden.py", files)
-
-    def test_forbidden_paths_and_text(self):
-        for path in ("tests/golden/1_1.txt", "tools/golden.py", "tools/parity_check.py", "RELEASE_CHECKLIST.md",
-                     "reports/x.md", "docs/TESTING.md", "game.iso", "tools/export_public.py"):
-            self.assertTrue(export_public.FORBIDDEN_PATH.search(path), path)
-        for path in ("tools/package.py", "pc/main/main.cpp", "docs/BUILDING.md", "README.md"):
-            self.assertFalse(export_public.FORBIDDEN_PATH.search(path), path)
-        for text in (b"/mnt/c/x", b"C:\\Users\\someone", b"c:\\users\\x", b"/home/someone"):
-            self.assertTrue(export_public.FORBIDDEN_TEXT.search(text), text)
-        self.assertFalse(export_public.FORBIDDEN_TEXT.search(b"C:\\path\\to\\disc image.iso"))
-
-    def test_public_gitignore_drops_private_folders(self):
-        text = export_public.public_gitignore(b"# Private planning documents\nreports/\nresearch_notes/\n\n*.iso\n")
-        self.assertEqual(text, b"*.iso\n")
 
 
 class PipelineSeed(unittest.TestCase):

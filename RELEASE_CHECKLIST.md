@@ -1,6 +1,6 @@
 # Release checklist
 
-The steps to cut a release, in order. Releases come from the public repository, which holds only what it takes to build and package the port: `tools/export_public.py` makes its tree from this repository's `main` as one commit on the `public` branch, pushed there as `main`. A release is a version tag `vX.Y.Z` there; its automatic build turns it into a draft release on GitHub with the zips (see [docs/BUILDING.md](docs/BUILDING.md#release-package)), which is checked and then published by hand.
+The steps to cut a release, in order. A release is a version tag `vX.Y.Z`; the automatic build turns it into a draft release on GitHub with the zips (see [docs/BUILDING.md](docs/BUILDING.md#release-package)), which is checked and then published by hand.
 
 ## 1. Before tagging
 
@@ -13,36 +13,20 @@ The steps to cut a release, in order. Releases come from the public repository, 
 - [ ] In `pc/main/version.h`, set `PC_VERSION_MAJOR`, `PC_VERSION_MINOR`, `PC_VERSION_PATCH` and `PC_VERSION_STRING` to the new version, without `-dev` (for example `0.2.0`).
 - [ ] Commit it alone: `Version 0.2.0`.
 
-## 3. Export, push and tag
+## 3. Tag
 
-- [ ] Push `main` here (`git push origin main`), and keep a note of the commit exported: `git tag -a source-v0.2.0 -m "Exported as v0.2.0"` (not `v*`, so this repository makes no release of it).
-- [ ] Export it, with `main` checked out: `python3 tools/export_public.py` makes one commit, `Version 0.2.0`, on the local branch `public`, on top of the last release's (`--fresh` for an orphan, `--list` to see the files first). It refuses if a dev-only path (tests, the golden, parity and soak tools, this checklist, the dev docs) or a local path (`/mnt/c`, `C:\Users`, `/home/`) would leak in. The public versions of the CI workflow and `docs/BUILDING.md` are `pc/public/build.yml` and `pc/public/BUILDING.md`: keep them in step when `.github/workflows/build.yml` changes.
-- [ ] Build the export from a clean checkout, without the dev tools:
+- [ ] Tag that commit and push the tag:
 
   ```sh
-  git worktree add build/public-check public
-  cd build/public-check
-  git submodule update --init
-  mkdir -p build && ln -s ../../tools build/tools   # this checkout's llvm-mingw, or set LLVM_MINGW
-  cmake -S . -B build/windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/windows-x64.cmake
-  ninja -C build/windows -j3
-  python3 tools/package.py --out build/package
-  cd ../.. && git worktree remove --force build/public-check
-  ```
-
-- [ ] Push it as the public repository's `main`, then tag that commit there and push the tag:
-
-  ```sh
-  git push PUBLIC_REMOTE public:main
-  git tag -a v0.2.0 -m "Version 0.2.0" public
-  git push PUBLIC_REMOTE v0.2.0
+  git tag -a v0.2.0 -m "Version 0.2.0"
+  git push origin main v0.2.0
   ```
 
   The tag must be `v` and the same version as `PC_VERSION_STRING`.
 
 ## 4. The draft release
 
-- [ ] The tag's run of Actions, Build in the public repository passes: it builds, packages, and makes a draft release named for the tag with two zips:
+- [ ] The tag's run of Actions, Build passes: it builds, runs the tests on Windows, packages, and makes a draft release named for the tag with two zips:
   - `moh-frontline-0.2.0-COMMIT-windows-x64.zip`, for players;
   - `moh-frontline-0.2.0-COMMIT-windows-x64-debug.zip`, `moh_frontline.debug` for crash backtraces.
 
@@ -50,7 +34,7 @@ The steps to cut a release, in order. Releases come from the public repository, 
 
 Download both zips from the draft.
 
-- [ ] COMMIT in their names is the tagged public commit (`git rev-parse --short=10 v0.2.0`).
+- [ ] COMMIT in their names is the tagged commit (`git rev-parse --short=10 v0.2.0`).
 - [ ] The player zip is one folder, `moh-frontline-0.2.0-COMMIT-windows-x64`, holding: `moh_frontline.exe`; `SDL3.dll`, `webgpu_dawn.dll`, `dxcompiler.dll`, `dxil.dll`, `nod.dll`, `png16.dll`, `zlib1.dll`; `initial_pipeline_cache.db`; `PLAYING.txt` (its first line names `0.2.0 (COMMIT)`); `LICENSE.txt`; `THIRD_PARTY_NOTICES.md`; the `licenses` folder.
 - [ ] Not in it: `moh_frontline.debug`, `settings.ini`, `bindings.ini`, any game data. About 21 MB (49 MB unzipped).
 - [ ] `THIRD_PARTY_NOTICES.md` names everything shipped; a new or updated library has its license in `licenses`.
