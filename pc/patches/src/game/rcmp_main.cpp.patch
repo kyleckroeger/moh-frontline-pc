@@ -53,7 +53,18 @@
          if (minRate > rate)
              minRate = rate;
          times.Add((float)elapsed / (0.001f * (float)OS_BUS_CLOCK));
-@@ -355,8 +356,8 @@
+@@ -301,7 +302,9 @@
+     cpuTime = (float)totalTicks / (float)OS_BUS_CLOCK;
+     PRINT_string("Frames %d\n", frames);
+     PRINT_string("Min FrameRate %d\n", minRate);
+-    PRINT_string("Ave FrameRate %.2f\n", (float)OS_BUS_CLOCK / (float)(totalTicks / frames));
++    // PC: a movie skipped before its first frame has frames == 0. The GameCube divides 64-bit numbers in software
++    // (__div2i), which doesn't trap; x86 raises a divide error. The line is only printed.
++    PRINT_string("Ave FrameRate %.2f\n", (float)OS_BUS_CLOCK / (float)(frames != 0 ? totalTicks / frames : 0));
+     PRINT_string("CPU Time %.2f\n", cpuTime);
+     PRINT_string("TIMER Time %.2f\n", (float)(endTick - startTick) / (float)TIMERhz);
+     PRINT_string("Memory Available Durring Moive %.2fk %dBytes\n", (float)(int)freeMemory / 1024.0f, freeMemory);
+@@ -355,8 +358,8 @@
      if (CurentOPPlayer->Load(name)) {
          CurentOPPlayer->m_playing = true;
          CurentOPPlayer->Play(loop);
