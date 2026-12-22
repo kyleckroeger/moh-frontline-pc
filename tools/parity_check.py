@@ -9,9 +9,6 @@ original without starting Dolphin.
       writes the reference trace REF/ROUTE.txt (only the PT and SLIP lines) and the digest
       tests/parity/ROUTE.txt.
 
-# The mouse turns the recordings were made with, whatever settings.ini defaults to now.
-PINNED_MOUSE = ["--mouse-sensitivity", "2.5", "--aim-sensitivity", "1", "--scope-sensitivity", "1"]
-
   tools/parity_check.py check --exe EXE --disc DISC --runs DIR [--ref REF] [--routes ...] [--jobs 3]
       Plays each route on the port (headless, lockstep, the route's script and level, each disc read
       ending at the update it ended at in Dolphin and each frame taking as many retraces: --dvd-schedule) and compares its trace with REF's
@@ -44,6 +41,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pipeline_seed  # noqa: E402
 import trace_compare  # noqa: E402
 from level_smoke import CRASH, STALL, windows_path, kill_leftovers  # noqa: E402
+
+# The mouse turns the recordings were made with, whatever settings.ini defaults to now.
+PINNED_MOUSE = ["--mouse-sensitivity", "2.5", "--aim-sensitivity", "1", "--scope-sensitivity", "1"]
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIGESTS = os.path.join(ROOT, "tests", "parity")
