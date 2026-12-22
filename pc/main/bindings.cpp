@@ -889,7 +889,7 @@ extern "C" void pcNoteCrosshair(int status, int difficulty, int locked) {
     pc::g_crosshairNoted = noted;
     std::fprintf(stderr, "crosshair: the game's own %s (difficulty %d, %s), the setting %s\n",
                  status != 0 ? "on" : "off (while aiming)", difficulty, locked != 0 ? "locked" : "not locked",
-                 pc::g_crosshairAlways.load() ? "Always" : "While aiming (original)");
+                 pc::g_crosshairAlways.load() ? "Always" : "Classic");
   }
 }
 

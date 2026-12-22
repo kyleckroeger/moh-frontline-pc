@@ -161,8 +161,8 @@ std::vector<SettingInfo> makeInfos() {
        .fallback = "toggle"});
   add({.key = "crosshair", .section = "Layout", .label = "Crosshair",
        .help = "When the crosshair is on screen.", .type = SettingType::Choice,
-       .choices = {{"original", "While aiming (original)",
-                    "Shown while you aim, as on the GameCube. Choosing Easy for a new game shows it all the time."},
+       .choices = {{"original", "Classic",
+                    "As on the GameCube: always on Easy, only while you aim on Normal and Hard."},
                    {"always", "Always", "The crosshair stays on screen, hidden while you reload."}},
        .fallback = "original"});
   return list;

@@ -39,8 +39,8 @@ Number keys: 1 rifle, submachine gun or machine gun, 2 pistol, 3 sniper rifle, s
 Lean (F1, Controls): Lean (classic) leans round corners when you strafe while aiming, as on the GameCube.
 No lean: while aiming you walk forward, back and to the sides, as when not aiming; nothing leans.
 Crouch (F1, Controls): Toggle (original), a press crouches and the next stands; or Hold, crouched while held.
-Crosshair (F1, Controls): While aiming (original), as on the GameCube, where choosing Easy for a new game shows
-it when not aiming too; or Always. Either way it hides while reloading.
+Crosshair (F1, Controls): Classic, as on the GameCube: always shown on Easy, only while aiming on Normal and Hard;
+or Always. Either way it hides while reloading.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
 Or the mouse: point at an item, left-click to accept, right-click to go back, the wheel to scroll. An item
