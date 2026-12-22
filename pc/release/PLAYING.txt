@@ -56,7 +56,7 @@ Settings (F1)
 -------------
 
 The first start asks how to play: Modern (sharp widescreen picture, hold to crouch, no lean) or Classic (as on
-the GameCube: 4:3, toggle crouch, lean). F1 changes any of it later.
+the GameCube: 4:3, toggle crouch, lean). F1 changes any of it later. Esc asks again at the next start.
 Video: pause when the window loses focus, a preset (Modern, or GameCube: 640x448, 4:3, 60 frames a second, as the
 original drew), resolution (Native is recommended), full screen, VSync, frame limit, smooth motion, motion blur (the
 view blurred as it turns, the weapon and HUD sharp; off by default), frame rate counter (on by default),

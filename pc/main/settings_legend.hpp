@@ -45,6 +45,7 @@ void drawSettingsLegend(ImDrawList* list, float width, float height);
 // Any text in the legends' font (the main menu's quit question, quit_game.cpp): its width and height in the game's
 // 640x448 units at `size` times the font's own, and drawn with its pen's top left at x, y in `list`'s units, `unit`
 // of them to a game unit. Without the font, nothing is drawn.
+bool legendFontLoaded();  // (loadSettingsLegendFont found it)
 void legendTextSize(const char* text, float size, float* width, float* height);
 void drawLegendText(ImDrawList* list, const char* text, float size, float x, float y, float unit, unsigned color);
 

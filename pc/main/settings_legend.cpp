@@ -217,6 +217,8 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
   }
 }
 
+bool legendFontLoaded() { return g_loaded; }
+
 void legendTextSize(const char* text, float size, float* width, float* height) {
   if (!g_loaded) {
     const float fallback = 13.0f * size;  // about the legends' height

@@ -19,6 +19,8 @@ bool firstStartOpen();
 // Once a presented frame, while it's open: the keys and the mouse (bindings' menu presses, the menu pointer). A choice
 // sets the settings (chooseExperience) and closes it.
 void firstStartUpdate();
+// Closes it unanswered (it can't be drawn, or Esc): the settings stay, and the next start asks again.
+void skipFirstStart();
 
 // Draws it, if it's open, into `list` over everything, for a window `width` x `height`: kept in one function so it
 // can draw elsewhere later.

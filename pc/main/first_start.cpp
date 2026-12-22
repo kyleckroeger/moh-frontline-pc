@@ -3,6 +3,7 @@
 #include "first_start.hpp"
 
 #include "bindings.hpp"
+#include "game_layer.hpp"
 #include "menu_mouse.hpp"
 #include "settings.hpp"
 #include "settings_legend.hpp"
@@ -21,6 +22,7 @@ namespace {
 constexpr float kGameWidth = 640.0f, kGameHeight = 448.0f;
 constexpr const char* kTitle = "CHOOSE HOW TO PLAY";
 constexpr const char* kFooter = "F1 CHANGES THESE, AND EVERY SETTING, AT ANY TIME";
+constexpr const char* kSkip = "ESC: CHOOSE NEXT TIME";
 struct Choice {
   const char* name;
   const char* about;
@@ -72,9 +74,9 @@ Placed place(int i) {
   return p;
 }
 
-void choose(int i) {
+void choose(int i, const char* how) {
   const Choice& c = kChoices[i];
-  std::fprintf(stderr, "first start: %s chosen\n", c.name);
+  std::fprintf(stderr, "first start: %s chosen (%s)\n", c.name, how);
   chooseExperience(userSettings(), settings(), c.experience);
   g_open = false;
   resuppressBindings();  // Enter, still held, isn't the game's first press
@@ -99,6 +101,11 @@ void openFirstStart() {
 
 bool firstStartOpen() { return g_open.load(); }
 
+void skipFirstStart() {
+  g_open = false;
+  resuppressBindings();
+}
+
 void firstStartUpdate() {
   if (!g_open.load()) {
     return;
@@ -117,20 +124,27 @@ void firstStartUpdate() {
       pointed = i;
     }
   }
-  if (moved && pointed >= 0) {
+  if (moved && pointed >= 0 && pointed != g_selected.load()) {
     g_selected = pointed;
+    std::fprintf(stderr, "first start: the pointer selects %s at %.0f,%.0f\n", kChoices[pointed].name, x, y);
   }
   if (keys.click && pointed >= 0) {
     g_selected = pointed;
-    choose(pointed);
+    choose(pointed, "a click on it");
     return;
   }
   if (keys.accept) {
-    choose(g_selected.load());
+    choose(g_selected.load(), "the accept key");
+    return;
+  }
+  if (keys.back) {
+    std::fprintf(stderr, "first start: skipped (Esc): asked again at the next start\n");
+    skipFirstStart();
     return;
   }
   if (keys.up || keys.down || keys.left || keys.right) {
     g_selected = 1 - g_selected.load();
+    std::fprintf(stderr, "first start: a key selects %s\n", kChoices[g_selected.load()].name);
   }
 }
 
@@ -138,7 +152,7 @@ void drawFirstStart(ImDrawList* list, float width, float height) {
   if (!g_open.load()) {
     return;
   }
-  list->AddRectFilled(ImVec2(0, 0), ImVec2(width, height), IM_COL32(0, 0, 0, 255));
+  list->AddRectFilled(kLayerAllMin, kLayerAllMax, IM_COL32(0, 0, 0, 255));  // the whole picture, the bars' sides too
   // The game's 640x448 in the window: the largest centred rectangle of its shape, as the menus are drawn.
   const float unit = std::min(width / kGameWidth, height / kGameHeight);
   const float left = 0.5f * (width - kGameWidth * unit), top = 0.5f * (height - kGameHeight * unit);
@@ -165,6 +179,7 @@ void drawFirstStart(ImDrawList* list, float width, float height) {
          lit ? IM_COL32(210, 210, 210, 255) : IM_COL32(110, 110, 110, 255));
   }
   centred(kFooter, kAboutSize, kFooterY, IM_COL32(150, 150, 150, 255));
+  centred(kSkip, kAboutSize, kFooterY + 20.0f, IM_COL32(110, 110, 110, 255));
 }
 
 }  // namespace pc

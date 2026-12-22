@@ -852,7 +852,6 @@ void drawHints(float scale) {
     ImGui::End();
   }
   // The first start's question (first_start.hpp), before the game starts.
-  drawFirstStart(ImGui::GetForegroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
 }
 
 std::atomic_bool g_fpsCounter = false;
@@ -1276,6 +1275,8 @@ void drawGameLayerItems() {
   }
   // The main menu's quit question (quit_game.hpp), over the legends.
   drawQuitConfirm(&layer, kLayerWidth, kLayerHeight);
+  // The first start's question (first_start.hpp), over everything.
+  drawFirstStart(&layer, kLayerWidth, kLayerHeight);
 }
 
 ImTextureID overlayTexture(int width, int height, const unsigned char* rgba) {

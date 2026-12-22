@@ -304,16 +304,31 @@ void onDisplayCopy() {
 void runFirstStart() {
   std::fprintf(stderr, "first start: asking how to play\n");
   pc::openFirstStart();
-  std::vector<unsigned char> black(640 * 448 * 4, 0);  // the picture under it for --ui-dump
-  for (size_t i = 3; i < black.size(); i += 4) {
-    black[i] = 255;
+  // Drawn into the game's picture (game_layer.hpp) with the legends' font, from the disc. Without the font there
+  // would be nothing but black: not asked then (asked at the next start), so a black screen never holds anyone.
+  if (!pc::legendFontLoaded()) {
+    std::fprintf(stderr, "first start: no font to ask with: not asked this time\n");
+    pc::skipFirstStart();
+    return;
   }
+  auto paced = std::chrono::steady_clock::now();
   while (pc::firstStartOpen()) {
     ++g_frames;
     pc::firstStartUpdate();
     pc::overlayFrame(g_frames);
-    pc::overlayDumpedFrame(g_frames, black.data(), 640, 448);
+    pc::drawGameLayerItems();
+    // As the game's frames end (onFrame). The frame's number (attachFrameView) is what has the render worker present
+    // it: one without (0, every frame here, before this) was never a new frame to the deferred presenting
+    // (smooth_view.cpp's replay), so the window kept the black frames before it while the question went unseen.
+    pc::attachFrameView();
+    pc::dumpFrame(g_frames);  // (--dump-frames: no display copy comes here; with --dump-presented, the question)
+    pc::submitGameLayer();
     aurora_end_frame();
+    // Paced to about 120 frames a second: nothing here waits for the game's retraces.
+    std::this_thread::sleep_until(paced += std::chrono::microseconds(8333));
+    if (std::chrono::steady_clock::now() > paced + std::chrono::milliseconds(100)) {
+      paced = std::chrono::steady_clock::now();
+    }
     pumpEvents();
     if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter) {
       std::fprintf(stderr, "stopping after %d frames\n", g_frames);
