@@ -2,6 +2,8 @@
 // presenting frames. Then it hands over to the game's own main(), renamed
 // pcGameMain by the build, on this thread.
 
+#include <imgui.h>
+
 #include "audio_output.hpp"
 #include "console.hpp"
 #include "crash.hpp"
@@ -104,6 +106,27 @@ pc::Options g_options;
 int g_frames = 0;
 bool g_black = true;
 
+// The window that has the keyboard: this one, another (by its process) or none, for the log.
+std::string foreground() {
+  HWND window = GetForegroundWindow();
+  if (window == nullptr) {
+    return "none";
+  }
+  if (window == static_cast<HWND>(pc::windowNativeHandle())) {
+    return "the game's window";
+  }
+  DWORD process = 0;
+  GetWindowThreadProcessId(window, &process);
+  char text[64];
+  std::snprintf(text, sizeof text, "another window (process %lu)", static_cast<unsigned long>(process));
+  return text;
+}
+
+int g_focusCheckAt = 0;
+// After an in-place restart, until the program copies its first picture out (GXCopyDisp): frames before that show
+// Aurora's EFB, which the program hasn't drawn yet. The picture before stays.
+bool g_awaitCopy = false;  // a frame at which to log who has the keyboard (after an in-place restart)
+
 // Aurora's messages. Its information (the graphics card and backend, say) goes only to the log file, for reports,
 // unless --verbose prints it.
 void log(AuroraLogLevel level, const char* module, const char* message, unsigned int length) {
@@ -160,12 +183,28 @@ void beginFrame() {
   }
 }
 
+// VI turned the picture black (VISetBlack): the GameCube shows black until it is turned on again, whatever was drawn
+// before. At a level's end the game's last frame is its clear colour, grey, and the next program (inplace_restart.hpp)
+// takes a moment to show its first: shown as it was, that grey stayed on screen. The frame being drawn goes on.
+void showBlack() {
+  if (g_window == nullptr || ImGui::GetCurrentContext() == nullptr) {
+    return;
+  }
+  ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, 255));
+  pc::attachFrameView();
+  aurora_end_frame();
+  beginFrame();
+}
+
 // The game handed VI a finished frame (VISetNextFrameBuffer), or only turned
 // the picture black or back on.
 void onFrame(void*, BOOL black) {
   const bool wasBlack = g_black;
   g_black = black != FALSE;
   if (g_black != wasBlack) {
+    if (g_black) {
+      showBlack();
+    }
     return;
   }
   ++g_frames;
@@ -178,6 +217,9 @@ void onFrame(void*, BOOL black) {
       std::abort();
     }
     *static_cast<volatile int*>(nullptr) = 1;
+  }
+  if (g_frames == g_focusCheckAt) {
+    std::fprintf(stderr, "frame %d: the keyboard is with %s\n", g_frames, foreground().c_str());
   }
   if (g_frames == g_options.focusLossAt) {
     std::fprintf(stderr, "frame %d: acting as if the window lost focus\n", g_frames);
@@ -195,7 +237,10 @@ void onFrame(void*, BOOL black) {
   static auto lastShown = std::chrono::steady_clock::time_point{};
   const auto now = std::chrono::steady_clock::now();
   // While a screen is being gone past for the player (screen_skip.hpp), the picture before it stays.
-  const bool skipped = (pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16)) || pc::screenSkipHolding();
+  // While VI shows black (VISetBlack), the GameCube shows no frame: the program's first ones, of an EFB cleared to
+  // GXInit's grey, came up as a grey screen at a level's end. The picture before stays instead.
+  const bool skipped = (pcVIFrameHurried() && now - lastShown < std::chrono::milliseconds(16)) ||
+                       pc::screenSkipHolding() || g_black || g_awaitCopy;
   if (skipped) {
     aurora_skip_present();
   } else {
@@ -219,6 +264,7 @@ void onFrame(void*, BOOL black) {
 }
 
 void onDisplayCopy() {
+  g_awaitCopy = false;
   pc::dumpFrame(g_frames);
   pc::pictureCopy();
 }
@@ -244,16 +290,22 @@ int presentRate(SDL_Window* window, int fps) {
 // The in-place restart (inplace_restart.hpp): the SDK and game memory are back as the program found them; the port's
 // state that follows the game goes back to how a new process has it once main() has set it up. The frame Aurora began
 // for the game stays begun: the program's first frame goes on in it, over the last picture.
+// Before anything is put back: the render worker no longer redraws the program's last frame, whose textures Aurora is
+// about to drop (it showed a grey window for a moment).
+void rebootFirst() { pc::rebootSmoothView(); }
+
 void rebootHost() {
-  std::fprintf(stderr, "frame %d: the game's program starts again in place\n", g_frames);
+  std::fprintf(stderr, "frame %d: the game's program starts again in place (tick %llu); the keyboard is with %s\n",
+               g_frames, static_cast<unsigned long long>(GetTickCount64()), foreground().c_str());
+  g_focusCheckAt = g_frames + 120;
+  g_awaitCopy = true;
   g_black = true;  // as VI's (pcVIReboot)
   pc::initStartLevel(g_options, true);
   if (!pc::rebootParity(g_options)) {
     quit(2);
   }
   pc::rebootWidePass();  // first: it turns draws back on if the game stopped mid-pass
-  pc::rebootSmoothView();
-  pc::rebootMouse();  // after the smooth view's
+  pc::rebootMouse();  // after the smooth view's (rebootFirst)
   pc::rebootDrawTags();
   pc::rebootVertexBlend();
   pc::rebootMenuMouse();
@@ -736,6 +788,6 @@ int main(int argc, char** argv) {
   pumpEvents();
   beginFrame();
   pc::setRestartInPlace(g_options.restartInPlace);
-  pc::setRebootHost(rebootHost);
+  pc::setRebootHost(rebootFirst, rebootHost);
   quit(pc::runGame(pcGameMain));
 }

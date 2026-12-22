@@ -879,7 +879,7 @@ index 1920bc8..63160c2 100644
  void encode_op(wgpu::CommandEncoder& encoder, FramePacket& frame, const FrameOp& op);
  }
 diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
-index 82e25ea..db3a740 100644
+index 82e25ea..6b325c2 100644
 --- a/lib/gfx/frame.cpp
 +++ b/lib/gfx/frame.cpp
 @@ -1,5 +1,6 @@
@@ -1832,7 +1832,7 @@ index 82e25ea..db3a740 100644
    });
    g_cpuFrameStart = PresentClock::now();
    return true;
-@@ -700,9 +1593,46 @@ void end_frame(EndFrameCallback callback) {
+@@ -700,9 +1593,52 @@ void end_frame(EndFrameCallback callback) {
      if (callback) {
        callback(encoder, std::move(afterSubmitCallbacks));
      }
@@ -1855,17 +1855,23 @@ index 82e25ea..db3a740 100644
 +                          ? g_replayHook.load(std::memory_order_acquire)
 +                          : nullptr;
 +    float fix[4][4]{};
-+    const bool deferred = hook != nullptr && g_replayPresents.load(std::memory_order_acquire);
-+    const bool turn = hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
-+    if (!turn) {
++    // A frame the host didn't present (aurora_skip_present) is never redrawn either: the redraws stay those of the
++    // last frame shown. A frame held back while the game's picture is black or not drawn yet would otherwise come up
++    // between frames (the port's in-place restart showed the EFB's clear grey that way).
++    const bool shown = !packet.presents.empty();
++    const bool deferred = shown && hook != nullptr && g_replayPresents.load(std::memory_order_acquire);
++    const bool turn = shown && hook != nullptr && !deferred && hook(packet.user.data(), fix, nullptr);
++    if (shown && !turn) {
 +      g_replayCopies.reset();
-+  g_replayLerps.reset();
++      g_replayLerps.reset();
 +    }
-+    if (hook != nullptr) {
++    if (shown && hook != nullptr) {
 +      g_replayFrame.emplace(std::move(packet));
 +      g_replayFrameShown = false;
 +    }
-+    if (deferred) {
++    if (!shown) {
++      // Nothing to present.
++    } else if (deferred) {
 +      // The idle worker's next call to the hook presents it.
 +    } else if (turn) {
 +      Mat4x4<float> matrix;
@@ -1881,7 +1887,7 @@ index 82e25ea..db3a740 100644
      webgpu::gpu_prof::frame_end();
      webgpu::gpu_prof::after_submit();
      packet = {};
-@@ -715,6 +1645,39 @@ void end_frame(EndFrameCallback callback) {
+@@ -715,6 +1651,39 @@ void end_frame(EndFrameCallback callback) {
  
  uint32_t current_frame() noexcept { return g_frameIndex; }
  
@@ -1921,7 +1927,7 @@ index 82e25ea..db3a740 100644
  void gpu_synchronize() { render_worker::synchronize(); }
  
  void synchronize() { render_worker::synchronize(); }
-@@ -728,6 +1691,12 @@ void after_present() noexcept {
+@@ -728,6 +1697,12 @@ void after_present() noexcept {
      const double presentPeriodMs = static_cast<double>(g_presentPeriodNs.load(std::memory_order_acquire)) / 1'000'000.0;
      TracyPlot("aurora: presentPeriodMs", presentPeriodMs);
    }

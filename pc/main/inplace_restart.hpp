@@ -30,9 +30,10 @@ void setRestartInPlace(bool inPlace);
 bool restartInPlace();
 bool canRestartInPlace();
 
-// Called on the main fiber once the SDK and game memory are back as the program found them: the port's own state
-// that follows the game goes back too (main.cpp).
-void setRebootHost(void (*rebootHost)());
+// Called on the main fiber: first, before anything is put back (what draws between frames stops using the program's
+// last frame, whose textures go); then once the SDK and game memory are back as the program found them, for the
+// port's own state that follows the game (main.cpp).
+void setRebootHost(void (*first)(), void (*rebootHost)());
 
 // From pcRestartGame, on the game fiber, when canRestartInPlace(): the program starts again. Doesn't return.
 [[noreturn]] void restartProgramInPlace();

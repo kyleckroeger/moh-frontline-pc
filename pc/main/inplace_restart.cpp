@@ -38,6 +38,7 @@ void* g_gameFiber = nullptr;
 int (*g_gameMain)() = nullptr;
 bool g_returned = false;
 int g_result = 0;
+void (*g_rebootFirst)() = nullptr;
 void (*g_rebootHost)() = nullptr;
 int g_restarts = 0;
 
@@ -87,6 +88,9 @@ void capture() {
 
 void reboot() {
   const auto start = std::chrono::steady_clock::now();
+  if (g_rebootFirst != nullptr) {
+    g_rebootFirst();
+  }
   // What the program sent the GPU is finished first, while the game memory it reads is still there; and disc reads,
   // as one still under way would write into game memory once it has been put back.
   aurora_reboot_gx(false);
@@ -130,7 +134,10 @@ void setRestartInPlace(bool inPlace) { g_inPlace = inPlace; }
 
 bool restartInPlace() { return g_inPlace && g_gameFiber != nullptr && GetCurrentFiber() == g_gameFiber; }
 
-void setRebootHost(void (*rebootHost)()) { g_rebootHost = rebootHost; }
+void setRebootHost(void (*first)(), void (*rebootHost)()) {
+  g_rebootFirst = first;
+  g_rebootHost = rebootHost;
+}
 
 int runGame(int (*gameMain)()) {
   g_gameMain = gameMain;
