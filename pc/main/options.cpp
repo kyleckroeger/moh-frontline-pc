@@ -106,8 +106,11 @@ first run (README: Controls).
                      turn (its rotation), or none (default objects,camera,turn, so that alpha 0 should
                      look like the frame before)
   --mouse-sensitivity N  how far the mouse turns the view: 0.022 degrees per count for each unit, as in
-                     Quake and Source games, so the same number turns the same (default 2.5). Also set by
+                     Quake and Source games, so the same number turns the same (default 1.5). Also set by
                      mouse_sensitivity = N in settings.ini
+  --aim-sensitivity N, --scope-sensitivity N  the turn while aiming and through a scope, times the turn when
+                     not aiming (default 0.75). Also set in settings.ini. The checks pin these and the mouse's
+                     to the values their recordings were made with (2.5, 1, 1)
   --invert-mouse     moving the mouse forward looks down. The game's own inverted look setting flips it too.
                      Also set by invert_mouse = on in settings.ini
   --prompts P        the buttons the menus and hints show: auto (keys and mouse buttons as bindings.ini binds
@@ -564,6 +567,14 @@ Options parseOptions(int argc, char** argv) {
         fail("not a positive number: %s", text);
       }
       o.mouseSensitivity = n;
+    } else if (arg == "--aim-sensitivity" || arg == "--scope-sensitivity") {
+      const char* text = value();
+      char* end = nullptr;
+      const double n = std::strtod(text, &end);
+      if (*text == '\0' || *end != '\0' || !(n > 0.0 && n <= 1000.0)) {
+        fail("not a positive number: %s", text);
+      }
+      (arg == "--aim-sensitivity" ? o.aimSensitivity : o.scopeSensitivity) = n;
     } else if (arg == "--invert-mouse") {
       o.invertMouse = 1;
     } else if (arg == "--prompts") {

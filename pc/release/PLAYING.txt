@@ -37,7 +37,7 @@ Number keys: 1 rifle, submachine gun or machine gun, 2 pistol, 3 sniper rifle, s
 4 grenades; press again for the next one of that kind.
 
 Lean (F1, Controls): Lean (classic) leans round corners when you strafe while aiming, as on the GameCube.
-No lean: strafing while aiming steps, and nothing leans.
+No lean: while aiming you walk forward, back and to the sides, as when not aiming; nothing leans.
 Crouch (F1, Controls): Toggle (original), a press crouches and the next stands; or Hold, crouched while held.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
@@ -55,15 +55,18 @@ Version 1 is for the keyboard and mouse; controllers aren't supported yet.
 Settings (F1)
 -------------
 
+The first start asks how to play: Modern (sharp widescreen picture, hold to crouch, no lean) or Classic (as on
+the GameCube: 4:3, toggle crouch, lean). F1 changes any of it later.
 Video: pause when the window loses focus, a preset (Modern, or GameCube: 640x448, 4:3, 60 frames a second, as the
-original drew), resolution (Native is recommended), full screen, VSync, frame limit, smooth motion, frame rate
-counter (on by default), anti-aliasing, anisotropic filtering, graphics API, picture shape, the GameCube's deflicker
-filter, sharpening, brightness, a look (Newsreel: black and white film; 1940s print; War film; Vivid; TV) and HUD
-placement. Sound: the game's own sound effects and music volumes and sound mode (the same settings as its Options
-screen: a change in either shows in the other), and the master volume. Controls: mouse sensitivity, aim and scope
-sensitivity (how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert
-mouse (the game's own Invert look flips the mouse too), button prompts, lean or no lean, crouch (toggle or hold) and
-every key, two for each action. Changes apply at once, except those marked "Restart to apply".
+original drew), resolution (Native is recommended), full screen, VSync, frame limit, smooth motion, motion blur (the
+view blurred as it turns, the weapon and HUD sharp; off by default), frame rate counter (on by default),
+anti-aliasing, anisotropic filtering, graphics API, picture shape, the GameCube's deflicker filter, sharpening,
+brightness, a look (Newsreel: black and white film; 1940s print; War film; Vivid; TV) and HUD placement. Sound: the
+game's own sound effects and music volumes and sound mode (the same settings as its Options screen: a change in
+either shows in the other), and the master volume. Controls: mouse sensitivity, aim and scope sensitivity (how far
+the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert mouse (the game's
+own Invert look flips the mouse too), button prompts, lean or no lean, crouch (toggle or hold) and every key, two
+for each action. Changes apply at once, except those marked "Restart to apply".
 To quit: Esc on the main menu (then YES), or Quit game at the bottom right of the settings (F1), beside Close.
 Cheats: the original's cheats as switches (no codes), Give ammo, Full health and a level select. The cheats
 are off each time the game starts and stay on from one level to the next. The level select lists the levels by

@@ -26,6 +26,7 @@
 #include "menu_mouse.hpp"
 #include "pause_settings.hpp"
 #include "quit_game.hpp"
+#include "first_start.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
 #include "parity.hpp"
@@ -39,6 +40,7 @@
 #include <pc/input.h>
 #include "settings_legend.hpp"
 #include "settings_overlay.hpp"
+#include "motion_blur.hpp"
 #include "present_filter.hpp"
 #include "user_settings.hpp"
 #include "profiler.hpp"
@@ -81,6 +83,7 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <windows.h>
 
@@ -295,6 +298,36 @@ void onDisplayCopy() {
   pc::pictureCopy();
 }
 
+// The first start's question (first_start.hpp), before the game starts: frames with only it, until the player
+// chooses. A choice that changes what only a new start applies (MSAA, filtering, smooth motion, the graphics API)
+// starts the process again at once (the window handed over, as at a level's end), so the game starts with it.
+void runFirstStart() {
+  std::fprintf(stderr, "first start: asking how to play\n");
+  pc::openFirstStart();
+  std::vector<unsigned char> black(640 * 448 * 4, 0);  // the picture under it for --ui-dump
+  for (size_t i = 3; i < black.size(); i += 4) {
+    black[i] = 255;
+  }
+  while (pc::firstStartOpen()) {
+    ++g_frames;
+    pc::firstStartUpdate();
+    pc::overlayFrame(g_frames);
+    pc::overlayDumpedFrame(g_frames, black.data(), 640, 448);
+    aurora_end_frame();
+    pumpEvents();
+    if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter) {
+      std::fprintf(stderr, "stopping after %d frames\n", g_frames);
+      quit(0);
+    }
+    beginFrame();
+  }
+  if (pc::userSettings().anyRestartNeeded()) {
+    std::fprintf(stderr, "first start: starting again for the settings that need it\n");
+    pc::setRestartInPlace(false);
+    pc::resetGame();
+  }
+}
+
 // While the game waits for its next update: fresh input, for the game's next
 // controller read and for frames drawn between updates.
 void hostIdle() {
@@ -496,6 +529,8 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setFocusPause(on);
   } else if (key == "fps_counter") {
     pc::setFpsCounter(on);
+  } else if (key == "motion_blur") {
+    pc::setMotionBlur(value, g_options.headless);
   } else if (pc::isPresentSetting(key)) {
     pc::applyPresentFilter(pc::userSettings());
   } else {
@@ -668,6 +703,7 @@ int main(int argc, char** argv) {
     }
   }
   pc::applyPresentFilter(model);
+  pc::setMotionBlur(model.get("motion_blur"), g_options.headless);
   if (g_options.dumpPresented) {
     aurora_set_capture_presented(config.surface.width > 0 ? config.surface.width : config.windowWidth,
                                  config.surface.height > 0 ? config.surface.height : config.windowHeight);
@@ -773,7 +809,8 @@ int main(int argc, char** argv) {
   const bool scripted = pc::scriptedInput() || pc::parityInput();
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse == 1,
                 scripted);
-  pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
+  pc::setAimSensitivity(g_options.aimSensitivity > 0 ? g_options.aimSensitivity : model.number("aim_sensitivity"),
+                        g_options.scopeSensitivity > 0 ? g_options.scopeSensitivity : model.number("scope_sensitivity"));
   pc::initMenuMouse(g_options.headless ? nullptr : info.window, scripted);
   pc::initPauseSettings(scripted);
   pc::initQuitGame(scripted);
@@ -837,6 +874,9 @@ int main(int argc, char** argv) {
   pcGXSetCopyHook(onDisplayCopy);
   pumpEvents();
   beginFrame();
+  if (pc::firstStartWanted(g_options.headless || g_options.lockstep || scripted)) {
+    runFirstStart();
+  }
   pc::setRestartInPlace(g_options.restartInPlace);
   pc::setRebootHost(rebootFirst, rebootHost);
   quit(pc::runGame(pcGameMain));

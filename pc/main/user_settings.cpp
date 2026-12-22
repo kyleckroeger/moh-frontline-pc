@@ -68,6 +68,11 @@ std::vector<SettingInfo> makeInfos() {
        .help = "Above 60 frames a second, draw soldiers, vehicles and props moving smoothly between the game's "
                "updates (up to 16.7 ms late). Off: they move 60 times a second.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on", .restart = true});
+  add({.key = "motion_blur", .section = "Video", .label = "Motion blur",
+       .help = "Blurs the view as it turns or moves, as a film camera would; the same at any frame rate. The weapon "
+               "in hand and the HUD stay sharp.",
+       .type = SettingType::Choice, .choices = {{"off", "Off"}, {"low", "Low"}, {"high", "High"}},
+       .fallback = "off"});
   add({.key = "fps_counter", .section = "Video", .label = "Show frame rate",
        .help = "Frames a second, in the top right corner.", .type = SettingType::Toggle, .choices = kOnOff,
        .fallback = "on"});
@@ -122,18 +127,18 @@ std::vector<SettingInfo> makeInfos() {
   add({.key = "master_volume", .section = "Sound", .label = "Master volume",
        .help = "All of the sound, after the game's mix: the effects and music volumes above are the game's own, "
                "and this turns the result down. The PC's own setting; the game's menus don't have it.",
-       .type = SettingType::Number, .min = 0, .max = 100, .step = 1, .fallback = "100"});
+       .type = SettingType::Number, .min = 0, .max = 100, .step = 1, .fallback = "25"});
   // Controls
   add({.key = "mouse_sensitivity", .section = "Controls", .label = "Mouse sensitivity",
        .help = "0.022 degrees a count for each unit, as in Quake and Source games, so the same number turns the same.",
-       .type = SettingType::Number, .min = 0.1, .max = 20, .step = 0.05, .fallback = "2.5"});
+       .type = SettingType::Number, .min = 0.1, .max = 20, .step = 0.05, .fallback = "1.5"});
   add({.key = "aim_sensitivity", .section = "Controls", .label = "Aim sensitivity",
        .help = "How far the mouse turns while aiming, times its turn when not aiming: 1x turns the same. The game "
                "slows aiming for the controller's stick, not for the mouse.",
-       .type = SettingType::Number, .min = 0.05, .max = 2, .step = 0.05, .fallback = "1", .suffix = "x"});
+       .type = SettingType::Number, .min = 0.05, .max = 2, .step = 0.05, .fallback = "0.75", .suffix = "x"});
   add({.key = "scope_sensitivity", .section = "Controls", .label = "Scope sensitivity",
        .help = "The same through a sniper scope, at any zoom: 1x turns as far as when not aiming.",
-       .type = SettingType::Number, .min = 0.05, .max = 2, .step = 0.05, .fallback = "1", .suffix = "x"});
+       .type = SettingType::Number, .min = 0.05, .max = 2, .step = 0.05, .fallback = "0.75", .suffix = "x"});
   add({.key = "invert_mouse", .section = "Controls", .label = "Invert mouse",
        .help = "Moving the mouse forward looks down. The PC's own setting, for the mouse alone. The game's own "
                "Invert look (its Options, controller settings) turns the controller's look and the mouse over "
@@ -148,8 +153,9 @@ std::vector<SettingInfo> makeInfos() {
   // settings.ini's keyboard_layout: lean (the Lean keys layout, removed) is read as classic (main.cpp moves its keys
   // back).
   add({.key = "keyboard_layout", .section = "Layout", .label = "Lean",
-       .help = "What strafing while aiming does. Lean (classic): as on the GameCube, it leans round a corner, the "
-               "player held where aiming began. No lean: it steps, as when not aiming, and nothing leans.",
+       .help = "What moving while aiming does. Lean (classic): as on the GameCube, strafing leans round a corner, the "
+               "player held where aiming began. No lean: you walk forward, back and to the sides as when not "
+               "aiming, and nothing leans.",
        .type = SettingType::Choice, .choices = {{"classic", "Lean (classic)"}, {"nolean", "No lean"}},
        .fallback = "classic"});
   add({.key = "crouch_mode", .section = "Layout", .label = "Crouch",
@@ -400,6 +406,27 @@ bool SettingsModel::anyRestartNeeded() const {
     }
   }
   return false;
+}
+
+bool experienceChosen(const Settings& ini) {
+  const std::string value = ini.get("experience");
+  return value == "modern" || value == "classic";
+}
+
+const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience) {
+  static const std::vector<std::pair<const char*, const char*>> modern = {
+      {"preset", "modern"}, {"hud", "edges"}, {"crouch_mode", "hold"}, {"keyboard_layout", "nolean"}};
+  static const std::vector<std::pair<const char*, const char*>> classic = {
+      {"preset", "gamecube"}, {"hud", "center"}, {"crouch_mode", "toggle"}, {"keyboard_layout", "classic"}};
+  return experience == Experience::Modern ? modern : classic;
+}
+
+void chooseExperience(SettingsModel& model, Settings& ini, Experience experience) {
+  for (const auto& [key, value] : experienceSettings(experience)) {
+    model.set(key, value);
+  }
+  ini.set("experience", experience == Experience::Modern ? "modern" : "classic");
+  ini.save();
 }
 
 SettingsModel& userSettings() {

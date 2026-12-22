@@ -42,6 +42,9 @@ import pipeline_seed  # noqa: E402
 import trace_compare  # noqa: E402
 from level_smoke import CRASH, STALL, windows_path, kill_leftovers  # noqa: E402
 
+# The mouse turns the recordings were made with, whatever settings.ini defaults to now.
+PINNED_MOUSE = ["--mouse-sensitivity", "2.5", "--aim-sensitivity", "1", "--scope-sensitivity", "1"]
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIGESTS = os.path.join(ROOT, "tests", "parity")
 EXPECTED = os.path.join(DIGESTS, "expected.txt")
@@ -294,7 +297,7 @@ def run_route(args, route, run, schedule_path, frames):
     shutil.copy(script_path(args, route), os.path.join(run, "route.txt"))
     shutil.copy(schedule_path, os.path.join(run, "schedule.txt"))
     run_win = windows_path(run)
-    cmd = [args.exe, "--headless", "--lockstep", "--user", run_win + "\\user", "--exit-after", str(frames),
+    cmd = [args.exe, "--headless", "--lockstep", *PINNED_MOUSE, "--user", run_win + "\\user", "--exit-after", str(frames),
            "--input-script", run_win + "\\route.txt", "--trace", run_win + "\\trace.txt",
            "--dvd-schedule", run_win + "\\schedule.txt"]
     if level:

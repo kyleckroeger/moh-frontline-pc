@@ -104,6 +104,7 @@ SETTINGS = {
     "vsync": ["on", "off", "1", "maybe"],
     "fps": ["display", "60", "120", "144", "240", "360", "max", "30", "1000", "0", "29", "1001", "-5", "abc"],
     "smooth_motion": ["on", "off"],
+    "motion_blur": ["off", "low", "high", "medium"],
     "msaa": ["1", "4", "off", "2", "8"],
     "aniso": ["1", "2", "4", "8", "16", "3", "off"],
     "backend": ["auto", "d3d12", "vulkan", "metal"],

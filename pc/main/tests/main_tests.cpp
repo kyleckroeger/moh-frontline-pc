@@ -119,7 +119,7 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("crouch_mode", "press"), std::string());
   CHECK_EQ(std::string(SettingsModel::info("crouch_mode")->fallback), std::string("toggle"));
   CHECK_EQ(norm("scope_sensitivity", "2.5"), std::string());
-  CHECK_EQ(std::string(SettingsModel::info("scope_sensitivity")->fallback), std::string("1"));
+  CHECK_EQ(std::string(SettingsModel::info("scope_sensitivity")->fallback), std::string("0.75"));
   CHECK_EQ(norm("master_volume", "40"), std::string("40"));
   CHECK_EQ(norm("master_volume", "101"), std::string());
   CHECK_EQ(norm("resolution", "900"), std::string("900"));
@@ -167,6 +167,10 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("sharpen", "0.5"), std::string("0.5"));
   CHECK_EQ(norm("look_strength", "50"), std::string("50"));
   CHECK_EQ(norm("preset", "custom"), std::string());  // shown, never chosen
+  CHECK_EQ(norm("motion_blur", "high"), std::string("high"));
+  CHECK_EQ(norm("motion_blur", "medium"), std::string());
+  CHECK_EQ(std::string(SettingsModel::info("motion_blur")->fallback), std::string("off"));  // off by default
+  CHECK(!SettingsModel::info("motion_blur")->restart);  // applied at once
 }
 
 TEST_NAMED(settings_presets, "settings.presets_set_and_show") {
@@ -208,6 +212,39 @@ TEST_NAMED(settings_presets, "settings.presets_set_and_show") {
   model.resetAll();
   CHECK_EQ(model.get("preset"), std::string("modern"));
   CHECK_EQ(model.get("look"), std::string("off"));
+}
+
+// The first start asks until a choice is made, once: the choice sets its settings and is kept in settings.ini.
+TEST_NAMED(settings_first_start, "settings.first_start_asks_once_and_sets_the_choice") {
+  for (const pc::Experience experience : {pc::Experience::Modern, pc::Experience::Classic}) {
+    const bool modern = experience == pc::Experience::Modern;
+    const std::filesystem::path dir = freshDir(modern ? "first_start_modern" : "first_start_classic");
+    {
+      pc::Settings ini;
+      ini.load(dir / "settings.ini");
+      pc::SettingsModel model;
+      model.load(&ini);
+      CHECK(!pc::experienceChosen(ini));  // a first start: asked
+      CHECK_EQ(model.get("crouch_mode"), std::string("toggle"));  // the defaults until then
+      CHECK_EQ(model.get("keyboard_layout"), std::string("classic"));
+      pc::chooseExperience(model, ini, experience);
+      CHECK(pc::experienceChosen(ini));
+    }
+    pc::Settings ini;
+    ini.load(dir / "settings.ini");  // the next start: not asked again, the choice's settings kept
+    CHECK(pc::experienceChosen(ini));
+    CHECK_EQ(ini.get("experience"), std::string(modern ? "modern" : "classic"));
+    pc::SettingsModel model;
+    model.load(&ini);
+    CHECK_EQ(model.get("preset"), std::string(modern ? "modern" : "gamecube"));
+    CHECK_EQ(model.get("msaa"), std::string(modern ? "4" : "1"));
+    CHECK_EQ(model.get("smooth_motion"), std::string(modern ? "on" : "off"));
+    CHECK_EQ(model.get("aspect"), std::string(modern ? "fill" : "original"));
+    CHECK_EQ(model.get("fps_counter"), std::string(modern ? "on" : "off"));
+    CHECK_EQ(model.get("hud"), std::string(modern ? "edges" : "center"));
+    CHECK_EQ(model.get("crouch_mode"), std::string(modern ? "hold" : "toggle"));
+    CHECK_EQ(model.get("keyboard_layout"), std::string(modern ? "nolean" : "classic"));
+  }
 }
 
 TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
@@ -260,7 +297,7 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   CHECK(readFile(dir / "settings.ini").rfind("# kept\n", 0) == 0);  // comments stay
 
   next.resetAll();
-  CHECK_EQ(next.get("mouse_sensitivity"), std::string("2.5"));
+  CHECK_EQ(next.get("mouse_sensitivity"), std::string("1.5"));
   CHECK_EQ(next.get("backend"), std::string("auto"));
 }
 

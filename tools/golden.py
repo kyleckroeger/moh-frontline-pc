@@ -40,6 +40,9 @@ import sys
 import threading
 import time
 
+# The mouse turns the recordings were made with, whatever settings.ini defaults to now.
+PINNED_MOUSE = ["--mouse-sensitivity", "2.5", "--aim-sensitivity", "1", "--scope-sensitivity", "1"]
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_smoke  # noqa: E402
 import pipeline_seed  # noqa: E402
@@ -244,7 +247,7 @@ def run_level(args, exe, level, run, frames, extra=(), stop=None, script=None):
     else:
         os.makedirs(os.path.join(run, "user"))
     run_win = windows_path(run)
-    cmd = [exe, "--headless", "--lockstep", "--user", run_win + "\\user", "--level", level, "--exit-after",
+    cmd = [exe, "--headless", "--lockstep", *PINNED_MOUSE, "--user", run_win + "\\user", "--level", level, "--exit-after",
            str(stop or frames), "--fingerprint", run_win + "\\fp.txt", "--press", script or golden_script(level, frames)]
     cmd += list(extra)
     cmd.append(args.disc)
