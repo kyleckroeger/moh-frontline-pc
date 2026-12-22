@@ -16,6 +16,8 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <dxgi1_4.h>
+#include <psapi.h>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;  // the linker's: the program's first byte
 
@@ -86,6 +88,43 @@ void capture() {
   std::fegetenv(&g_fenv);
 }
 
+// What the process holds, for the log (tools/restart_soak.py checks it stays flat across restarts): its private
+// bytes, its handles, and the graphics memory it uses (DXGI's count for this process, every adapter).
+void logUsage(int restarts) {
+  PROCESS_MEMORY_COUNTERS_EX memory{};
+  memory.cb = sizeof memory;
+  GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory);
+  DWORD handles = 0;
+  GetProcessHandleCount(GetCurrentProcess(), &handles);
+  unsigned long long gpu = 0;
+  static auto* create = [] {
+    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+    return dxgi != nullptr ? reinterpret_cast<HRESULT(WINAPI*)(REFIID, void**)>(
+                                 reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1")))
+                           : nullptr;
+  }();
+  IDXGIFactory1* factory = nullptr;
+  if (create != nullptr && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+      IDXGIAdapter3* adapter3 = nullptr;
+      if (SUCCEEDED(adapter->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter3)))) {
+        for (const auto group : {DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL}) {
+          DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+          if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, group, &info))) {
+            gpu += info.CurrentUsage;
+          }
+        }
+        adapter3->Release();
+      }
+      adapter->Release();
+    }
+    factory->Release();
+  }
+  std::fprintf(stderr, "restart in place %d: private %llu bytes, %lu handles, graphics memory %llu bytes\n", restarts,
+               static_cast<unsigned long long>(memory.PrivateUsage), static_cast<unsigned long>(handles), gpu);
+}
+
 void reboot() {
   const auto start = std::chrono::steady_clock::now();
   if (g_rebootFirst != nullptr) {
@@ -116,6 +155,7 @@ void reboot() {
   ++g_restarts;
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
   std::fprintf(stderr, "restart in place %d: the game's program starts again (%.1f ms)\n", g_restarts, ms);
+  logUsage(g_restarts);
 }
 
 void CALLBACK gameFiber(void*) {

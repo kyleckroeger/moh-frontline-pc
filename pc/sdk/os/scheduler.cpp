@@ -55,6 +55,8 @@ namespace {
 
 thread_local Thread* tlsSelf = nullptr;  // the game thread this host thread runs
 thread_local int tlsHandler = 0;         // this host thread is running a handler
+// Where an abandoned game thread's host thread goes to end (trampoline): __builtin_setjmp's buffer.
+thread_local void* tlsExit[5];
 
 constexpr s32 kDefaultPriority = 16;
 
@@ -129,7 +131,12 @@ void select(System& s, bool yield) {
   }
   if (!next->started) {
     next->started = true;
-    std::thread(trampoline, next).detach();
+    next->hostThread = CreateThread(
+        nullptr, 0, [](void* t) -> DWORD { trampoline(static_cast<Thread*>(t)); return 0; }, next, 0, nullptr);
+    if (next->hostThread == nullptr) {
+      fatal("can't start a host thread for game thread %p (error %lu)", static_cast<void*>(next->handle),
+            GetLastError());
+    }
   } else {
     next->cv.notify_all();
   }
@@ -165,12 +172,15 @@ void idle(System& s, Lock& lk) {
 }
 
 // A thread the program's restart left behind (pcOSReboot): its host thread ends here, mid-call, without going back
-// into game code. Nothing on its stack needs unwinding: the OS's lock is let go first.
+// into game code. It jumps back to its trampoline, which returns, so the host thread ends as any other does, with
+// its thread-locals' destructors run. The frames jumped over are game code and OS calls waiting on the lock, which
+// is let go first; none holds anything else to free.
 void checkAbandoned(Lock& lk, Thread* self) {
   if (self != nullptr && self->abandoned) {
     tlsSelf = nullptr;
+    tlsHandler = 0;
     lk.unlock();
-    ExitThread(0);
+    __builtin_longjmp(tlsExit, 1);
   }
 }
 
@@ -211,7 +221,15 @@ void finish(Thread* t, void* val) {
   }
 }
 
+void run(Thread* t);
+
 void trampoline(Thread* t) {
+  if (__builtin_setjmp(tlsExit) == 0) {
+    run(t);
+  }
+}
+
+__attribute__((noinline)) void run(Thread* t) {
   System& s = sys();
   Lock lk(s.lock);
   tlsSelf = t;
@@ -435,6 +453,7 @@ void waitIdle(Lock& lk, Thread* self, Done done, std::chrono::steady_clock::time
       lk.lock();
     }
   }
+  checkAbandoned(lk, self);  // woken by the restart, whether or not `done` came too
 }
 }  // namespace
 
@@ -530,6 +549,43 @@ extern "C" void pcOSSafePoint(void) {
 }
 
 
+namespace {
+
+// Frees the retired threads whose host threads have ended, or never started, waiting up to `wait` ms for each that
+// hasn't (with the lock let go meanwhile). A host thread still running after that is logged and kept for next time.
+void freeRetired(System& s, Lock& lk, DWORD wait) {
+  std::vector<std::unique_ptr<Thread>> retired = std::move(s.retired);
+  s.retired.clear();
+  if (wait != 0) {
+    lk.unlock();
+  }
+  std::vector<std::unique_ptr<Thread>> running;
+  for (auto& t : retired) {
+    if (t->hostThread == nullptr) {
+      continue;
+    }
+    if (WaitForSingleObject(t->hostThread, wait) != WAIT_OBJECT_0) {
+      if (wait != 0) {
+        std::fprintf(stderr, "os: the host thread of game thread %p (priority %d) hasn't ended after %lu ms\n",
+                     static_cast<void*>(t->handle), static_cast<int>(t->base), static_cast<unsigned long>(wait));
+      }
+      running.push_back(std::move(t));
+      continue;
+    }
+    CloseHandle(t->hostThread);
+    t->hostThread = nullptr;
+  }
+  if (wait != 0) {
+    lk.lock();
+  }
+  retired.clear();  // with the lock: a Thread's destructor doesn't take it, but its queues name others
+  for (auto& t : running) {
+    s.retired.push_back(std::move(t));
+  }
+}
+
+}  // namespace
+
 extern "C" BOOL pcOSRebootReady(void) {
   System& s = sys();
   Lock lk(s.lock);
@@ -554,11 +610,18 @@ extern "C" void pcOSReboot(void) {
       ++it;
       continue;
     }
-    t->abandoned = true;
-    t->cv.notify_all();
     s.retired.push_back(std::move(it->second));
     it = s.threads.erase(it);
   }
+  for (auto& t : s.retired) {  // with those replaced earlier, which may be parked
+    t->abandoned = true;
+    t->cv.notify_all();
+  }
+  // Each ends its host thread before anything else changes. Until then none runs game code: main() holds the baton.
+  const size_t left = s.retired.size();
+  freeRetired(s, lk, 5000);
+  std::fprintf(stderr, "os: %zu threads of the program before freed, %zu still running\n", left - s.retired.size(),
+               s.retired.size());
   for (WaitQueue& q : s.run) {
     q.threads.clear();
   }
@@ -693,6 +756,7 @@ extern "C" BOOL OSCreateThread(OSThread* thread, void* (*func)(void*), void* par
     }
     s.retired.push_back(std::move(it->second));
     it->second = std::move(t);
+    freeRetired(s, lk, 0);
   } else {
     s.threads.emplace(thread, std::move(t));
   }

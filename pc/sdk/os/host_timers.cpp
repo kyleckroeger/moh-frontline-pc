@@ -24,16 +24,20 @@ namespace pc::os {
 
 namespace {
 
-// This thread's timer for timed waits.
+// This thread's timer for timed waits, closed when the thread ends.
 HANDLE threadTimer() {
-  thread_local HANDLE timer = [] {
-    HANDLE t = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-    if (t == nullptr) {  // before Windows 10 1803: as precise as the timer period
-      t = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
-    }
-    return t;
-  }();
-  return timer;
+  struct Timer {
+    HANDLE handle = [] {
+      HANDLE t = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+      if (t == nullptr) {  // before Windows 10 1803: as precise as the timer period
+        t = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+      }
+      return t;
+    }();
+    ~Timer() { CloseHandle(handle); }
+  };
+  thread_local Timer timer;
+  return timer.handle;
 }
 
 constexpr std::chrono::nanoseconds kTick = std::chrono::microseconds(500);

@@ -219,6 +219,9 @@ void onFrame(void*, BOOL black) {
     }
     *static_cast<volatile int*>(nullptr) = 1;
   }
+  if (g_options.restartEvery > 0 && g_frames % g_options.restartEvery == 0) {
+    pc::requestLevelSelect(g_options.restartLevelPick);
+  }
   if (g_frames == g_focusCheckAt) {
     std::fprintf(stderr, "frame %d: the keyboard is with %s\n", g_frames, foreground().c_str());
   }

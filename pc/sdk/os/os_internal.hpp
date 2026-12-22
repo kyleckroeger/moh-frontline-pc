@@ -89,6 +89,7 @@ struct Thread {
   WaitQueue joiners;
   bool irqEnabled = true;  // its interrupt-enable flag (MSR[EE]) while switched out
   bool started = false;    // host thread created
+  void* hostThread = nullptr;  // its handle, closed once the host thread has ended (freeRetired)
   unsigned long hostId = 0;  // the host thread's id, once it runs (lockstep's stall report)
   bool abandoned = false;    // the program started again (pcOSReboot): its host thread ends when it wakes
   Wakeup cv;
@@ -113,7 +114,8 @@ struct System {
   int inHandler = 0;          // an interrupt handler is running
   WaitQueue run[OS_PRIORITY_MAX + 1];
   std::unordered_map<OSThread*, std::unique_ptr<Thread>> threads;
-  std::vector<std::unique_ptr<Thread>> retired;  // replaced, but a parked host thread may still wait on it
+  // Replaced or left behind by a restart, until its host thread has ended (freeRetired).
+  std::vector<std::unique_ptr<Thread>> retired;
   std::unordered_map<OSThreadQueue*, WaitQueue> queues;
   std::unordered_map<OSMutex*, Mutex> mutexes;
   std::deque<Pending> pending;

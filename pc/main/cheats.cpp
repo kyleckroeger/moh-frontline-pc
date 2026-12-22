@@ -198,6 +198,8 @@ void drawCheatsPage() {
   }
 }
 
+void requestLevelSelect(int n) { g_levelWanted = n; }
+
 }  // namespace pc
 
 extern "C" {

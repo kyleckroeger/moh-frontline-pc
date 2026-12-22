@@ -31,8 +31,8 @@ void maxIndices(const u8* p, unsigned int vertices, u32 (&max)[4]) {
 }  // namespace
 
 namespace {
-// By owner. Never destroyed, nor are the maps pcGXReboot leaves: their elements never move, and the GPU's last frame
-// may still use them.
+// By owner. Their elements never move: the game's objects point at them. Never destroyed (the game's threads may
+// still use them at exit); pcGXReboot empties them.
 auto* g_textures = new std::unordered_map<const void*, GxTexture>;
 auto* g_handles = new std::unordered_map<const void*, unsigned int>;
 }  // namespace
@@ -54,6 +54,7 @@ struct Objects {
   size_t bytes;
 };
 std::vector<Objects> g_objects(1);  // handle 0 is null
+std::vector<void*> g_replaced;      // objects' memory replaced by bigger: freed by pcGXReboot
 }  // namespace
 
 unsigned int gxNewObjects(const void* owner, size_t bytes) {
@@ -64,7 +65,10 @@ unsigned int gxNewObjects(const void* owner, size_t bytes) {
   }
   Objects& objects = g_objects[it->second];
   if (objects.bytes < bytes || objects.memory == nullptr) {
-    // The old memory stays: render lists may still link to objects in it.
+    // The old memory stays until the program starts again: render lists may still link to objects in it.
+    if (objects.memory != nullptr) {
+      g_replaced.push_back(objects.memory);
+    }
     objects.memory = std::malloc(std::max<size_t>(bytes, 1));
     objects.bytes = bytes;
   }
@@ -77,11 +81,21 @@ void* gxObjects(unsigned int handle) { return g_objects[handle].memory; }
 }  // namespace pc
 
 // pc/reboot.h: the handles start from 1 again, as in a new process (the game keeps them in its memory). What the
-// program before had is left, not freed.
+// program before had is freed: its memory is about to be put back as it was at start-up, so nothing in it points at
+// these any more, and Aurora has drained the GX FIFO (aurora_reboot_gx), so nothing still to be drawn reads them.
+// The texture objects aren't destroyed: aurora_reboot_gx dropped Aurora's textures for them and starts their ids
+// again, so destroying them now would drop the new program's.
 extern "C" void pcGXReboot(void) {
-  pc::g_textures = new std::unordered_map<const void*, pc::GxTexture>;
-  pc::g_handles = new std::unordered_map<const void*, unsigned int>;
+  pc::g_textures->clear();
+  pc::g_handles->clear();
+  for (const pc::Objects& objects : pc::g_objects) {
+    std::free(objects.memory);
+  }
   pc::g_objects.assign(1, {});
+  for (void* memory : pc::g_replaced) {
+    std::free(memory);
+  }
+  pc::g_replaced.clear();
 }
 
 namespace pc {

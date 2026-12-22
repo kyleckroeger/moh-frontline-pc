@@ -15,6 +15,9 @@ unsigned cheatFlags();
 // The switches carried over from the process before (restart.cpp), at start-up.
 void restoreCheatFlags(unsigned flags);
 
+// The level select's Start, as if clicked (--restart-every): level n (1-19) starts at the game's next safe point.
+void requestLevelSelect(int n);
+
 // An in-place restart (inplace_restart.hpp): requests for the game that was (ammo, health, putting values back, a
 // level to start) and the page's confirmation and message about it are dropped, as a new process has none. The
 // cheats on stay, as the restart block's trailer carries them to a new process; so does the level picked.
