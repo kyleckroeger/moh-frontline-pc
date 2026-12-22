@@ -231,4 +231,123 @@ bool layoutPage(const Image& page, const std::vector<CardRow>& rows, const std::
   return true;
 }
 
+bool cutKey(const Image& picture, float cx, float cy, Image* key, uint8_t label[3], float* face) {
+  const auto lum = [&](int x, int y) {
+    const uint8_t* p = at(picture, x, y);
+    return (p[0] + p[1] + p[2]) / 3;
+  };
+  // The rim: the bright pixels 10 to 19 pixels out, its bounds giving the centre and radius (twice, from the better
+  // centre the second time). The letter lies inside 10.
+  float radius = 0.0f;
+  for (int pass = 0; pass < 2; ++pass) {
+    int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1;
+    for (int y = static_cast<int>(cy) - 20; y <= static_cast<int>(cy) + 20; ++y) {
+      for (int x = static_cast<int>(cx) - 20; x <= static_cast<int>(cx) + 20; ++x) {
+        if (x < 0 || y < 0 || x >= picture.width || y >= picture.height) {
+          continue;
+        }
+        const float d = std::hypot(x + 0.5f - cx, y + 0.5f - cy);
+        if (d >= 10.0f && d <= 19.0f && lum(x, y) > 100) {
+          x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        }
+      }
+    }
+    if (x1 < 0 || x1 - x0 < 20 || y1 - y0 < 20) {
+      return false;
+    }
+    cx = (x0 + x1 + 1) * 0.5f;
+    cy = (y0 + y1 + 1) * 0.5f;
+    radius = (x1 - x0 + 1 + y1 - y0 + 1) * 0.25f;
+  }
+  const float outer = radius + 0.8f;  // the rim's soft outer edge
+  const float inner = radius - 3.2f;  // the face, inside the rim
+  // The face's colour: its pixels' median; the letter is what differs from it.
+  std::vector<int> faceLums;
+  for (int y = static_cast<int>(cy - inner); y <= static_cast<int>(cy + inner); ++y) {
+    for (int x = static_cast<int>(cx - inner); x <= static_cast<int>(cx + inner); ++x) {
+      if (std::hypot(x + 0.5f - cx, y + 0.5f - cy) < inner) {
+        faceLums.push_back(lum(x, y));
+      }
+    }
+  }
+  if (faceLums.empty()) {
+    return false;
+  }
+  std::nth_element(faceLums.begin(), faceLums.begin() + faceLums.size() / 2, faceLums.end());
+  const int median = faceLums[faceLums.size() / 2];
+  double faceSum[3]{}, inkSum[3]{};
+  int faceCount = 0, inkCount = 0;
+  int inkMost = 0;
+  for (int y = static_cast<int>(cy - inner); y <= static_cast<int>(cy + inner); ++y) {
+    for (int x = static_cast<int>(cx - inner); x <= static_cast<int>(cx + inner); ++x) {
+      if (std::hypot(x + 0.5f - cx, y + 0.5f - cy) < inner) {
+        inkMost = std::max(inkMost, std::abs(lum(x, y) - median));
+      }
+    }
+  }
+  for (int y = static_cast<int>(cy - inner); y <= static_cast<int>(cy + inner); ++y) {
+    for (int x = static_cast<int>(cx - inner); x <= static_cast<int>(cx + inner); ++x) {
+      if (std::hypot(x + 0.5f - cx, y + 0.5f - cy) >= inner) {
+        continue;
+      }
+      const uint8_t* p = at(picture, x, y);
+      const int off = std::abs(lum(x, y) - median);
+      if (off < 22) {
+        for (int k = 0; k < 3; ++k) faceSum[k] += p[k];
+        ++faceCount;
+      } else if (off > inkMost * 3 / 4) {  // the letter's solid strokes, not their edges
+        for (int k = 0; k < 3; ++k) inkSum[k] += p[k];
+        ++inkCount;
+      }
+    }
+  }
+  if (faceCount == 0) {
+    return false;
+  }
+  for (int k = 0; k < 3; ++k) {
+    label[k] = static_cast<uint8_t>(inkCount ? inkSum[k] / inkCount : (median > 128 ? 24 : 220));
+  }
+  const int size = static_cast<int>(std::ceil(outer)) * 2 + 2;
+  const float left = cx - size * 0.5f, top = cy - size * 0.5f;
+  key->width = key->height = size;
+  key->rgba.assign(static_cast<size_t>(size) * size * 4, 0);
+  for (int j = 0; j < size; ++j) {
+    for (int i = 0; i < size; ++i) {
+      // The cut is on whole pixels of the picture: the centre's half pixel is kept in the alpha's circle.
+      const int x = static_cast<int>(std::floor(left + i + 0.5f)), y = static_cast<int>(std::floor(top + j + 0.5f));
+      if (x < 0 || y < 0 || x >= picture.width || y >= picture.height) {
+        continue;
+      }
+      const float d = std::hypot(x + 0.5f - cx, y + 0.5f - cy);
+      uint8_t* o = at(*key, i, j);
+      const uint8_t* p = at(picture, x, y);
+      // The face is laid flat in its own colour, the letter and the picture's compression blocks around it gone,
+      // easing into the picture at the rim.
+      const float letter = std::clamp(inner - d, 0.0f, 1.0f);
+      for (int k = 0; k < 3; ++k) {
+        const float flat = static_cast<float>(faceSum[k] / faceCount);
+        o[k] = static_cast<uint8_t>(std::lround(p[k] + (flat - p[k]) * letter));
+      }
+      o[3] = static_cast<uint8_t>(std::lround(std::clamp(outer - d + 0.5f, 0.0f, 1.0f) * 255));
+    }
+  }
+  *face = inner / static_cast<float>(size);
+  return true;
+}
+
+bool gameKeyArt(const Image& saveMaster, const Image& highlighted, keycaps::GameKeyArt* art) {
+  if (saveMaster.width != 640 || saveMaster.height != 448) {
+    return false;
+  }
+  float face = 0.0f;
+  if (!cutKey(saveMaster, 480.0f, 275.0f, &art->key, art->label, &art->face)) {  // the I key
+    return false;
+  }
+  if (highlighted.width > 0 &&
+      !cutKey(highlighted, highlighted.width * 0.5f, highlighted.height * 0.5f, &art->lit, art->litLabel, &face)) {
+    art->lit = {};
+  }
+  return true;
+}
+
 }  // namespace pc::pages

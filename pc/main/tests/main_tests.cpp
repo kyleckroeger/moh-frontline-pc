@@ -1,7 +1,8 @@
 // Tests of the host's own parts that need no game: the settings model, key bindings, button prompt text and the
 // keycap art. pc_main_tests NAME runs one; pc_main_tests --pictures DIR writes the prompt pictures, --page-pictures
 // DIR FILE.gsh... the journal pages and controller layouts as the keyboard shows them, and --typewriter first draws
-// those with typewriter keys.
+// those with typewriter keys, --game-keys SAVE_MASTER.gsh I_HL.gsh with the game's own keys cut from the disc's
+// name-entry screen.
 #include "../bindings.hpp"
 #include "../keycaps.hpp"
 #include "../prompts.hpp"
@@ -16,10 +17,12 @@
 #include <SDL3/SDL_mouse.h>
 
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <sstream>
 #include <string>
@@ -459,6 +462,32 @@ TEST_NAMED(screen_skip, "screen_skip.presses_a_through_the_new_game_layout_pick"
   pc::setPromptStyle(pc::PromptStyle::Automatic);
 }
 
+TEST_NAMED(game_key_cut, "prompts.game_key_cut_from_a_picture") {
+  // A key as the name-entry keyboard draws them: a dark face with a light letter, in a bright rim, on dark metal.
+  pc::keycaps::Image picture;
+  picture.width = picture.height = 64;
+  picture.rgba.assign(64u * 64 * 4, 255);
+  for (int y = 0; y < 64; ++y) {
+    for (int x = 0; x < 64; ++x) {
+      const float d = std::hypot(x + 0.5f - 32.0f, y + 0.5f - 32.0f);
+      const bool letter = x >= 30 && x < 34 && y >= 25 && y < 39;
+      const uint8_t v = d >= 12.0f && d < 15.0f ? 200 : letter && d < 10.0f ? 220 : d < 12.0f ? 20 : 30;
+      uint8_t* p = &picture.rgba[(static_cast<size_t>(y) * 64 + x) * 4];
+      p[0] = p[1] = p[2] = v;
+    }
+  }
+  pc::keycaps::Image key;
+  uint8_t label[3];
+  float face = 0.0f;
+  CHECK(pc::pages::cutKey(picture, 31.0f, 33.0f, &key, label, &face));
+  CHECK(key.width == key.height && key.width >= 30 && key.width <= 36);
+  CHECK(key.rgba[3] == 0);  // clear outside the rim
+  const int c = key.width / 2;
+  CHECK(key.rgba[(static_cast<size_t>(c) * key.width + c) * 4] < 40);  // the letter is gone from the face
+  CHECK(label[0] > 180);                                                // and its colour kept for the labels
+  CHECK(face > 0.2f && face < 0.45f);
+}
+
 TEST_NAMED(keycaps_draw, "keycaps.draw_and_encode") {
   const pc::keycaps::Image key = pc::keycaps::drawKey({"Esc", 0, false}, 128, 128);
   CHECK(key.width == 128 && key.height == 128 && key.rgba.size() == 128u * 128 * 4);
@@ -475,6 +504,23 @@ TEST_NAMED(keycaps_draw, "keycaps.draw_and_encode") {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc >= 4 && std::string(argv[1]) == "--game-keys") {  // SAVE_MASTER.gsh I_HL.gsh: the game's own keys
+    const auto read = [](const char* path, pc::keycaps::Image* image) {
+      std::ifstream in(path, std::ios::binary);
+      const std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      return pc::pages::decodeShape(data.data(), data.size(), image);
+    };
+    pc::keycaps::Image master, lit;
+    pc::keycaps::GameKeyArt art;
+    if (!read(argv[2], &master) || !read(argv[3], &lit) || !pc::pages::gameKeyArt(master, lit, &art)) {
+      std::fprintf(stderr, "no game keys in %s and %s\n", argv[2], argv[3]);
+      return 1;
+    }
+    pc::keycaps::setGameKeyArt(art);
+    pc::keycaps::setStyle(pc::keycaps::Style::GameKey);
+    argc -= 3;
+    argv += 3;
+  }
   if (argc >= 2 && std::string(argv[1]) == "--typewriter") {  // the pictures below with typewriter keys
     pc::keycaps::setStyle(pc::keycaps::Style::Typewriter);
     --argc;

@@ -202,7 +202,39 @@ void loadTypeFont() {
   });
 }
 
+// The game keys' label font: the name-entry keyboard's letters are a bold grotesque.
+std::once_flag g_gameOnce;
+std::vector<unsigned char> g_gameData;
+stbtt_fontinfo g_gameFont{};
+bool g_gameOk = false;
+thread_local bool g_gameLabels = false;
+
+void loadGameFont() {
+  std::call_once(g_gameOnce, [] {
+    const char* windir = std::getenv("WINDIR");
+    const std::string fonts = std::string(windir != nullptr ? windir : "C:\\Windows") + "\\Fonts\\";
+    for (const char* name : {"arialbd.ttf", "segoeuib.ttf"}) {
+      std::ifstream file(fonts + name, std::ios::binary);
+      if (!file) {
+        continue;
+      }
+      g_gameData.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+      const int offset = stbtt_GetFontOffsetForIndex(g_gameData.data(), 0);
+      if (offset >= 0 && stbtt_InitFont(&g_gameFont, g_gameData.data(), offset)) {
+        g_gameOk = true;
+        return;
+      }
+    }
+  });
+}
+
 const stbtt_fontinfo& activeFont() {
+  if (g_gameLabels) {
+    loadGameFont();
+    if (g_gameOk) {
+      return g_gameFont;
+    }
+  }
   if (g_typeLabels) {
     loadTypeFont();
     if (g_typeOk) {
@@ -315,10 +347,92 @@ void drawTypewriterKeyIn(Canvas& c, const Face& face, const Rect& box) {
   }
 }
 
+// The game's own key (setGameKeyArt): its picture, scaled to the box's height; a wider box keeps the round ends and
+// repeats the key's middle column between them (a nine-slice across), so nothing is squashed.
+std::mutex g_artLock;
+GameKeyArt g_art;
+
+// Catmull-Rom sampling of straight RGBA, premultiplied while filtering.
+void sampleArt(const Image& art, float x, float y, float out[4]) {
+  const auto weights = [](float t, float w[4]) {
+    const float t2 = t * t, t3 = t2 * t;
+    w[0] = 0.5f * (-t3 + 2 * t2 - t);
+    w[1] = 0.5f * (3 * t3 - 5 * t2 + 2);
+    w[2] = 0.5f * (-3 * t3 + 4 * t2 + t);
+    w[3] = 0.5f * (t3 - t2);
+  };
+  x -= 0.5f;
+  y -= 0.5f;
+  const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+  float wx[4], wy[4];
+  weights(x - x0, wx);
+  weights(y - y0, wy);
+  float sum[4]{};
+  for (int j = 0; j < 4; ++j) {
+    const int yy = std::clamp(y0 - 1 + j, 0, art.height - 1);
+    for (int i = 0; i < 4; ++i) {
+      const int xx = std::clamp(x0 - 1 + i, 0, art.width - 1);
+      const uint8_t* p = &art.rgba[(static_cast<size_t>(yy) * art.width + xx) * 4];
+      const float w = wx[i] * wy[j];
+      const float a = p[3] / 255.0f;
+      sum[0] += p[0] / 255.0f * a * w;
+      sum[1] += p[1] / 255.0f * a * w;
+      sum[2] += p[2] / 255.0f * a * w;
+      sum[3] += a * w;
+    }
+  }
+  const float a = std::clamp(sum[3], 0.0f, 1.0f);
+  for (int k = 0; k < 3; ++k) {
+    out[k] = a > 0.0f ? std::clamp(sum[k] / sum[3], 0.0f, 1.0f) : 0.0f;
+  }
+  out[3] = a;
+}
+
+void drawGameKeyIn(Canvas& c, const Face& face, const Rect& box) {
+  const Image& art = face.lit && !g_art.lit.rgba.empty() ? g_art.lit : g_art.key;
+  const float h = box.y1 - box.y0, w = box.x1 - box.x0;
+  const float scale = h / static_cast<float>(art.height);
+  const float half = h * 0.5f;
+  for (int y = std::max(0, static_cast<int>(box.y0)); y < std::min(c.h, static_cast<int>(std::ceil(box.y1))); ++y) {
+    for (int x = std::max(0, static_cast<int>(box.x0)); x < std::min(c.w, static_cast<int>(std::ceil(box.x1))); ++x) {
+      const float u = x + 0.5f - box.x0, v = y + 0.5f - box.y0;
+      float ax;
+      if (u < half || w <= h) {
+        ax = u / scale + (w < h ? (h - w) * 0.5f / scale : 0.0f);
+      } else if (u > w - half) {
+        ax = art.width - (w - u) / scale;
+      } else {
+        ax = art.width * 0.5f;
+      }
+      float p[4];
+      sampleArt(art, ax, v / scale, p);
+      c.blend(x, y, {p[0], p[1], p[2], 1.0f}, p[3]);
+    }
+  }
+  const uint8_t* ink = face.lit ? g_art.litLabel : g_art.label;
+  const Color color = rgb(ink[0], ink[1], ink[2]);
+  const float face_ = g_art.face * h;  // the face's radius
+  const float inset = half - face_ * 0.92f;
+  const float insetX = w > h * 1.1f ? half - face_ + h * 0.1f : inset;  // a wide key: clear of its round ends
+  const Rect label{box.x0 + insetX, box.y0 + inset, box.x1 - insetX, box.y1 - inset};
+  if (face.arrow != kNoArrow) {
+    fillArrow(c, (label.x0 + label.x1) * 0.5f, (label.y0 + label.y1) * 0.5f, (label.y1 - label.y0) * 0.5f, face.arrow,
+              color);
+  } else {
+    g_gameLabels = true;
+    drawText(c, face.label, label, face.label.size() <= 2 ? 0.52f : 0.42f, color);
+    g_gameLabels = false;
+  }
+}
+
 // One keycap in the box: an outline, the darker skirt below, the face with a rim of light along its top, and the
 // label or arrow.
 void drawKeyIn(Canvas& c, const Face& face, const Rect& box) {
-  if (g_style.load() == Style::Typewriter) {
+  if (g_style.load() == Style::GameKey && !g_art.key.rgba.empty()) {
+    drawGameKeyIn(c, face, box);
+    return;
+  }
+  if (g_style.load() == Style::Typewriter || g_style.load() == Style::GameKey) {
     drawTypewriterKeyIn(c, face, box);
     return;
   }
@@ -468,6 +582,11 @@ void blit(Image& dst, const Image& src, int x, int y, float opacity) {
 }
 
 void setStyle(Style style) { g_style = style; }
+
+void setGameKeyArt(const GameKeyArt& art) {
+  std::lock_guard lock{g_artLock};
+  g_art = art;
+}
 
 Style style() { return g_style.load(); }
 

@@ -19,7 +19,9 @@ struct Image {
 enum Arrow { kNoArrow = -1, kUp = 0, kRight = 1, kDown = 2, kLeft = 3 };
 
 // How keys look: the port's keycaps, or (an alternative to show) typewriter keys like the code entry screen's.
-enum class Style { Keycap, Typewriter };
+// GameKey: the game's own typewriter key (the name-entry keyboard's, from the disc: setGameKeyArt); without the art
+// it draws as Typewriter.
+enum class Style { Keycap, Typewriter, GameKey };
 void setStyle(Style style);
 Style style();
 
@@ -42,6 +44,17 @@ Image drawMouse(int button, int width, int height);
 // A line of text in the menus' caption style (light, with a dark outline unless `outline` is false), as large as the
 // image's height allows, placed across it by `align` (0 left, 0.5 centred, 1 right).
 Image drawCaption(const std::string& text, int width, int height, float align, bool outline = true);
+
+// The game's key picture for Style::GameKey: a round key centred in a square image (clear around it), the same key
+// lit (the highlighted key, optional), the face's radius as a share of the image's height, and the labels' colours.
+struct GameKeyArt {
+  Image key;
+  Image lit;
+  float face = 0.36f;
+  uint8_t label[3] = {220, 220, 214};
+  uint8_t litLabel[3] = {24, 24, 22};
+};
+void setGameKeyArt(const GameKeyArt& art);
 
 // Lays src over dst with its top left at (x, y), scaled in opacity.
 void blit(Image& dst, const Image& src, int x, int y, float opacity = 1.0f);

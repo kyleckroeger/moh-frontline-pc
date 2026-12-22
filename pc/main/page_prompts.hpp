@@ -50,4 +50,14 @@ constexpr int kCardKeyHeight = 52;
 bool layoutPage(const keycaps::Image& page, const std::vector<CardRow>& rows, const std::string& heading,
                 const std::string& footer, keycaps::Image* out);
 
+// One of the game's typewriter keys, cut from a picture: the key centred near (cx, cy) (its rim found from there),
+// its face laid flat in its own colour (the letter gone), clear outside the rim. `label` gets the letter's colour, `face`
+// the face's radius as a share of the cut's height. False if no rim is found there.
+bool cutKey(const keycaps::Image& picture, float cx, float cy, keycaps::Image* key, uint8_t label[3], float* face);
+
+// The game keys for Style::GameKey from the name-entry screen's pictures: Save_master.gsh (the keyboard; its I key,
+// whose letter is the easiest to paint out) and I_HL.gsh (the same key highlighted). False if they aren't the
+// pictures expected.
+bool gameKeyArt(const keycaps::Image& saveMaster, const keycaps::Image& highlighted, keycaps::GameKeyArt* art);
+
 }  // namespace pc::pages
