@@ -29,13 +29,24 @@ std::vector<SettingInfo> makeInfos() {
   std::vector<SettingInfo> list;
   const auto add = [&](SettingInfo info) { list.push_back(std::move(info)); };
   // Video
+  // Not kept in settings.ini: it shows which preset the settings it sets match, else Custom (kPresets).
+  add({.key = "preset", .section = "Video", .label = "Preset",
+       .help = "Sets the picture settings at once. Modern: the sharpest picture, filling the screen, smooth at "
+               "your display's rate. GameCube: as the original drew it: 640x448, 4:3, no anti-aliasing, the "
+               "textures filtered as the game asks, 60 frames a second, softened as the GameCube softened each "
+               "frame. Changing any of them afterwards shows Custom.",
+       .type = SettingType::Choice, .choices = {{"modern", "Modern (recommended)"}, {"gamecube", "GameCube"}},
+       .fallback = "modern"});
   // The labels here are for a 16:9 screen; the overlay names each with the picture's own shape (resolutionLabel).
   add({.key = "resolution", .section = "Video", .label = "Resolution",
-       .help = "How sharp the 3D picture is drawn, then scaled to the window. Native draws at the window's or "
-               "screen's own resolution, the sharpest. 640x448 is the GameCube's own picture.",
+       .help = "How sharp the 3D picture is drawn, then scaled to the window without blurring its pixels. Native "
+               "draws at the window's or screen's own resolution. 640x448 is the GameCube's own picture, and 2x "
+               "to 4x are whole multiples of it. Above the screen's own, the picture is drawn bigger and shrunk "
+               "to fit, smoothing edges (and costing more).",
        .type = SettingType::Choice,
-       .choices = {{"window", "Native (recommended)"}, {"original", "640x448 (original)"}, {"720", "1280x720"},
-                   {"1080", "1920x1080"}, {"1440", "2560x1440"}, {"2160", "3840x2160"}},
+       .choices = {{"window", "Native (recommended)"}, {"original", "640x448 (original)"}, {"896", "2x original"},
+                   {"1344", "3x original"}, {"1792", "4x original"}, {"720", "1280x720"}, {"1080", "1920x1080"},
+                   {"1440", "2560x1440"}, {"2160", "3840x2160"}},
        .fallback = "window", .valid = validHeight});
   add({.key = "fullscreen", .section = "Video", .label = "Full screen",
        .help = "Borderless, on the monitor the window is on. Alt+Enter switches too.", .type = SettingType::Toggle,
@@ -75,6 +86,30 @@ std::vector<SettingInfo> makeInfos() {
                "keeps the game's 4:3 shape with black bars. Never stretched.",
        .type = SettingType::Choice, .choices = {{"fill", "Widescreen"}, {"original", "Original (4:3)"}},
        .fallback = "fill"});
+  add({.key = "deflicker", .section = "Video", .label = "Deflicker filter",
+       .help = "The GameCube's own softening: each frame it copied out blended every line with the ones above and "
+               "below, with the weights the game set, so interlaced TVs didn't flicker. On: softer, as the "
+               "original looked.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
+  add({.key = "sharpen", .section = "Video", .label = "Sharpening",
+       .help = "Brings out detail in the textures, more where they're soft, without haloes round edges. 0 is off.",
+       .type = SettingType::Number, .min = 0, .max = 1, .step = 0.05, .fallback = "0"});
+  add({.key = "brightness", .section = "Video", .label = "Brightness",
+       .help = "Lifts the dark and middle tones (above 1) or deepens them (below 1); black stays black and white "
+               "white. 1 shows the game's own. For dark levels on a dark screen.",
+       .type = SettingType::Number, .min = 0.5, .max = 2, .step = 0.05, .fallback = "1"});
+  add({.key = "look", .section = "Video", .label = "Look",
+       .help = "A look over the whole picture, menus and HUD too. Newsreel: black and white film, with grain, "
+               "flicker, scratches and dust. 1940s print: warm, faded colour. War film: drained colour, hard "
+               "contrast, deep blacks. Vivid: cleaner, richer colour. TV (2002): the GameCube on a TV of its day, "
+               "with scan lines, a soft picture and the deflicker filter. Off: the game's own colours.",
+       .type = SettingType::Choice,
+       .choices = {{"off", "Off (the game's own)"}, {"newsreel", "Newsreel"}, {"sepia", "1940s print"},
+                   {"warfilm", "War film"}, {"vivid", "Vivid"}, {"tv", "TV (2002)"}},
+       .fallback = "off"});
+  add({.key = "look_strength", .section = "Video", .label = "Look strength",
+       .help = "How strongly the look shows, from none to all of it.", .type = SettingType::Number, .min = 0,
+       .max = 100, .step = 5, .suffix = "%%", .fallback = "100"});
   add({.key = "hud", .section = "Video", .label = "HUD placement",
        .help = "With Widescreen on a wider screen: the compass at the left edge and the ammo at the right, or where "
                "they are in the game's 4:3 shape.",
@@ -122,6 +157,23 @@ std::vector<SettingInfo> makeInfos() {
   add({.key = "pause_on_focus_loss", .section = "Game", .label = "Pause when the window loses focus",
        .help = "Alt+Tab or a click on another window opens the game's pause screen.", .type = SettingType::Toggle,
        .choices = kOnOff, .fallback = "on"});
+  return list;
+}
+
+// The presets: the settings each sets. "preset" shows the first whose settings all have its values, else Custom.
+struct Preset {
+  const char* name;
+  std::vector<std::pair<const char*, const char*>> values;
+};
+const std::vector<Preset>& presets() {
+  static const std::vector<Preset> list = {
+      {"modern",
+       {{"resolution", "window"}, {"msaa", "4"}, {"aniso", "16"}, {"aspect", "fill"}, {"fps", "display"},
+        {"smooth_motion", "on"}, {"deflicker", "off"}}},
+      {"gamecube",
+       {{"resolution", "original"}, {"msaa", "1"}, {"aniso", "1"}, {"aspect", "original"}, {"fps", "60"},
+        {"smooth_motion", "off"}, {"deflicker", "on"}}},
+  };
   return list;
 }
 
@@ -220,7 +272,8 @@ void SettingsModel::load(Settings* ini) {
   for (size_t i = 0; i < infos().size(); ++i) {
     const SettingInfo& info = infos()[i];
     Entry& e = m_entries[i];
-    const std::string stored = ini != nullptr ? ini->get(info.key) : std::string();
+    const std::string stored =
+        ini != nullptr && std::string(info.key) != "preset" ? ini->get(info.key) : std::string();
     e.value = stored.empty() ? std::string() : normalize(info, stored);
     if (!stored.empty() && e.value.empty()) {
       std::fprintf(stderr, "settings.ini: %s can't be %s; using %s\n", info.key, stored.c_str(), info.fallback);
@@ -239,6 +292,15 @@ void SettingsModel::setRunning(const std::string& key, const std::string& value)
 }
 
 std::string SettingsModel::get(const std::string& key) const {
+  if (key == "preset") {
+    for (const Preset& preset : presets()) {
+      if (std::all_of(preset.values.begin(), preset.values.end(),
+                      [&](const auto& kv) { return get(kv.first) == kv.second; })) {
+        return preset.name;
+      }
+    }
+    return "custom";
+  }
   const Entry* e = entry(key);
   if (e != nullptr) {
     return e->value;
@@ -273,6 +335,16 @@ bool SettingsModel::set(const std::string& key, const std::string& value, std::s
     }
     return false;
   }
+  if (key == "preset") {  // sets the preset's settings; nothing of its own to keep
+    for (const Preset& preset : presets()) {
+      if (normal == preset.name) {
+        for (const auto& [k, v] : preset.values) {
+          set(k, v);
+        }
+      }
+    }
+    return true;
+  }
   const bool changed = normal != e->value;
   e->value = normal;
   if (m_ini != nullptr) {
@@ -296,7 +368,7 @@ bool SettingsModel::set(const std::string& key, const std::string& value, std::s
 
 void SettingsModel::resetAll() {
   for (const SettingInfo& i : infos()) {
-    if (i.enabled) {
+    if (i.enabled && std::string(i.key) != "preset") {
       set(i.key, i.fallback);
     }
   }
@@ -344,8 +416,13 @@ std::string resolutionLabel(const std::string& value, double displayAspect, bool
   }
   // The GameCube draws 640x448 and shows it as 4:3: in that shape the original is named by its own width.
   const bool fourByThree = std::fabs(aspect - 4.0 / 3.0) < 0.005;
-  const long width = original && fourByThree ? 640 : std::lround(static_cast<double>(height) * aspect);
-  return std::to_string(width) + "x" + std::to_string(height) + (original ? " (original)" : "");
+  const long multiple = height % 448 == 0 ? height / 448 : 0;  // a whole multiple of the original's 448 lines
+  const long width = multiple > 0 && fourByThree ? 640 * multiple : std::lround(static_cast<double>(height) * aspect);
+  const std::string size = std::to_string(width) + "x" + std::to_string(height);
+  if (original || multiple == 1) {
+    return size + " (original)";
+  }
+  return multiple > 1 ? size + " (" + std::to_string(multiple) + "x original)" : size;
 }
 
 }  // namespace pc

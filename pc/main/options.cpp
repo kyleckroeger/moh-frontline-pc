@@ -177,6 +177,9 @@ first run (README: Controls).
   --ui-dump DIR      for tests: draw the settings overlay (F1) in software over the frames --dump-frames
                      writes, into DIR as ui_FRAME.png at 1920x1080 (or --window-size's size), so it can
                      be tested with --headless
+  --dump-presented   for tests: --dump-frames and --picture-updates write the picture as presented to a
+                     window of --window-size's size (scaled, the deflicker filter, sharpening, brightness
+                     and the look applied; without the black bars) instead of the game's frame
   --level L          for tests: skip the intro movies and menus and start campaign level L: 1 to 19 in
                      the order the campaign is played, or MISSION_STAGE as the game numbers them (6_1,
                      D-Day, is first). --level list prints them and exits. A level the game goes on to
@@ -570,6 +573,8 @@ Options parseOptions(int argc, char** argv) {
       }
     } else if (arg == "--ui-dump") {
       o.uiDump = value();
+    } else if (arg == "--dump-presented") {
+      o.dumpPresented = true;
     } else if (arg == "--no-pause-on-focus-loss") {
       o.pauseOnFocusLoss = 0;
     } else if (arg == "--verify-disc") {

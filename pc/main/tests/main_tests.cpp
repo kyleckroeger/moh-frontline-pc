@@ -139,6 +139,55 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(pc::resolutionLabel("1440", 21.0 / 9.0, true), std::string("3360x1440"));
   CHECK_EQ(pc::resolutionLabel("900", 16.0 / 10.0, true), std::string("1440x900"));  // a height settings.ini may hold
   CHECK_EQ(pc::resolutionLabel("original", 4.0 / 3.0, true), std::string("640x448 (original)"));
+  CHECK_EQ(pc::resolutionLabel("896", 4.0 / 3.0, false), std::string("1280x896 (2x original)"));
+  CHECK_EQ(pc::resolutionLabel("1792", wide, false), std::string("2560x1792 (4x original)"));
+  CHECK_EQ(pc::resolutionLabel("1344", wide, true), std::string("2389x1344 (3x original)"));
+  CHECK_EQ(norm("look", "newsreel"), std::string("newsreel"));
+  CHECK_EQ(norm("look", "sepia"), std::string("sepia"));
+  CHECK_EQ(norm("look", "dlss"), std::string());
+  CHECK_EQ(norm("brightness", "1.30"), std::string("1.3"));
+  CHECK_EQ(norm("brightness", "3"), std::string());
+  CHECK_EQ(norm("sharpen", "0.5"), std::string("0.5"));
+  CHECK_EQ(norm("look_strength", "50"), std::string("50"));
+  CHECK_EQ(norm("preset", "custom"), std::string());  // shown, never chosen
+}
+
+TEST_NAMED(settings_presets, "settings.presets_set_and_show") {
+  const std::filesystem::path dir = freshDir("settings_presets");
+  pc::Settings ini;
+  ini.load(dir / "settings.ini");
+  pc::SettingsModel model;
+  model.load(&ini);
+  std::string applied;
+  model.setApplier([&](const std::string& key, const std::string& value) {
+    applied += key + "=" + value + ";";
+    return true;
+  });
+  CHECK_EQ(model.get("preset"), std::string("modern"));  // the defaults
+  CHECK(model.set("preset", "gamecube"));
+  CHECK_EQ(model.get("preset"), std::string("gamecube"));
+  CHECK_EQ(model.get("resolution"), std::string("original"));
+  CHECK_EQ(model.get("msaa"), std::string("1"));
+  CHECK_EQ(model.get("aniso"), std::string("1"));
+  CHECK_EQ(model.get("aspect"), std::string("original"));
+  CHECK_EQ(model.get("fps"), std::string("60"));
+  CHECK_EQ(model.get("smooth_motion"), std::string("off"));
+  CHECK_EQ(model.get("deflicker"), std::string("on"));
+  CHECK(model.restartNeeded("msaa"));  // MSAA, filtering and smooth motion at the next start, as ever
+  CHECK(!model.restartNeeded("preset"));
+  CHECK_EQ(applied, std::string("resolution=original;aspect=original;fps=60;deflicker=on;"));
+  CHECK(model.set("look", "newsreel"));  // not one of the presets' settings
+  CHECK_EQ(model.get("preset"), std::string("gamecube"));
+  CHECK(model.set("msaa", "4"));
+  CHECK_EQ(model.get("preset"), std::string("custom"));
+  CHECK(model.set("preset", "modern"));
+  CHECK_EQ(model.get("preset"), std::string("modern"));
+  CHECK_EQ(model.get("look"), std::string("newsreel"));
+  CHECK(readFile(dir / "settings.ini").find("preset") == std::string::npos);  // derived, never kept
+  CHECK(model.set("preset", "gamecube"));
+  model.resetAll();
+  CHECK_EQ(model.get("preset"), std::string("modern"));
+  CHECK_EQ(model.get("look"), std::string("off"));
 }
 
 TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {

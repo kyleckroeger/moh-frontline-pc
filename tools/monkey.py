@@ -90,7 +90,14 @@ MENU_ACTIONS = ["up", "down", "left", "right", "accept", "back", "start", "x", "
 TABS = ["Video", "Sound", "Controls", "Game", "Nope"]
 # Each setting's values: valid ones, and some it must refuse.
 SETTINGS = {
-    "resolution": ["window", "original", "720", "1080", "1440", "448", "600", "2160", "447", "4321", "x", ""],
+    "preset": ["modern", "gamecube", "custom", "ps2"],
+    "resolution": ["window", "original", "720", "896", "1080", "1344", "1440", "448", "600", "1792", "2160", "447",
+                   "4321", "x", ""],
+    "deflicker": ["on", "off", "maybe"],
+    "sharpen": ["0", "0.5", "1", "1.5", "-0.1", "x"],
+    "brightness": ["0.5", "1", "1.3", "2", "0.4", "2.5", "nan"],
+    "look": ["off", "newsreel", "sepia", "warfilm", "vivid", "tv", "dlss"],
+    "look_strength": ["0", "50", "100", "101", "-5"],
     "vsync": ["on", "off", "1", "maybe"],
     "fps": ["display", "60", "120", "144", "240", "360", "max", "30", "1000", "0", "29", "1001", "-5", "abc"],
     "smooth_motion": ["on", "off"],
