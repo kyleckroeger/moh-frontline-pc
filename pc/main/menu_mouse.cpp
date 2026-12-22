@@ -1571,7 +1571,7 @@ int menuMouseUpdate(int context, const MenuMouseButtons& buttons) {
     return g_pressKey;
   }
   if (pressed[0] && inside && clickSettingsLegend(x, y, context)) {  // the F1 SETTINGS legend's (taken: the game's not)
-    stopSeek("settings");
+    g_clickFor = {};
     return -1;
   }
   if (pressed[0] && inside) {
