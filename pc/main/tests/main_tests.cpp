@@ -4,6 +4,7 @@
 // those with typewriter keys, --game-keys SAVE_MASTER.gsh I_HL.gsh with the game's own keys cut from the disc's
 // name-entry screen.
 #include "../bindings.hpp"
+#include "../name_entry.hpp"
 #include "../keycaps.hpp"
 #include "../prompts.hpp"
 #include "../screen_skip.hpp"
@@ -341,6 +342,37 @@ TEST_NAMED(bindings_layouts, "bindings.layouts_move_default_keys_and_keep_the_pl
   CHECK(!pc::parseKeyboardLayout("sideways", &layout));
   pc::setKeyboardLayout(PC_LAYOUT_CLASSIC, true);
   pc::resetBindings();
+}
+
+// The name entry screens' typewriter: each letter's key, and the control pad reaches every key from every key, by
+// the scripts' own moves.
+TEST_NAMED(name_entry_keys, "name_entry.every_key_reached_as_the_script_moves") {
+  CHECK_EQ(pc::nameKeyOf('Q'), 0);
+  CHECK_EQ(pc::nameKeyOf('a'), 9);
+  CHECK_EQ(pc::nameKeyOf('P'), 19);
+  CHECK_EQ(pc::nameKeyOf('M'), 26);
+  CHECK_EQ(pc::nameKeyOf('1'), -1);
+  CHECK_EQ(pc::nameKeyMove(0, 2), 8);     // Q left wraps to O
+  CHECK_EQ(pc::nameKeyMove(18, 2), 27);   // delete left wraps to SEND
+  CHECK_EQ(pc::nameKeyMove(27, 3), 18);
+  CHECK_EQ(pc::nameKeyMove(0, 0), 18);    // Q up to delete
+  CHECK_EQ(pc::nameKeyMove(26, 1), 8);    // M down to O
+  CHECK_EQ(pc::nameKeyMove(27, 0), 17);   // SEND up to L
+  for (int from = 0; from < pc::kNameKeys; ++from) {
+    for (int to = 0; to < pc::kNameKeys; ++to) {
+      int at = from;
+      int steps = 0;
+      for (; steps < 12; ++steps) {
+        const int key = pc::nameKeyStep(at, to);
+        CHECK(key >= 123 && key <= 128 && key != 127);
+        if (key == 128) {
+          break;
+        }
+        at = pc::nameKeyMove(at, key - 123);
+      }
+      CHECK(at == to && steps < 12);
+    }
+  }
 }
 
 // Two keys an action; left and right Ctrl (Shift, Alt) are one key, as are Enter and the keypad's Enter.

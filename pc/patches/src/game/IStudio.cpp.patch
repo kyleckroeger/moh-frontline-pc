@@ -9,12 +9,22 @@
  }
  
  #include "game/CInputManager.h"
-@@ -60,7 +60,7 @@
+@@ -59,8 +59,17 @@
+ 
  #include "game/IStudio.h"
  
++#include <pc/screen_skip.h>  // PC
++
  void IStudio::iSirenEventProcessFnc() {
 -    float value;
 +    pc::BE<float> value;  // PC: a script slot (UISParam_t)
++    // PC: the current screen and its first control's variables, for typing on the name entry screens (pc/screen_skip.h)
++    if (m_info->currentScreen < m_info->screenCount) {
++        UISScreen_t* screen = &m_info->screens[m_info->currentScreen];
++        pcStudioScreen(this, screen->group, screen->id, (UISControlInfo_t*)screen->controls->entries->control, m_info->modalCount);
++    } else {
++        pcStudioScreen(this, 0xffff, 0xffff, NULL, m_info->modalCount);
++    }
      for (int i = 0; i < 4; i++) {
          if (g_PauseScreenLockedController != -1 && i != g_PauseScreenLockedController)
              continue;

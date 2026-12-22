@@ -12,6 +12,7 @@
 #include "bindings.hpp"
 #include "menu_mouse.hpp"
 #include "parity.hpp"
+#include "name_entry.hpp"
 #include "screen_skip.hpp"
 #include "settings.hpp"
 
@@ -882,6 +883,9 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   std::memset(out, 0, sizeof(*out));
   int axes[4]{};
   bool any = false;
+  // The name entry screens: letters, Backspace and Enter type there (name_entry.cpp), not what they're bound to.
+  bool typing[kInputs]{};
+  const int typed = nameEntryKey(context, now, typing);
   {
     std::lock_guard lock{g_lock};
     if (context != g_context || g_resuppress) {
@@ -913,7 +917,7 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
         active = context == PC_INPUT_PAUSE && held(i, now);
       } else if (!action.play) {
         for (int input : g_bound[i]) {
-          active |= now[input] && !g_suppressed[input] && !pauseKeys[input];
+          active |= now[input] && !g_suppressed[input] && !pauseKeys[input] && !typing[input];
         }
       }
       if (!active) {
@@ -940,8 +944,12 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
     const auto down = [&](int input) { return now[input] && !g_suppressed[input]; };
     mouse = {down(kMouse), down(kMouse + 1), down(kMouse + 3), down(kWheelUp), down(kWheelDown), g_blocked.load()};
   }
-  if (const int key = menuMouseUpdate(context, mouse); key >= 0) {
+  if (const int key = menuMouseUpdate(context, mouse); key >= 0 && typed < 0) {
     out->down[key] = 1;
+    any = true;
+  }
+  if (typed >= 0) {
+    out->down[typed] = 1;
     any = true;
   }
   if (const int key = screenSkipKey(context); key >= 0) {  // screens a keyboard player goes past
