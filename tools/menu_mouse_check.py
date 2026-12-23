@@ -85,6 +85,22 @@ ROUTES = [
         ("check", "PR_Medals.SCR"),
         ("press", "b"), ("wait", 300), ("press", "b"), ("wait", 300),
     ]),
+    # The Bonus screen, from a new player's folder: BALLOWAX on the password typewriter unlocks every cheat, so all
+    # its rows can be pointed at; a click turns the selected one on.
+    ("bonus", [], "bonus", [
+        ("at", 1900), ("press", "start"), ("wait", 300),
+        ("press", "left"), ("press", "left"), ("wait", 100),
+        ("click",),                                   # the desk's Options
+        ("click",),                                   # Password
+        ("wait", 200),
+    ] + [("press", "key=" + letter) for letter in "BALLOWAX"] + [
+        ("press", "key=Enter"), ("wait", 400),        # the green lights, then back to the Options desk
+        ("press", "right"), ("wait", 100),
+        ("click",),                                   # Bonus
+        ("check", "opt_SecretCodes.SCR"),
+        ("click",),                                   # the selected cheat on
+        ("press", "b"), ("wait", 300), ("press", "b"), ("wait", 300),
+    ]),
     # A level's end, from a new player's folder: the after-mission menu, Return to War Room's question, and saving
     # a new file.
     ("save", ["--level", "1", "--end-level", "300"], "save", [

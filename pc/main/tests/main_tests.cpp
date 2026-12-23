@@ -4,6 +4,7 @@
 // those with typewriter keys, --game-keys SAVE_MASTER.gsh I_HL.gsh with the game's own keys cut from the disc's
 // name-entry screen.
 #include "../bindings.hpp"
+#include "../cheat_list.hpp"
 #include "../name_entry.hpp"
 #include "../keycaps.hpp"
 #include "../loading_text.hpp"
@@ -207,6 +208,38 @@ TEST_NAMED(settings_help, "settings.help_is_short_and_per_choice") {
   CHECK(choiceHelp("preset", "gamecube").find("640x448") != std::string::npos);
   CHECK(!choiceHelp("preset", "modern").empty());
   CHECK(choiceHelp("aniso", "16").empty());  // nothing to add to 16x
+}
+
+// The Cheats page's switches: short help as the settings', one switch for each g_cheats flag, and the password of
+// each GameCube secret, which the game checks by its CRC-32 (CShellMenu::CheckIfValidPassword).
+TEST_NAMED(cheats_help, "cheats.one_switch_per_flag_with_short_help") {
+  unsigned bits = 0;
+  int passwords = 0;
+  for (const pc::CheatSwitch& cheat : pc::kCheatSwitches) {
+    const std::string help = cheat.help;
+    CHECK(help.size() <= 130);
+    CHECK(std::count(help.begin(), help.end(), '.') <= 2);
+    CHECK((bits & cheat.bit) == 0);
+    bits |= cheat.bit;
+    const size_t at = help.find("Password: ");
+    if (at != std::string::npos) {
+      // zlib's crc32 of the word, as the game's CCrcModel(32, 0x04c11db7, ~0, reflected, ~0) computes it.
+      unsigned crc = 0xffffffffu;
+      for (size_t i = at + 10; i < help.size() && help[i] != '.'; ++i) {
+        crc ^= static_cast<unsigned char>(help[i]);
+        for (int k = 0; k < 8; ++k) {
+          crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+        }
+      }
+      crc ^= 0xffffffffu;
+      static constexpr unsigned kSecrets[] = {0x8a7e1481, 0x5c3f5629, 0x0412fe17, 0x832b676b, 0x7e6a8cd5,
+                                              0x06a5a920, 0x72c433df, 0x3d8e0f1e, 0x3255c06f};
+      CHECK(std::find(std::begin(kSecrets), std::end(kSecrets), crc) != std::end(kSecrets));
+      ++passwords;
+    }
+  }
+  CHECK_EQ(bits, (PC_CHEAT_INVISIBLE_SOLDIERS << 1) - 1u);
+  CHECK_EQ(passwords, 9);
 }
 
 TEST_NAMED(settings_presets, "settings.presets_set_and_show") {

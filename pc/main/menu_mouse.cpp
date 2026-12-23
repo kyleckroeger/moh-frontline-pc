@@ -838,6 +838,7 @@ Area areaOf(const Frame& frame, const MenuItemDesc& it) {
   switch (it.area) {
   case kMenuAreaDraws:
   case kMenuAreaTexts:
+  case kMenuAreaTextRow:
     for (const Draw& d : frame.draws) {
       if (d.node < 0 || d.color[3] < 8.0f || d.x1 <= d.x0 || !under(frame, d.node, it.control)) {
         continue;
@@ -849,6 +850,9 @@ Area areaOf(const Frame& frame, const MenuItemDesc& it) {
       } else if (d.kind == PC_MENU_POLY && it.area == kMenuAreaDraws) {
         a.add(d.x0, d.y0, d.x1, d.y1);
       }
+    }
+    if (it.area == kMenuAreaTextRow && !a.empty()) {
+      a.x1 = std::max(a.x1, static_cast<float>(it.last));
     }
     break;
   case kMenuAreaDesk:

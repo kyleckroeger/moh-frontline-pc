@@ -17,6 +17,8 @@ enum : uint8_t {
   kMenuAreaLine = 5,   // a text the control itself draws, by its words (a message box's YES and NO)
   kMenuAreaRows = 6,   // row `value` of a scrolling list: the value-th text from the top that controls `control` to
                        // `last` draw (the memory card's files: the controls draw the files round, not the rows)
+  kMenuAreaTextRow = 7,  // the texts the control draws, reaching right to x = `last` (the game's 640 by 448): a row
+                         // whose boxes are in the screen's backdrop (the Bonus screen's ON and OFF)
 };
 
 // A condition on the screen's script variables.
@@ -45,7 +47,7 @@ struct MenuItemDesc {
   int32_t value;      // the selection's value when it is selected
   uint8_t area;       // kMenuArea*
   uint16_t control;   // the control drawing it, or the typewriter's key
-  uint16_t last;      // kMenuAreaRows: the last of the list's controls
+  uint16_t last;      // kMenuAreaRows: the last of the list's controls; kMenuAreaTextRow: the row's right end
   const char* extra;  // kMenuAreaExtra, kMenuAreaLine: the item's text
   const char* name;
 };

@@ -70,10 +70,12 @@ the mouse turns while aiming and through a sniper scope: 1x turns as far as not 
 own Invert look flips the mouse too), button prompts, lean or no lean, crouch (toggle or hold) and every key, two
 for each action. Changes apply at once, except those marked "Restart to apply".
 To quit: Esc on the main menu (then YES), or Quit game at the bottom right of the settings (F1), beside Close.
-Cheats: the original's cheats as switches (no codes), Give ammo, Full health and a level select. The cheats
-are off each time the game starts and stay on from one level to the next. The level select lists the levels by
-mission, with the game's names; Start asks again before leaving the game, and waits while the game is saving to
-the memory card.
+Cheats: the original's cheats as switches, named as on its Bonus screen (MOHton Torpedo, Men With Hats...), Give
+ammo, Full health and a level select. The switches work at once, are off each time the game starts and stay on from
+one level to the next. The original's own way works too: a password typed in Options, Password unlocks a cheat
+(the lights flash green), and Options, Bonus turns it on from the next level; each switch's tooltip gives its
+password. The level select lists the levels by mission, with the game's names; Start asks again before leaving the
+game, and waits while the game is saving to the memory card.
 
 High refresh rates: the game runs 60 updates a second, as on the GameCube, but the port draws as many frames as
 your display shows, turning the view with the newest mouse input, so turning is immediate. Smooth motion (on by

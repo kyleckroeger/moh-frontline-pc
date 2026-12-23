@@ -27,6 +27,8 @@ A description:
   Areas, where the pointer selects an item (from what the control draws in the frame):
     draws(c)  everything control c and the controls below it draw;
     texts(c)  the texts they draw;
+    textrow(c, x)  control c's texts, reaching right to x (the game's 640 by 448): a row whose boxes are in the
+              backdrop;
     desk(c)   a desk object: control c's highlight picture (*_HL), where it would be drawn, in its shape;
     extra(n)  the port's own item n (the pause screen's SETTINGS).
   Conditions: Is(control, offset, value), IsNot(control, offset, value), Enabled(control) (it takes events).
@@ -89,6 +91,10 @@ def line(c, words):
 
 def rows(first, last):
     return Area("rows", (first, last))
+
+
+def textrow(c, right):
+    return Area("textrow", (c, right))
 
 
 SCREENS = [
@@ -165,6 +171,16 @@ SCREENS = [
             Item(2, draws(8), "Stereo"),
         ]),
     ]),
+    # The Bonus screen (Options, Bonus): a row for each cheat a password unlocked, with ON and OFF. Control 0's
+    # +0xd8 is the row (events 2 and 3 at 0x52e7, 0x5395 step to the unlocked row before or after, round; A at
+    # 0x5531 turns its cheat on or off). Row r's name is control r + 1, drawn once the cheat is unlocked; its ON and
+    # OFF boxes are in the backdrop, so the row reaches right past them (to x 520). The rows are secrets 1 to 8, then
+    # 10 (Snipe-o-Rama): the screen leaves out secret 9 (slow motion on jump).
+    Screen("opt_SecretCodes.SCR", "the Bonus screen's cheats", [
+        G("cheats", (0, 0xd8), UP, DOWN, items=[Item(r, textrow(r + 1, 520), name) for r, name in enumerate([
+            "MOHton Torpedo", "Silver Bullet", "Bullet Shield", "Perfectionist", "Invisible Enemy", "Achilles Head",
+            "Rubber Grenades", "Men With Hats", "Snipe-o-Rama"])]),
+    ]),
     # A desk of two: control 0's +0x78 (events 2 and 3 at 0x38e4, 0x3967), 0 Player Stats (control 4), 1 Medals
     # (control 2).
     Screen("PersonalRecords_Main.SCR", "the Personal Records desk", [
@@ -239,7 +255,7 @@ SCREENS = [
     ]),
 ]
 
-KINDS = {"draws": 0, "texts": 1, "desk": 2, "extra": 3, "key": 4, "line": 5, "rows": 6}
+KINDS = {"draws": 0, "texts": 1, "desk": 2, "extra": 3, "key": 4, "line": 5, "rows": 6, "textrow": 7}
 CONDS = {"is": 0, "isnot": 1, "enabled": 2}
 
 
@@ -314,7 +330,7 @@ def check_scripts(folder):
             controls = [g.select[0]] + [c.control for c in g.show + g.focus] + [e.control for e in g.enter]
             controls += [it.area.control for it in g.items if isinstance(it.area.control, int) and it.area.kind != "key"]
             controls += [c for it in g.items if isinstance(it.area.control, tuple)
-                         for c in it.area.control if isinstance(c, int)]
+                         for c in it.area.control[:1 if it.area.kind == "textrow" else None] if isinstance(c, int)]
             for c in controls:
                 if c >= count:
                     print("%s %s: control %d, but the screen has %d" % (s.file, g.name, c, count))

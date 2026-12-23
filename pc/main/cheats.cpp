@@ -1,6 +1,7 @@
 #include "cheats.hpp"
 
 #include "bindings.hpp"
+#include "cheat_list.hpp"
 #include "overlay_theme.hpp"
 #include "restart.hpp"
 #include "start_level.hpp"
@@ -16,32 +17,6 @@
 #include <string>
 
 namespace {
-
-struct Cheat {
-  unsigned bit;
-  const char* label;
-  const char* help;
-};
-
-// In the order of g_cheats (game/Cheats.h). The help says what the game does with each.
-constexpr Cheat kCheats[] = {
-    {PC_CHEAT_INVINCIBLE, "Invincible", "Bullets and explosions can't hurt you."},
-    {PC_CHEAT_INFINITE_AMMO, "Infinite ammunition",
-     "Your clip never empties and your spare ammunition never runs out. The original has this cheat but never "
-     "lets you turn it on."},
-    {PC_CHEAT_ZOOM, "Sniper zoom on every weapon", "Every weapon can zoom in like the sniper rifle."},
-    {PC_CHEAT_SLOWMO_ON_JUMP, "Slow motion on jump", "Each jump slows the whole game down for a while."},
-    {PC_CHEAT_BULLET_SHIELD, "Bullet shield", "Bullets bounce off you in a shower of sparks."},
-    {PC_CHEAT_RANDOM_STATIC_MESHES, "Men with hats",
-     "Soldiers wear random objects from the level in place of helmets, from the next level that loads."},
-    {PC_CHEAT_KEEP_GRENADE_SPEED, "Bouncy grenades", "Grenades keep bouncing without slowing down."},
-    {PC_CHEAT_NO_MUZZLE_FLASH, "No muzzle flash",
-     "No muzzle flashes and no visible bullets, and grenades explode bigger."},
-    {PC_CHEAT_BIG_DAMAGE, "Big damage", "Any hit kills an enemy soldier."},
-    {PC_CHEAT_HEAD_SHOTS_ONLY, "Head shots only", "Enemy soldiers are hurt only by hits to the head or neck."},
-    {PC_CHEAT_ONE_HIT_KILLS, "One-hit deaths", "Any hit kills you. Invincible wins over it."},
-    {PC_CHEAT_INVISIBLE_SOLDIERS, "Invisible soldiers", "Soldiers can't be seen."},
-};
 
 // Written by the overlay and read by the game's PCApplyCheats; both run on the game thread, but atomics cost
 // nothing here and keep it right if that changes.
@@ -102,13 +77,14 @@ void drawCheatsPage() {
   }
   g_drawnFrame = frame;
   ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-  ImGui::TextWrapped("The original's cheats. Each works at once and stays as set from level to level; all are off "
-                     "when the game starts.");
+  ImGui::TextWrapped("The original's cheats, named as on its Bonus screen, where a password (Options, Password) "
+                     "unlocks each. A switch here works at once, beside the Bonus screen's, and stays on from level to "
+                     "level; all are off when the game starts.");
   ImGui::PopStyleColor();
   heading("Cheats");
   const float column = ImGui::GetFontSize() * 17;
-  for (size_t i = 0; i < sizeof kCheats / sizeof kCheats[0]; ++i) {
-    const Cheat& cheat = kCheats[i];
+  for (size_t i = 0; i < sizeof kCheatSwitches / sizeof kCheatSwitches[0]; ++i) {
+    const CheatSwitch& cheat = kCheatSwitches[i];
     if (i % 2 != 0) {
       ImGui::SameLine(column);
     }
