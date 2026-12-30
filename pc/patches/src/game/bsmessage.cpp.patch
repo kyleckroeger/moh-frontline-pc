@@ -28,7 +28,27 @@
      };
      int value;
      union {
-@@ -374,15 +374,15 @@
+@@ -315,6 +315,19 @@
+     return 0;
+ }
+ 
++// PC: queues a message for one object only, if it listens for it (proxtrig.cpp's pcHelpCaptain). Nobody else hears it.
++int pcSendMessageTo(unsigned short message, BSObject* object) {
++    int sent = 0;
++    for (BSMessageRegistration_struct* registration = g_MessageRegistrationArray[message]; registration;
++         registration = registration->next) {
++        if ((registration->flags & 2) || registration->object != object)
++            continue;
++        QueueMessage(0, object, object->triggerObject, registration, 0);
++        sent++;
++    }
++    return sent;
++}
++
+ void* BSUtilGetMemory(int, int);
+ 
+ BSMessageRegistration_struct* BSRegisterMessage(BSCode_MessageHandlerEntry_struct* entry, BSObject* object,
+@@ -374,15 +387,15 @@
  }
  
  int BSInitMessage() {
@@ -47,7 +67,7 @@
      LinkFreeList();
      g_MessageRegistrationFreeList[g_iBSMessageRegistrationListSize - 1].next = 0;
      g_MessageRegistrationFreeListHead = g_MessageRegistrationFreeList;
-@@ -390,5 +390,5 @@
+@@ -390,5 +403,5 @@
  }
  
  int BSMessageGetMemoryRequirements() {

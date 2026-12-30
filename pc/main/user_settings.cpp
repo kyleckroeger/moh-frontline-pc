@@ -124,6 +124,14 @@ std::vector<SettingInfo> makeInfos() {
   add({.key = "master_volume", .section = "Sound", .label = "Master volume",
        .help = "The volume of all the sound, on top of the effects and music volumes above.",
        .type = SettingType::Number, .min = 0, .max = 100, .step = 1, .fallback = "25"});
+  // The other languages' texts are on the American disc (sound.cpp's SMUL records); French has about as many as
+  // English, Spanish and Italian all of them.
+  add({.key = "subtitle_language", .section = "Subtitles", .label = "Subtitle language",
+       .help = "The language of the subtitles, when they are on. The voices stay as they are.",
+       .type = SettingType::Choice,
+       .choices = {{"english", "English"}, {"spanish", "Espa\xc3\xb1ol"}, {"italian", "Italiano"},
+                   {"french", "Fran\xc3\xa7" "ais", "Some lines have no French text on the disc, as in English."}},
+       .fallback = "english"});
   // Controls
   add({.key = "mouse_sensitivity", .section = "Controls", .label = "Mouse sensitivity",
        .help = "How far the mouse turns the view. The same number turns as far as in Quake and Source games.",
@@ -165,6 +173,9 @@ std::vector<SettingInfo> makeInfos() {
                     "As on the GameCube: always on Easy, only while you aim on Normal and Hard."},
                    {"always", "Always", "The crosshair stays on screen, hidden while you reload."}},
        .fallback = "original"});
+  add({.key = "bug_fixes", .section = "Footer", .label = "Bug fixes",
+       .help = "Fixes bugs from the original game: a ladder that drops you, soldiers firing through doors, a captain who gets stuck on D-Day.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
   return list;
 }
 
@@ -418,10 +429,10 @@ bool experienceChosen(const Settings& ini) {
 const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience) {
   static const std::vector<std::pair<const char*, const char*>> modern = {
       {"preset", "modern"}, {"hud", "edges"}, {"crouch_mode", "hold"}, {"keyboard_layout", "nolean"},
-      {"crosshair", "always"}};
+      {"crosshair", "always"}, {"bug_fixes", "on"}};
   static const std::vector<std::pair<const char*, const char*>> classic = {
       {"preset", "gamecube"}, {"hud", "center"}, {"crouch_mode", "toggle"}, {"keyboard_layout", "classic"},
-      {"crosshair", "original"}};
+      {"crosshair", "original"}, {"bug_fixes", "off"}};
   return experience == Experience::Modern ? modern : classic;
 }
 
@@ -431,6 +442,12 @@ void chooseExperience(SettingsModel& model, Settings& ini, Experience experience
   }
   ini.set("experience", experience == Experience::Modern ? "modern" : "classic");
   ini.save();
+}
+
+void addNewModernSettings(SettingsModel& model, const Settings& ini) {
+  if (ini.get("experience") == "modern" && ini.get("bug_fixes").empty()) {
+    model.set("bug_fixes", "on");
+  }
 }
 
 SettingsModel& userSettings() {

@@ -40,6 +40,12 @@ No lean: while aiming you walk forward, back and to the sides, as when not aimin
 Crouch (F1, Controls): Toggle (original), a press crouches and the next stands; or Hold, crouched while held.
 Crosshair (F1, Controls): Classic, as on the GameCube: always shown on Easy, only while aiming on Normal and Hard;
 or Always. Either way it hides while reloading.
+Bug fixes (F1, at the bottom of every tab): fixes bugs from the original game: a ladder in Into the Breach that
+drops you, soldiers shooting you through doors their guns poke through, and the captain on D-Day who can get stuck.
+Modern has it on, Classic off.
+Subtitles (F1, Sound): on or off (the same setting as in the game's own Options), in English, Spanish, Italian or
+French. Off, the game still shows some lines. The voices stay as they are. French, like English, is mostly for what
+the Germans say: the disc has no more.
 
 In the menus: arrow keys or W A S D to move, Enter or Space to accept, Esc or Backspace to go back, P for START.
 Or the mouse: point at an item, left-click to accept, right-click to go back, the wheel to scroll. An item
@@ -61,14 +67,14 @@ or Classic (as on the GameCube: 4:3, toggle crouch, lean, crosshair as the game 
 it later. Esc asks again at the next start.
 Video: pause when the window loses focus, a preset (Modern, or GameCube: 640x448, 4:3, 60 frames a second, as the
 original drew), resolution (Native is recommended), full screen, VSync, frame limit, smooth motion, motion blur (the
-view blurred as it turns, the weapon and HUD sharp; off by default), frame rate counter (on by default),
-anti-aliasing, anisotropic filtering, graphics API, picture shape, the GameCube's deflicker filter, sharpening,
+view blurred as it turns, the weapon and HUD sharp; off by default), frame rate counter (on by default), anti-
+aliasing, anisotropic filtering, graphics API, picture shape, the GameCube's deflicker filter, sharpening,
 brightness, a look (Newsreel: black and white film; 1940s print; War film; Vivid; TV) and HUD placement. Sound: the
 game's own sound effects and music volumes and sound mode (the same settings as its Options screen: a change in
-either shows in the other), and the master volume. Controls: mouse sensitivity, aim and scope sensitivity (how far
-the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert mouse (the game's
-own Invert look flips the mouse too), button prompts, lean or no lean, crouch (toggle or hold) and every key, two
-for each action. Changes apply at once, except those marked "Restart to apply".
+either shows in the other), the master volume, and subtitles. Controls: mouse sensitivity, aim and scope sensitivity
+(how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert mouse (the
+game's own Invert look flips the mouse too), button prompts, lean or no lean, crouch (toggle or hold) and every key,
+two for each action. Changes apply at once, except those marked "Restart to apply".
 To quit: Esc on the main menu (then YES), or Quit game at the bottom right of the settings (F1), beside Close.
 Cheats: the original's cheats as switches, named as on its Bonus screen (MOHton Torpedo, Men With Hats...), Give
 ammo, Full health and a level select. The switches work at once, are off each time the game starts and stay on from

@@ -1492,6 +1492,32 @@ bool menuScreenIs(const char* file) {
          std::equal(name.begin(), name.end(), file, [](char a, char b) { return std::tolower(a) == std::tolower(b); });
 }
 
+// Subtitle.SCR: its switch is a variable of control 0; A (event 0) turns it over.
+constexpr const char* kSubtitleScreen = "Subtitle.SCR";
+constexpr unsigned kSubtitleControl = 0, kSubtitleOffset = 0x74, kSubtitleEvent = 0;
+
+bool menuSubtitles(bool* on) {
+  int value = 0;
+  if (!menuScreenIs(kSubtitleScreen) || !readWord(currentScreen(), kSubtitleControl, kSubtitleOffset, &value)) {
+    return false;
+  }
+  *on = value != 0;
+  return true;
+}
+
+void setMenuSubtitles(bool on) {
+  bool now = false;
+  if (!menuSubtitles(&now) || now == on) {
+    return;
+  }
+  g_pending = {};
+  g_pendingGroup = nullptr;
+  g_jump = {{kSubtitleEvent, kSubtitleControl, kSubtitleOffset, on ? 1 : 0, 1}};
+  g_jumpWanted = true;
+  g_jumpStudio = currentScreen().studio;
+  g_jumpTo = {};
+}
+
 bool takeMenuExtraPoint(const char* text, bool* select, bool* sound) {
   if (!g_extraPoint.wanted || g_extraPoint.text != text) {
     return false;

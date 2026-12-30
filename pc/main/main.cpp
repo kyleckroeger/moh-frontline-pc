@@ -22,6 +22,7 @@
 #include "wide_pass.hpp"
 #include "focus_pause.hpp"
 #include "bindings.hpp"
+#include "game_fixes.hpp"
 #include "keyboard.hpp"
 #include "menu_mouse.hpp"
 #include "pause_settings.hpp"
@@ -533,6 +534,10 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setCrouchHold(value == "hold");
   } else if (key == "crosshair") {
     pc::setCrosshairAlways(value == "always");
+  } else if (key == "bug_fixes") {
+    pc::setBugFixes(on);
+  } else if (key == "subtitle_language") {
+    pc::setSubtitleLanguage(value);
   } else if (key == "button_prompts") {
     pc::PromptStyle style;
     if (pc::parsePromptStyle(value, &style)) {
@@ -617,6 +622,7 @@ int main(int argc, char** argv) {
   pc::settings().load(userDir / "settings.ini");
   pc::SettingsModel& model = pc::userSettings();
   model.load(&pc::settings());
+  pc::addNewModernSettings(model, pc::settings());
   if (!g_options.vsyncGiven) {
     g_options.vsync = model.on("vsync");
   }
@@ -836,6 +842,8 @@ int main(int argc, char** argv) {
   pc::setKeyboardLayout(keyboardLayout);
   pc::setCrouchHold(model.get("crouch_mode") == "hold");
   pc::setCrosshairAlways(model.get("crosshair") == "always");
+  pc::setBugFixes(model.on("bug_fixes"));
+  pc::setSubtitleLanguage(model.get("subtitle_language"));
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
   // The Lean keys layout was removed: settings.ini's lean is read as classic (user_settings.cpp), and the keys it
   // moved go back to the defaults.

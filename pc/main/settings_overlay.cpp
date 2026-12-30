@@ -5,6 +5,7 @@
 #include "focus_pause.hpp"
 #include "game_layer.hpp"
 #include "keycaps.hpp"
+#include "menu_mouse.hpp"
 #include "mouse.hpp"
 #include "overlay_theme.hpp"
 #include "pause_settings.hpp"
@@ -441,6 +442,27 @@ constexpr GameSetting kGameSound[] = {
      "How the sound reaches your speakers. The game's own setting, the same as in its Options screen."},
 };
 
+constexpr GameSetting kGameSubtitles = {
+    PC_GAME_SUBTITLES, "Subtitles",
+    "The game's own setting, the same as in its Options screen. Saved on its memory card. When off, the game still shows "
+    "some lines."};
+
+// The game's Subtitles screen keeps its own copy of the switch while it is open (menu_mouse.hpp).
+int gameOption(int option) {
+  bool on = false;
+  return option == PC_GAME_SUBTITLES && menuSubtitles(&on) ? on : pcGameOption(option);
+}
+
+bool setGameOption(int option, int value) {
+  if (pcSetGameOption(option, value) == FALSE) {
+    return false;
+  }
+  if (option == PC_GAME_SUBTITLES) {
+    setMenuSubtitles(value != 0);
+  }
+  return true;
+}
+
 float sectionLabelWidth(const char* section) {
   float labelWidth = 0;
   for (const SettingInfo& info : SettingsModel::infos()) {
@@ -504,6 +526,25 @@ void gameSoundSection() {
     help();
     ImGui::PopID();
   }
+}
+
+// The game's own subtitles switch, then their language, the port's.
+void subtitlesSection() {
+  const float labelWidth = sectionLabelWidth("Subtitles");
+  ImGui::PushID("game_subtitles");
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(kGameSubtitles.label);
+  helpTooltip(kGameSubtitles.help);
+  ImGui::SameLine(labelWidth);
+  bool on = gameOption(kGameSubtitles.option) == 1;
+  if (ImGui::Checkbox("##v", &on)) {
+    setGameOption(kGameSubtitles.option, on ? 1 : 0);
+  }
+  helpTooltip(kGameSubtitles.help);
+  ImGui::SameLine();
+  ImGui::TextUnformatted(on ? "On" : "Off");
+  ImGui::PopID();
+  settingsSection("Subtitles");
 }
 
 // --- key bindings ---
@@ -776,6 +817,8 @@ void drawWindow(float scale) {
           gameSoundSection();
           theme::heading("After the game's mix");
           settingsSection("Sound");
+          theme::heading("Subtitles");
+          subtitlesSection();
           break;
         case 2:
           theme::heading("Mouse and prompts");
@@ -821,7 +864,18 @@ void drawWindow(float scale) {
     const float pad = ImGui::GetStyle().FramePadding.x * 4;
     const float w = ImGui::CalcTextSize(label).x + pad;
     const float qw = ImGui::CalcTextSize(quitLabel).x + pad;
-    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - w - ImGui::GetStyle().ItemSpacing.x - qw);
+    // Bug fixes, on every tab: one switch for all of them.
+    const SettingInfo& fixes = *SettingsModel::info("bug_fixes");
+    const float quitX = ImGui::GetWindowContentRegionMax().x - w - ImGui::GetStyle().ItemSpacing.x - qw;
+    const float fixesWidth =
+        ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(fixes.label).x;
+    ImGui::SameLine(quitX - fixesWidth - ImGui::GetStyle().ItemSpacing.x * 3);
+    bool fixesOn = userSettings().on(fixes.key);
+    if (ImGui::Checkbox(fixes.label, &fixesOn)) {
+      change(fixes, fixesOn ? "on" : "off");
+    }
+    helpMarker(fixes);
+    ImGui::SameLine(quitX);
     if (ImGui::Button(quitLabel, {qw, 0})) {
       g_askQuit = true;
     }
@@ -968,10 +1022,10 @@ void runScript(const std::string& item) {
                    g_note.empty() ? "" : (" (" + g_note + ")").c_str());
     }
   } else if (item.rfind("game:", 0) == 0) {
-    // game:OPTION=VALUE, OPTION 0 effects, 1 music, 2 sound mode (pc/game_options.h), as the Sound tab changes it
+    // game:OPTION=VALUE, OPTION 0 effects, 1 music, 2 sound mode, 4 subtitles (pc/game_options.h), as the overlay changes it
     int option = -1, value = -1;
     if (std::sscanf(item.c_str() + 5, "%d=%d", &option, &value) == 2) {
-      const bool ok = pcSetGameOption(option, value) != FALSE;
+      const bool ok = setGameOption(option, value);
       std::fprintf(stderr, "ui: game option %d is %d%s\n", option, pcGameOption(option), ok ? "" : " (refused)");
     }
   } else if (item.rfind("rebind:", 0) == 0) {

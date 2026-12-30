@@ -43,12 +43,13 @@ Windows and drawn through [Aurora](https://github.com/encounter/aurora): no emul
 2. Run `moh_frontline.exe`. It isn't signed, so Windows SmartScreen may warn about it (More info, Run anyway).
 3. The first time, choose your disc image. The game checks it once (a few seconds) and remembers it.
 4. The first start asks how to play: **Modern** (widescreen, hold to crouch, no lean, the crosshair always shown) or
-   **Classic** (as on the GameCube: 4:3, toggle crouch, lean, the crosshair as the game shows it). Every part of it
-   can be changed later.
+   **Classic** (as on the GameCube: 4:3, toggle crouch, lean, the crosshair as the game shows it). Modern also fixes
+   some of the original's bugs ([Bug fixes](docs/SETTINGS.md#bug-fixes)). Every part of it can be
+   changed later.
 
-**F1** opens the settings in any menu or while playing (video, sound, controls and keys, and cheats with a level
-select); the pause screen has SETTINGS too. **Alt+Enter** switches between a window and full screen. To quit, press
-Esc on the main menu, or choose Quit game in the settings.
+**F1** opens the settings in any menu or while playing (video, sound and subtitles, controls and keys, bug
+fixes, and cheats with a level select); the pause screen has SETTINGS too. **Alt+Enter** switches between a
+window and full screen. To quit, press Esc on the main menu, or choose Quit game in the settings.
 
 The eight deathmatch maps can be played alone: Multiplayer on the main menu, P to join as Player 1, then PLAY.
 

@@ -49,7 +49,7 @@ void restartFramePresented(void* window);
 [[noreturn]] void resetGame();
 
 // The settings overlay's level select: the game starts again as resetGame does, and then starts campaign level n
-// (1-19) as --level does. The cheats on stay on.
+// (1-19) as --level does. The cheats on stay on, and the game's options (pc/game_options.h) stay as they are.
 [[noreturn]] void restartIntoLevel(int n);
 
 }  // namespace pc

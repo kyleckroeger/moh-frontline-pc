@@ -123,6 +123,12 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("crosshair", "always"), std::string("always"));
   CHECK_EQ(norm("crosshair", "sometimes"), std::string());
   CHECK_EQ(std::string(SettingsModel::info("crosshair")->fallback), std::string("original"));
+  for (const auto& [key, value] : std::vector<std::pair<const char*, const char*>>{
+           {"bug_fixes", "off"}, {"subtitle_language", "english"}}) {
+    CHECK_EQ(std::string(SettingsModel::info(key)->fallback), std::string(value));  // the game as it was
+  }
+  CHECK_EQ(norm("subtitle_language", "french"), std::string("french"));
+  CHECK_EQ(norm("subtitle_language", "german"), std::string());  // not on the disc
   CHECK_EQ(norm("scope_sensitivity", "2.5"), std::string());
   CHECK_EQ(std::string(SettingsModel::info("scope_sensitivity")->fallback), std::string("0.75"));
   CHECK_EQ(norm("master_volume", "40"), std::string("40"));
@@ -315,6 +321,27 @@ TEST_NAMED(settings_first_start, "settings.first_start_asks_once_and_sets_the_ch
     CHECK_EQ(model.get("crouch_mode"), std::string(modern ? "hold" : "toggle"));
     CHECK_EQ(model.get("keyboard_layout"), std::string(modern ? "nolean" : "classic"));
     CHECK_EQ(model.get("crosshair"), std::string(modern ? "always" : "original"));
+    CHECK_EQ(model.get("bug_fixes"), std::string(modern ? "on" : "off"));
+  }
+}
+
+// A settings.ini from before the Bug fixes setting: Modern gets it on, Classic and a test's empty one don't, and a
+// player's own choice stays.
+TEST_NAMED(settings_new_modern, "settings.modern_from_an_older_version_gets_bug_fixes") {
+  const std::filesystem::path dir = freshDir("settings_new_modern");
+  for (const auto& [text, value] : std::vector<std::pair<const char*, const char*>>{
+           {"experience = modern\n", "on"}, {"experience = classic\n", "off"}, {"", "off"},
+           {"experience = modern\nbug_fixes = off\n", "off"}}) {
+    {
+      std::ofstream file{dir / "settings.ini"};
+      file << text;
+    }
+    pc::Settings ini;
+    ini.load(dir / "settings.ini");
+    pc::SettingsModel model;
+    model.load(&ini);
+    pc::addNewModernSettings(model, ini);
+    CHECK_EQ(model.get("bug_fixes"), std::string(value));
   }
 }
 

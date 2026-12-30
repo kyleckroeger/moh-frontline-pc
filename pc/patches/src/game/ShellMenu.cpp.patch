@@ -1,6 +1,15 @@
 --- a/src/game/ShellMenu.cpp
 +++ b/src/game/ShellMenu.cpp
-@@ -70,6 +70,8 @@
+@@ -6,6 +6,8 @@
+ #include "game/DwiHashMap.h"
+ #include "game/_spritepolyvert.h"
+ #include "game/CDualConfig.h"
++#include <pc/game_fixes.h>  // PC
++#include <pc/game_options.h>  // PC
+ #include "game/CShellMenu.h"
+ #include "game/CDeviceManager.h"
+ #include "game/Cheats.h"
+@@ -70,6 +72,8 @@
  #include "game/ScreenExport.h"
  
  #include "game/ObjectiveList.h"
@@ -9,7 +18,7 @@
  extern CInputManager g_inputMgr;
  extern CScreenFieldMode g_screen;
  extern CScene g_scene;
-@@ -945,11 +947,39 @@
+@@ -945,11 +949,39 @@
      return m_currentDifficulty;
  }
  
@@ -49,7 +58,7 @@
      return m_currentStage;
  }
  
-@@ -1597,7 +1627,12 @@
+@@ -1597,7 +1629,12 @@
      }
      if (!m_card->Open(created, true))
          return 0;
@@ -63,7 +72,7 @@
          m_card->Close();
          return 0;
      }
-@@ -1659,6 +1694,13 @@
+@@ -1659,6 +1696,13 @@
      m_languageSuffix = "";
      unsigned int crc = 0;
      memcpy(&crc, data + crcOffset, sizeof(crc));
@@ -77,7 +86,25 @@
      if (CheckDataCRC(data, size - 4, crc)) {
          unsigned char soundMode = ((unsigned char*)m_audio.m_settings)[2];
          memcpy(self, data, size);
-@@ -3145,7 +3187,14 @@
+@@ -1666,6 +1710,7 @@
+             ((unsigned char*)m_audio.m_settings)[2] = soundMode;
+         delete[] data;
+         ResetAudio();
++        pcRestoreGameOptions();  // PC: the player's last choices, not the save's (pc/game_options.h)
+         return 1;
+     }
+     DebugMsg("CRC check on load game failed: %x\n", crc);
+@@ -2623,6 +2668,9 @@
+ }
+ 
+ int CShellMenu::Get_LanguageSubtitleIndex() {
++    // PC: the Subtitles setting (pc/game_fixes.h). The American game always has English; the others are on its disc.
++    if (pcSubtitleLanguage() != 0)
++        return pcSubtitleLanguage();
+     return m_languageSubtitleIndex;
+ }
+ 
+@@ -3145,7 +3193,14 @@
      m_value19a5 = 1;
  }
  
@@ -93,7 +120,7 @@
      int status[24];
      int i;
  
-@@ -3154,27 +3203,27 @@
+@@ -3154,27 +3209,27 @@
          if (status[i] > 0)
              status[i] = 1;
      }
@@ -127,7 +154,7 @@
      int status[10];
      int values[20];
      int i;
-@@ -3189,11 +3238,11 @@
+@@ -3189,11 +3244,11 @@
              values[i * 2 + 1] = 0;
          }
      }
@@ -141,7 +168,7 @@
      m_audio.Store(0, settings[0]);
      m_audio.Store(1, settings[1]);
      m_audio.Store(2, settings[2]);
-@@ -3230,18 +3279,18 @@
+@@ -3230,18 +3285,18 @@
  }
  
  void CShellMenu::ResetAudio() {
@@ -163,7 +190,7 @@
      return 3;
  }
  
-@@ -3260,7 +3309,7 @@
+@@ -3260,7 +3315,7 @@
      count = m_journalSpriteCounts[entry];
      for (i = 0; i < count; i++) {
          if (LibraryInfo[11].objects[first + i]) {
@@ -172,7 +199,7 @@
              LibraryInfo[11].objects[first + i] = 0;
          }
      }
-@@ -3268,7 +3317,7 @@
+@@ -3268,7 +3323,7 @@
      m_journalEntry = -1;
  }
  
@@ -181,7 +208,7 @@
      m_options.Set(0, settings[0]);
      m_options.Set(1, settings[1]);
      m_options.Set(2, settings[2]);
-@@ -3276,14 +3325,14 @@
+@@ -3276,14 +3331,14 @@
      m_difficultyLocked = 1;
  }
  
@@ -198,7 +225,7 @@
      return 4;
  }
  
-@@ -3320,7 +3369,7 @@
+@@ -3320,7 +3375,7 @@
      }
  }
  
@@ -207,7 +234,7 @@
      int movieFlags[12];
      int extraFlags[5];
  
-@@ -3336,13 +3385,13 @@
+@@ -3336,13 +3391,13 @@
      movieFlags[9] = m_moviesUnlocked[9];
      movieFlags[10] = m_moviesUnlocked[10];
      movieFlags[11] = m_moviesUnlocked[11];
@@ -223,7 +250,7 @@
      return 12;
  }
  
-@@ -3436,7 +3485,7 @@
+@@ -3436,7 +3491,7 @@
      }
  }
  
@@ -232,7 +259,7 @@
      m_mp.players[player].invertLook = in[0];
      m_mp.players[player].crosshair = in[1];
      m_mp.players[player].cookGrenades = in[2];
-@@ -3445,7 +3494,7 @@
+@@ -3445,7 +3500,7 @@
      m_mp.handicaps[player] = in[5];
  }
  
@@ -241,7 +268,7 @@
      int values[6];
      values[0] = m_mp.players[player].invertLook;
      values[1] = m_mp.players[player].crosshair;
-@@ -3453,7 +3502,7 @@
+@@ -3453,7 +3508,7 @@
      values[3] = m_mp.players[player].rumble;
      values[4] = m_mp.players[player].radar;
      values[5] = m_mp.handicaps[player];
@@ -250,7 +277,7 @@
      return 6;
  }
  
-@@ -3466,16 +3515,16 @@
+@@ -3466,16 +3521,16 @@
      strcpy(out, m_mp.players[player].name);
  }
  
@@ -270,7 +297,7 @@
      return 2;
  }
  
-@@ -3487,7 +3536,7 @@
+@@ -3487,7 +3542,7 @@
      return m_mp.players[player].controller;
  }
  
@@ -279,7 +306,7 @@
      m_mp.weaponSetID = in[0];
      m_mp.stage = in[1];
      m_mp.timeLimit = in[2];
-@@ -3504,7 +3553,7 @@
+@@ -3504,7 +3559,7 @@
          m_mp.useScoreLimit = 0;
  }
  
@@ -288,7 +315,7 @@
      int values[6];
      values[0] = m_mp.weaponSetID;
      values[1] = m_mp.stage;
-@@ -3512,10 +3561,10 @@
+@@ -3512,10 +3567,10 @@
      values[3] = m_mp.scoreLimit;
      values[4] = m_mp.friendlyFire;
      values[5] = m_mp.musicTrack;
@@ -301,7 +328,7 @@
      for (int i = 0; i < 4; i++) {
          if (g_inputMgr.m_deviceMgr.IsReady(i) && windows[i] != 0)
              m_mp.activePlayers[i] = i;
-@@ -3524,7 +3573,7 @@
+@@ -3524,7 +3579,7 @@
      }
  }
  
@@ -310,7 +337,7 @@
      int count = 0;
      m_activeWindows[0] = windows[0];
      m_activeWindows[1] = windows[1];
-@@ -3541,7 +3590,7 @@
+@@ -3541,7 +3596,7 @@
      m_mp.activeWindowCount = count;
  }
  
@@ -319,7 +346,7 @@
      int windows[4];
  
      memset(windows, 0, sizeof(windows));
-@@ -3553,7 +3602,7 @@
+@@ -3553,7 +3608,7 @@
          windows[2] = m_activeWindows[2];
      if (m_activeWindows[3] > 0)
          windows[3] = m_activeWindows[3];
@@ -328,7 +355,7 @@
  }
  
  int CShellMenu::Get_NumPlayers() {
-@@ -3570,7 +3619,7 @@
+@@ -3570,7 +3625,7 @@
      return count;
  }
  
@@ -337,7 +364,7 @@
      int stats[6];
      stats[0] = m_mpStats[player].kills;
      stats[1] = m_mpStats[player].teamKills;
-@@ -3587,7 +3636,7 @@
+@@ -3587,7 +3642,7 @@
              accuracy = 1.0f;
      }
      stats[5] = 100.0f * accuracy;

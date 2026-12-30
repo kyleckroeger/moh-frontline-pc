@@ -51,7 +51,7 @@ void setFpsCounter(bool on);
 
 // A --press item FRAME:ui=ACTION, for tests: open, close, tab:NAME, click:X/Y (pixels in the --ui-dump picture;
 // rclick:X/Y with the right button; the press is heard as a key would be while rebinding),
-// set:KEY=VALUE (as the overlay would), game:OPTION=VALUE (one of the game's own sound settings, pc/game_options.h,
+// set:KEY=VALUE (as the overlay would), game:OPTION=VALUE (one of the game's own settings, pc/game_options.h,
 // as the Sound tab changes it), rebind:SET.ACTION:SLOT (start listening for slot SLOT of play.reload, say),
 // hear:KEY (the key heard while listening, as bindings.ini names it), clear:SET.ACTION:SLOT, reset-keys,
 // reset-settings, dump (a picture now). False if ACTION is none of them.

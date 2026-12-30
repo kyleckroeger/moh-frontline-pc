@@ -62,6 +62,12 @@ void menuPointer(float* x, float* y, unsigned* moves);
 // "Master_Main.SCR", the main menu's desk).
 bool menuScreenIs(const char* file);
 
+// Game thread: the game's Subtitles screen (Options) reads the setting when it opens and writes its own copy back when
+// it is left. While it has the pad: menuSubtitles is TRUE with its switch, and setMenuSubtitles turns that switch, by
+// the screen's own press in the next event pass, so its picture and what it writes back are right. Else both do nothing.
+bool menuSubtitles(bool* on);
+void setMenuSubtitles(bool on);
+
 // PC_MENU_MOUSE_DEBUG=1: draws the menus' hover areas (cyan; the one the pointer is in magenta), the legend buttons
 // (yellow) and the pointer (red) on a dumped frame (--dump-frames), RGBA. Does nothing otherwise.
 void drawMenuMouseOutlines(unsigned char* rgba, unsigned width, unsigned height);

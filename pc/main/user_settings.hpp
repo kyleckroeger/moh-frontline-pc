@@ -26,7 +26,7 @@ struct SettingChoice {
 
 struct SettingInfo {
   const char* key;      // settings.ini's key
-  const char* section;  // Video, Sound, Controls or Layout (shown in Controls)
+  const char* section;  // Video, Sound, Subtitles (in Sound), Controls, Layout (in Controls) or Footer (on every tab)
   const char* label;
   const char* help;  // what the setting is, in a sentence or two; each choice's own is in `choices`
   SettingType type;
@@ -101,6 +101,8 @@ bool experienceChosen(const Settings& ini);
 const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience);
 // Sets its settings (written and applied as the overlay's changes are) and keeps the choice.
 void chooseExperience(SettingsModel& model, Settings& ini, Experience experience);
+// A player who chose Modern in a version before the Bug fixes setting gets it as Modern has it now. Call after load().
+void addNewModernSettings(SettingsModel& model, const Settings& ini);
 
 // The resolution setting's value as people read it: "Native (recommended)", "640x448 (original)", "1920x1080". The
 // width is the picture's: the window's shape (displayAspect, its width over its height) with Picture shape Widescreen
