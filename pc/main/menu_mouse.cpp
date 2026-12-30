@@ -22,6 +22,7 @@
 
 #include "bindings.hpp"
 #include "menu_screens.hpp"
+#include "mouse.hpp"
 #include "name_entry.hpp"
 #include "settings_legend.hpp"
 
@@ -1811,6 +1812,9 @@ void pcMenuStudioTop(const void* studio, const void* data) {
 }
 
 void pcMenuControlBegin(const void* studio, u32 screen, u32 control, u32 flags) {
+  if ((flags & PC_MENU_CURRENT) != 0 && (flags & PC_MENU_ENABLED) != 0) {
+    noteMenuFrame();
+  }
   const int parent = g_open.empty() ? -1 : g_open.back();
   const int depth = parent < 0 ? 0 : g_building.nodes[parent].depth + 1;
   g_building.nodes.push_back({studio, screen, control, flags, parent, depth});

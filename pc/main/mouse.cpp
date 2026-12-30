@@ -20,6 +20,8 @@
 
 #include "mouse.hpp"
 
+#include "first_start.hpp"
+
 #include <aurora/input.hpp>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_mouse.h>
@@ -36,6 +38,10 @@ namespace {
 
 // How long after the player's last update the cursor stays captured, in game frames.
 constexpr int kInPlayFrames = 30;
+// How long after a menu last had the pad the cursor still shows, in game frames: from one menu to the next takes up to
+// three seconds, while the game saves. A movie since then hides it until the next menu.
+constexpr int kMenuFrames = 200;
+constexpr int kMovieFrames = 12;
 
 SDL_Window* g_window = nullptr;
 std::atomic<double> g_radiansPerCount = 0.0;
@@ -56,10 +62,18 @@ int64_t g_arrivalNs[kArrivals]{};
 // Game frames so far, and the last in which a player update took the motion.
 std::atomic_int g_frame = 0;
 std::atomic_int g_lastTakeFrame = -kInPlayFrames - 1;
+std::atomic_int g_lastMenuFrame = -kMenuFrames - 1;
+std::atomic_int g_lastMovieFrame = -kMenuFrames - 1;
 
 // Main thread sets, any thread reads.
 std::atomic_bool g_wantCapture = false;
+std::atomic_bool g_hidden = false;
 std::atomic_bool g_captured = false;
+
+bool nothingToPointAt() {
+  const int menu = g_lastMenuFrame.load(std::memory_order_relaxed);
+  return g_frame - menu > kMenuFrames || g_lastMovieFrame.load(std::memory_order_relaxed) - menu > kMovieFrames;
+}
 
 int64_t now() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -99,6 +113,7 @@ aurora::input::EventResult passEvent(const aurora::input::InputEvent&, void*) {
 
 aurora::input::PointerMode pointerMode(void*) {
   return g_wantCapture.load(std::memory_order_relaxed) ? aurora::input::PointerMode::Relative
+         : g_hidden.load(std::memory_order_relaxed)    ? aurora::input::PointerMode::Hidden
                                                        : aurora::input::PointerMode::None;
 }
 
@@ -131,6 +146,7 @@ void rebootMouse() {
   }
   g_frame = 0;
   g_lastTakeFrame = -kInPlayFrames - 1;
+  g_lastMenuFrame = g_lastMovieFrame = -kMenuFrames - 1;
   g_wantCapture = false;  // Aurora frees the cursor at its next poll, as updateMouseCapture would
   g_captured = false;
 }
@@ -142,6 +158,8 @@ void updateMouseCapture() {
   const bool focused = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
   const bool inPlay = g_frame - g_lastTakeFrame.load(std::memory_order_relaxed) <= kInPlayFrames;
   g_wantCapture = focused && inPlay && !g_freed.load();
+  // With nothing to point at, a movie, a loading screen or the like, the cursor is hidden over the window.
+  g_hidden = !g_freed.load() && !firstStartOpen() && nothingToPointAt();
   // Aurora applies the preference when it next polls events; motion counts only once relative mode is on.
   g_captured = g_wantCapture && SDL_GetWindowRelativeMouseMode(g_window);
 }
@@ -160,6 +178,10 @@ void setAimSensitivity(double sights, double scope) {
 void setOriginalAimScaling(bool original) { g_originalAimScaling = original; }
 
 void setMouseFreed(bool freed) { g_freed = freed; }
+
+void noteMenuFrame() { g_lastMenuFrame = g_frame.load(); }
+
+void noteMovieFrame() { g_lastMovieFrame = g_frame.load(); }
 
 void addScriptedMouseMotion(double x, double y) { add(x, y); }
 
