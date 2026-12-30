@@ -223,7 +223,6 @@ constexpr MenuGroupDesc s8_groups[] = {
 constexpr MenuCond s9_g0_show[] = {{2, 1, 0x0, 0}};
 constexpr MenuItemDesc s9_g0_items[] = {
     {0, 1, 2, 0, nullptr, "CONTINUE"},
-    {-1, 3, 0, 0, "SETTINGS", "SETTINGS"},
     {1, 1, 3, 0, nullptr, "QUIT"},
 };
 constexpr MenuCond s9_g1_show[] = {{2, 5, 0x0, 0}};
@@ -232,7 +231,7 @@ constexpr MenuItemDesc s9_g1_items[] = {
     {1, 1, 6, 0, nullptr, "NO"},
 };
 constexpr MenuGroupDesc s9_groups[] = {
-    {"row", 1, 0x74, 4, 5, s9_g0_show, 1, nullptr, 0, nullptr, 0, s9_g0_items, 3, 0xffff, 0x0},
+    {"row", 1, 0x74, 4, 5, s9_g0_show, 1, nullptr, 0, nullptr, 0, s9_g0_items, 2, 0xffff, 0x0},
     {"abort?", 5, 0x70, 4, 5, s9_g1_show, 1, nullptr, 0, nullptr, 0, s9_g1_items, 2, 0xffff, 0x0},
 };
 constexpr MenuCond s10_g0_show[] = {{0, 0, 0x8c, 0}};

@@ -43,7 +43,7 @@ bool overlayOpen();
 // one the software drawing samples. On the thread that draws the overlay; kept for the program's life.
 ImTextureID overlayTexture(int width, int height, const unsigned char* rgba);
 
-// Opens the overlay at the next game frame, as F1 does (the pause screen's SETTINGS item).
+// Opens the overlay at the next game frame, as F1 does (a click on F1 SETTINGS).
 void openOverlay();
 
 // The frame rate in the top right corner (Video, Show frame rate): the frames presented in the last second.

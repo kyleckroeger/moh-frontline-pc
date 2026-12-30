@@ -38,6 +38,7 @@ struct MenuLegend {
 struct MenuLayout {
   std::vector<MenuLegend> legends;
   std::vector<MenuRect> texts;
+  bool pauseRow = false;  // the pause screen's row, with room made at its right for F1 SETTINGS
 };
 MenuLayout menuLayout();
 
@@ -49,12 +50,10 @@ struct MenuMouseButtons {
 // Then, with the bindings' context (PC_INPUT_*): the game key (pc/input.h) to press this update, or -1.
 int menuMouseUpdate(int context, const MenuMouseButtons& buttons);
 
-// A text the port draws among the game's (the pause screen's SETTINGS): an item of its own beside the control drawing
-// now, lit (selected) or not. A screen description names it (menu_screens.hpp's kMenuAreaExtra).
-void addMenuExtraText(float x0, float y0, float x1, float y1, const float settled[4], const char* text, bool lit);
-// The pointer selected that item (select) or moved off it onto the screen's own (!select), once: true with whether its
-// move sound is to play (the screen's own selection didn't move, so it plays none).
-bool takeMenuExtraPoint(const char* text, bool* select, bool* sound);
+// While the studio draws (game thread): whether it is drawing the pause screen's legends (CHANGE, CHOOSE); and says
+// that they were moved to make room for F1 SETTINGS in this frame (MenuLayout::pauseRow).
+bool drawingPauseLegends();
+void notePauseRow();
 
 // The pointer in the game's 640x448 (negative: not known yet), and a count that changes as it moves. Any thread.
 void menuPointer(float* x, float* y, unsigned* moves);

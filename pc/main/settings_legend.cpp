@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -36,12 +37,16 @@ constexpr float kDefaultColor[4] = {110.0f, 110.0f, 110.0f, 110.0f};  // the leg
 // Room kept clear round it, in the game's units: a word's space to the side, a little above and below.
 constexpr float kClearX = 16.0f, kClearY = 2.0f;
 
+// The pause screen's row as its file has it: CHANGE's picture starts at 196, CHOOSE's word ends at 448, and 48 is left
+// between the two legends. F1 SETTINGS follows at the same distance, laid out as CHOOSE (a 24 wide picture, the word 6
+// after it).
+constexpr float kPauseLeft = 196.0f, kPauseRight = 448.0f, kPauseApart = 48.0f;
+constexpr float kPauseKey = 24.0f, kPauseGap = 6.0f;
+
 const bool g_log = std::getenv("PC_SETTINGS_LEGEND_LOG") != nullptr;
 
 GameFont g_font;
 bool g_loaded = false;
-ImTextureID g_fontTexture{};
-bool g_fontMade = false;
 ImTextureID g_keyTexture{};
 bool g_keyMade = false;
 keycaps::Style g_keyStyle{};
@@ -57,9 +62,25 @@ constexpr float kClickMargin = 2.0f;  // as the menu mouse gives the game's lege
 // play from the shell's sounds: 0 as they move, 1 as A chooses, 2 as B goes back (the Mission Log, Options' lists,
 // the journals, the results and after-mission screens, the save screens). The main menu's desk plays each object's
 // own as A goes into it, none of them the settings': it gets the lists' 1. The pause screen plays from the in-level
-// sounds, where 0 chooses and 1 moves (PauseScr.scr's, as pause_settings.cpp has them).
+// sounds, where 0 chooses and 1 moves (PauseScr.scr's row, control 5, through message 530).
 constexpr int kFrontEndChoose = 1;
 constexpr int kPauseChoose = 0;
+
+// The font's picture, its alpha times `gain` (1 or more) and clamped: made once for each gain (the front end's 1 and
+// the pause screen's).
+ImTextureID fontTexture(float gain) {
+  static std::map<float, ImTextureID> made;
+  const auto found = made.find(gain);
+  if (found != made.end()) {
+    return found->second;
+  }
+  std::vector<uint8_t> rgba = g_font.rgba;
+  for (size_t i = 3; i < rgba.size(); i += 4) {
+    rgba[i] = static_cast<uint8_t>(std::min(255.0f, rgba[i] * gain + 0.5f));
+  }
+  return made[gain] = aurora_imgui_add_texture(static_cast<uint32_t>(g_font.width),
+                                               static_cast<uint32_t>(g_font.height), rgba.data());
+}
 
 bool overlaps(const MenuRect& a, const MenuRect& b) {
   return std::min(a.x1, b.x1) > std::max(a.x0, b.x0) && std::min(a.y1, b.y1) > std::max(a.y0, b.y0);
@@ -78,8 +99,35 @@ bool loadSettingsLegendFont() {
   return true;
 }
 
+float pauseLegendShift() {
+  static const float shift = [] {
+    float width = 0.0f, height = 0.0f;
+    legendTextSize(kText, 1.0f, &width, &height);
+    const float right = kPauseRight + kPauseApart + kPauseKey + kPauseGap + width;
+    return std::round(0.5f * (kGameWidth - (kPauseLeft + right)));  // (whole units: the text's coordinates are)
+  }();
+  return g_loaded ? shift : 0.0f;
+}
+
 SettingsLegendPlace placeSettingsLegend(const MenuLayout& layout, float textWidth, float textHeight) {
   SettingsLegendPlace place;
+  if (layout.pauseRow) {  // after the last of the row, as far from it as the others are from each other
+    const MenuLegend* last = nullptr;
+    for (const MenuLegend& legend : layout.legends) {
+      if (legend.hasText && (last == nullptr || legend.key.x0 > last->key.x0)) {
+        last = &legend;
+      }
+    }
+    if (last != nullptr) {
+      const float x = last->text.x1 + kPauseApart;
+      place.key = {x, last->key.y0, x + (last->key.x1 - last->key.x0), last->key.y1};
+      place.textX = place.key.x1 + (last->text.x0 - last->key.x1);
+      place.textY = last->text.y0;
+      std::copy(last->color, last->color + 4, place.color);
+      place.shown = true;
+    }
+    return place;
+  }
   // The legends in the picture's lower half (the Mission Log has its row at the top: not a row to join).
   const MenuLegend* row = nullptr;
   float margin = kGameWidth;
@@ -193,6 +241,8 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
   list->AddImage(g_keyTexture, at(place.key.x0, place.key.y0), at(place.key.x1, place.key.y1));
   // The text in the legends' colour, as the game's font draws it (font.cpp): the studio's colour (0-255) doubled
   // into the vertex colour, its alpha halved then doubled, and the result doubled again (TEV scale 2), each clamped.
+  // The last doubling is of the letter's own alpha times the vertex's: over 1 (the pause screen's 200, not the front
+  // end's 110) it makes the letters' soft edges heavier, which only a picture with those edges can show.
   const auto channel = [](float c, bool alpha) {
     const float vertex = std::clamp(alpha ? std::floor(c * 0.5f) * 2.0f : c * 2.0f, 0.0f, 255.0f) / 255.0f;
     return std::min(1.0f, vertex * 2.0f);
@@ -200,18 +250,14 @@ void drawSettingsLegend(ImDrawList* list, float width, float height) {
   const ImU32 color = ImGui::ColorConvertFloat4ToU32(ImVec4(channel(place.color[0], false),
                                                            channel(place.color[1], false),
                                                            channel(place.color[2], false), channel(place.color[3], true)));
-  if (!g_fontMade) {
-    g_fontTexture = aurora_imgui_add_texture(static_cast<uint32_t>(g_font.width), static_cast<uint32_t>(g_font.height),
-                                             g_font.rgba.data());
-    g_fontMade = true;
-  }
+  const ImTextureID font = fontTexture(std::max(1.0f, std::floor(place.color[3] * 0.5f) * 4.0f / 255.0f));
   const float iw = 1.0f / g_font.width, ih = 1.0f / g_font.height;
   for (const PlacedGlyph& p : glyphs) {
     const GameFont::Glyph& g = g_font.glyphs[p.code];
     if (g.width == 0 || g.height == 0) {
       continue;
     }
-    list->AddImage(g_fontTexture, at(place.textX + p.x, place.textY + p.y),
+    list->AddImage(font, at(place.textX + p.x, place.textY + p.y),
                    at(place.textX + p.x + g.width, place.textY + p.y + g.height), ImVec2(g.u * iw, g.v * ih),
                    ImVec2((g.u + g.width) * iw, (g.v + g.height) * ih), color);
   }
@@ -238,11 +284,7 @@ void drawLegendText(ImDrawList* list, const char* text, float size, float x, flo
   if (!g_loaded) {  // (no font: no text; loadSettingsLegendFont says so)
     return;
   }
-  if (!g_fontMade) {
-    g_fontTexture = aurora_imgui_add_texture(static_cast<uint32_t>(g_font.width), static_cast<uint32_t>(g_font.height),
-                                             g_font.rgba.data());
-    g_fontMade = true;
-  }
+  const ImTextureID font = fontTexture(1.0f);
   float width = 0.0f;
   const float iw = 1.0f / g_font.width, ih = 1.0f / g_font.height, k = size * unit;
   for (const PlacedGlyph& p : layoutText(g_font, text, &width)) {
@@ -250,7 +292,7 @@ void drawLegendText(ImDrawList* list, const char* text, float size, float x, flo
     if (g.width == 0 || g.height == 0) {
       continue;
     }
-    list->AddImage(g_fontTexture, ImVec2(x + p.x * k, y + p.y * k), ImVec2(x + (p.x + g.width) * k, y + (p.y + g.height) * k),
+    list->AddImage(font, ImVec2(x + p.x * k, y + p.y * k), ImVec2(x + (p.x + g.width) * k, y + (p.y + g.height) * k),
                    ImVec2(g.u * iw, g.v * ih), ImVec2((g.u + g.width) * iw, (g.v + g.height) * ih), color);
   }
 }

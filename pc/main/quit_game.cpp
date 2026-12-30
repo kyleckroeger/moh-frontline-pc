@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -27,7 +29,7 @@ constexpr float kTextSize = 1.5f;   // times the legends' font
 constexpr float kQuestionY = 190.0f;
 constexpr float kChoiceY = 232.0f;
 constexpr float kChoiceApart = 90.0f;  // from NO's centre to YES's
-// The box round the choice, as the pause screen's SETTINGS item has it: a few units round the letters.
+// The area the pointer has for a choice, a few units round the letters.
 constexpr float kPadX = 8.0f, kPadTop = 4.0f, kPadBottom = 6.0f;
 // The front end's sounds (message 530, as settings_legend.cpp has them): 0 moves, 1 chooses, 2 goes back.
 constexpr int kMoveSound = 0, kChooseSound = 1, kBackSound = 2;
@@ -39,12 +41,22 @@ std::atomic_bool g_quit{false};
 std::atomic<const char*> g_from{""};
 unsigned g_seenMoves = 0;
 
+// The chosen word pulses as the pause screen's Abort Mission? choice does (measured from its frames: the game fades it
+// down and up in a straight line, and the top of the fade is brighter than white, so it stays white for a while).
+constexpr double kPulsePeriod = 76.0 / 60.0, kPulseDip = 42.0 / 60.0;  // seconds: from dip to dip, and of a dip
+constexpr double kPulseLow = 0.53;                                     // of the full brightness, at the bottom
+int pulse(double seconds) {
+  const double t = std::fmod(seconds, kPulsePeriod) - (kPulsePeriod - kPulseDip);  // white first, then the dip
+  const double down = t <= 0.0 ? 0.0 : 1.0 - std::fabs(2.0 * t / kPulseDip - 1.0);
+  return static_cast<int>(255.0 * (1.0 - (1.0 - kPulseLow) * down) + 0.5);
+}
+
 struct Box {
   float x0, y0, x1, y1;
   bool contains(float x, float y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
 };
 
-// A choice's box in the game's 640x448, and its text's pen.
+// A choice's area in the game's 640x448, and its text's pen.
 Box choiceBox(int choice, float* penX, float* penY) {
   float w, h;
   legendTextSize(kChoices[choice], kTextSize, &w, &h);
@@ -148,7 +160,11 @@ bool quitConfirmInput(int context, const QuitConfirmKeys& keys) {
 }
 
 void drawQuitConfirm(ImDrawList* list, float width, float height) {
+  // The pulse starts over, white, as the question opens and as a choice becomes the selected one.
+  static int pulsing = -1;
+  static std::chrono::steady_clock::time_point since;
   if (!g_open.load()) {
+    pulsing = -1;
     return;
   }
   list->AddRectFilled(kLayerAllMin, kLayerAllMax, IM_COL32(0, 0, 0, 170));  // the whole picture, the bars' sides too
@@ -160,16 +176,17 @@ void drawQuitConfirm(ImDrawList* list, float width, float height) {
   drawLegendText(list, kQuestion, kTextSize, left + (kGameWidth - w) * 0.5f * unit, top + kQuestionY * unit, unit,
                  IM_COL32(222, 222, 222, 255));
   const int selected = g_choice.load();
+  const auto now = std::chrono::steady_clock::now();
+  if (pulsing != selected) {
+    pulsing = selected;
+    since = now;
+  }
+  const int bright = pulse(std::chrono::duration<double>(now - since).count());
   for (int i = 0; i < 2; ++i) {
     float px, py;
-    const Box box = choiceBox(i, &px, &py);
-    const bool lit = i == selected;
-    if (lit) {
-      list->AddRect(ImVec2(left + box.x0 * unit, top + box.y0 * unit), ImVec2(left + box.x1 * unit, top + box.y1 * unit),
-                    IM_COL32(255, 255, 255, 255), 0.0f, 0, std::max(1.0f, unit));
-    }
+    choiceBox(i, &px, &py);
     drawLegendText(list, kChoices[i], kTextSize, left + px * unit, top + py * unit, unit,
-                   lit ? IM_COL32(255, 255, 255, 255) : IM_COL32(128, 128, 128, 255));
+                   i == selected ? IM_COL32(bright, bright, bright, 255) : IM_COL32(128, 128, 128, 255));
   }
 }
 

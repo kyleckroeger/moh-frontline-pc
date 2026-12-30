@@ -48,7 +48,7 @@ Windows and drawn through [Aurora](https://github.com/encounter/aurora): no emul
    changed later.
 
 **F1** opens the settings in any menu or while playing (video, sound and subtitles, controls and keys, bug
-fixes, and cheats with a level select); the pause screen has SETTINGS too. **Alt+Enter** switches between a
+fixes, and cheats with a level select); the menus and the pause screen say so at the bottom, and a click there works too. **Alt+Enter** switches between a
 window and full screen. To quit, press Esc on the main menu, or choose Quit game in the settings.
 
 The eight deathmatch maps can be played alone: Multiplayer on the main menu, P to join as Player 1, then PLAY.

@@ -1,8 +1,8 @@
 // Quitting the game from inside it: Escape on the main menu's desk asks "QUIT THE GAME?" with YES and NO, drawn in the
-// game's own legend font with the port's white box round the choice (as the pause screen's SETTINGS item is), and the
-// settings overlay's Quit game button asks the same in its own style (settings_overlay.cpp). YES quits as closing the
-// window does (main.cpp's quit): the settings and keys are saved as they change and the memory card as it's written,
-// so nothing is left to write; a save still being written is waited for (pcCARDBusy).
+// game's own legend font, the choice pulsing as the pause screen's Abort Mission? does, and the settings overlay's
+// Quit game button asks the same in its own style (settings_overlay.cpp). YES quits as closing the window does
+// (main.cpp's quit): the settings and keys are saved as they change and the memory card as it's written, so nothing is
+// left to write; a save still being written is waited for (pcCARDBusy).
 #pragma once
 
 struct ImDrawList;

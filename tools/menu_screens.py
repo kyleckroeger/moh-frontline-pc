@@ -30,7 +30,6 @@ A description:
     textrow(c, x)  control c's texts, reaching right to x (the game's 640 by 448): a row whose boxes are in the
               backdrop;
     desk(c)   a desk object: control c's highlight picture (*_HL), where it would be drawn, in its shape;
-    extra(n)  the port's own item n (the pause screen's SETTINGS).
   Conditions: Is(control, offset, value), IsNot(control, offset, value), Enabled(control) (it takes events).
 """
 import argparse
@@ -77,8 +76,6 @@ def desk(c):
     return Area("desk", c)
 
 
-def extra(n):
-    return Area("extra", n)
 
 
 def key(i):
@@ -197,13 +194,11 @@ SCREENS = [
     Screen("opt_Password_Main.SCR", "the password typewriter", [
         G("keys", (0, 0x7c), 0, 0, items=[Item(k, key(k), "key %d" % k) for k in range(28)]),
     ]),
-    # The pause screen: control 1's row (+0x74, events 4 and 5 at 0x1ec3, 0x1f95: 0 CONTINUE, 1 QUIT) with the
-    # port's SETTINGS between; QUIT's A asks "Abort Mission?" with control 5 (+0x70, events 4 and 5 at 0x2b28,
+    # The pause screen: control 1's row (+0x74, events 4 and 5 at 0x1ec3, 0x1f95: 0 CONTINUE, 1 QUIT); QUIT's A asks "Abort Mission?" with control 5 (+0x70, events 4 and 5 at 0x2b28,
     # 0x2b83: 0 YES, 1 NO).
     Screen("PauseScr.SCR", "the pause screen", [
         G("row", (1, 0x74), LEFT, RIGHT, show=[Enabled(1)], items=[
             Item(0, texts(2), "CONTINUE"),
-            Item(-1, extra("SETTINGS"), "SETTINGS"),
             Item(1, texts(3), "QUIT"),
         ]),
         G("abort?", (5, 0x70), LEFT, RIGHT, show=[Enabled(5)], items=[
@@ -255,7 +250,7 @@ SCREENS = [
     ]),
 ]
 
-KINDS = {"draws": 0, "texts": 1, "desk": 2, "extra": 3, "key": 4, "line": 5, "rows": 6, "textrow": 7}
+KINDS = {"draws": 0, "texts": 1, "desk": 2, "key": 4, "line": 5, "rows": 6, "textrow": 7}
 CONDS = {"is": 0, "isnot": 1, "enabled": 2}
 
 

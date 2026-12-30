@@ -190,11 +190,11 @@ ROUTES = [
         ("expect", "1.0", "files: back to the top"),
     ]),
 ] + [
-    # The pause screen in the first level: CONTINUE, the port's SETTINGS and QUIT, and QUIT's question.
+    # The pause screen in the first level: CONTINUE and QUIT, QUIT's question, and F1 SETTINGS in the row below.
     ("pause", ["--level", "1"], "pause", [
         ("at", 300), ("press", "a"), ("at", 450), ("press", "a"), ("at", 600), ("press", "a"), ("at", 750), ("press", "a"), ("at", 900), ("press", "a"), ("at", 1050), ("press", "a"), ("at", 1200), ("press", "a"), ("at", 1350), ("press", "a"), ("at", 2000), ("press", "start"), ("wait", 300),
         ("check", "PauseScr.SCR"),
-        ("press", "right"), ("press", "right"), ("wait", 100),
+        ("press", "right"), ("wait", 100),
         ("click",),                                   # QUIT
         ("check", "PauseScr.SCR"),                    # Abort Mission?
         ("press", "b"), ("wait", 300), ("press", "start"), ("wait", 300),

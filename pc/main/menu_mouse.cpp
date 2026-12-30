@@ -121,6 +121,7 @@ struct Frame {
   std::vector<Draw> draws;
   std::vector<Measured> measured;
   int backdrop = -1;  // the draw that is the screen's backdrop, if its picture is known
+  bool pauseRow = false;  // the pause screen's legends were moved for F1 SETTINGS (notePauseRow)
 };
 
 const bool g_log = std::getenv("PC_MENU_MOUSE_LOG") != nullptr;
@@ -268,12 +269,6 @@ bool g_pendingKnown = false;
 constexpr int kPendingIdle = 120;
 std::vector<Ref> g_unreachable;
 const void* g_screenData = nullptr;  // the screen they are on
-// The port's own item to select or leave (takeMenuExtraPoint).
-struct ExtraPoint {
-  bool wanted = false;
-  std::string text;
-  bool select = false, sound = false;
-} g_extraPoint;
 
 // Window coordinates to the game's: the game's shape is the largest centred rectangle of 640x448's aspect (black
 // bars in the original shape; menus keep it with Fill too).
@@ -744,16 +739,6 @@ bool focused(const Screen& screen, const MenuGroupDesc& g) {
   return shown(screen, g) && holds(screen, g.focus, g.focusCount);
 }
 
-// The port's own item: lit as addMenuExtraText said.
-bool extraLit(const char* text) {
-  for (const Draw& d : g_frame.draws) {
-    if (d.node >= 0 && g_frame.nodes[d.node].control == 0xffffu && d.text == text) {
-      return (g_frame.nodes[d.node].flags & PC_MENU_ANIMATED) != 0;
-    }
-  }
-  return false;
-}
-
 // Whether a list has the pad and its selection holds the item's value (rows: the cursor is on its row).
 bool atValue(const Screen& screen, const MenuGroupDesc& g, const MenuItemDesc& it) {
   int v = 0;
@@ -763,22 +748,13 @@ bool atValue(const Screen& screen, const MenuGroupDesc& g, const MenuItemDesc& i
   return focused(screen, g) && readWord(screen, g.control, g.offset, &v) && v == it.value;
 }
 
-// Whether an item is the selected one: its list has the pad and its selection holds the item's value (the port's
-// own item: it is lit; the others aren't selected while it is).
+// Whether an item is the selected one: its list has the pad and its selection holds the item's value.
 bool isSelected(const Screen& screen, Ref ref) {
   if (screen.desc == nullptr || !ref.valid()) {
     return false;
   }
   const MenuGroupDesc& g = screen.desc->groups[ref.group];
   const MenuItemDesc& it = g.items[ref.item];
-  if (it.area == kMenuAreaExtra) {
-    return extraLit(it.extra);
-  }
-  for (int i = 0; i < g.itemCount; ++i) {
-    if (g.items[i].area == kMenuAreaExtra && extraLit(g.items[i].extra)) {
-      return false;
-    }
-  }
   return atValue(screen, g, it);
 }
 
@@ -907,13 +883,6 @@ Area areaOf(const Frame& frame, const MenuItemDesc& it) {
     }
     break;
   }
-  case kMenuAreaExtra:
-    for (const Draw& d : frame.draws) {
-      if (d.node >= 0 && frame.nodes[d.node].control == 0xffffu && d.text == it.extra) {
-        a.add(d.x0 - kTextMargin, d.y0 - kTextMargin, d.x1 + kTextMargin, d.y1 + kTextMargin);
-      }
-    }
-    break;
   case kMenuAreaKey:
     if (const Typewriter t = typewriter(frame); t.on) {
       float cx, cy, r;
@@ -1113,30 +1082,9 @@ std::vector<JumpStep> stepsTo(const Screen& screen, Ref ref) {
   return steps;
 }
 
-// Makes `ref` the selected item: the port's own item at once, the screen's by a jump in this update's event pass.
+// Makes `ref` the selected item, by a jump in this update's event pass.
 void select(const Screen& screen, Ref ref) {
   const MenuGroupDesc& g = screen.desc->groups[ref.group];
-  const MenuItemDesc& it = g.items[ref.item];
-  // The port's own item among the group's: it is selected, or left (and if the screen's selection is already where
-  // the pointer is, leaving it is the move and makes its sound).
-  const MenuItemDesc* own = nullptr;
-  for (int i = 0; i < g.itemCount; ++i) {
-    own = g.items[i].area == kMenuAreaExtra ? &g.items[i] : own;
-  }
-  if (it.area == kMenuAreaExtra) {
-    g_extraPoint = {true, it.extra, true, true};
-    if (g_log) {
-      std::fprintf(stderr, "menu mouse: select %s (the port's)\n", it.extra);
-    }
-    return;
-  }
-  const bool there = atValue(screen, g, it);
-  if (own != nullptr && extraLit(own->extra)) {
-    g_extraPoint = {true, own->extra, false, there};
-    if (there) {
-      return;
-    }
-  }
   if (g_pending != ref) {
     g_pendingIdle = 0;
   }
@@ -1148,7 +1096,7 @@ void select(const Screen& screen, Ref ref) {
   g_jumpStudio = screen.studio;
   g_jumpTo = ref;
   if (g_log) {
-    std::fprintf(stderr, "menu mouse: jump to %s (%zu steps, to %d)\n", it.name, g_jump.size(),
+    std::fprintf(stderr, "menu mouse: jump to %s (%zu steps, to %d)\n", g.items[ref.item].name, g_jump.size(),
                  g_jump.empty() ? -1 : g_jump.back().value);
   }
 }
@@ -1219,7 +1167,7 @@ void logCheck(const Screen& screen, const std::vector<Area>& list, Ref selected,
       continue;
     }
     for (int ii = 0; ii < g.itemCount; ++ii) {
-      if (g.items[ii].area != kMenuAreaExtra && g.items[ii].value == v) {
+      if (g.items[ii].value == v) {
         std::snprintf(line, sizeof line, " %d.%d", gi, ii);
         values += line;
       }
@@ -1451,7 +1399,6 @@ void rebootMenuMouse() {
   g_pendingIdle = 0;
   g_unreachable.clear();
   g_screenData = nullptr;
-  g_extraPoint = {};
   g_checkLog = {};
   std::lock_guard lock{g_outlineLock};
   g_outlines.clear();
@@ -1466,26 +1413,24 @@ void setScriptedMenuPointer(float x, float y) {
   ++g_moves;
 }
 
-void addMenuExtraText(float x0, float y0, float x1, float y1, const float settled[4], const char* text, bool lit) {
-  const int beside = g_open.empty() ? -1 : g_open.back();
-  if (beside < 0) {
-    return;
-  }
-  Node node = g_building.nodes[beside];
-  node.control = 0xffffu;
-  node.flags = (node.flags & ~static_cast<u32>(PC_MENU_ANIMATED)) | (lit ? PC_MENU_ANIMATED : 0u);
-  g_building.nodes.push_back(node);
-  const int index = static_cast<int>(g_building.nodes.size()) - 1;
-  g_building.draws.push_back({PC_MENU_TEXT, x0, y0, x1, y1, {settled[0], settled[1], settled[2], settled[3]},
-                              text, index});
-}
-
 void menuPointer(float* x, float* y, unsigned* moves) {
   std::lock_guard lock{g_lock};
   *x = g_x;
   *y = g_y;
   *moves = g_moves;
 }
+
+bool drawingPauseLegends() {
+  constexpr u32 kPauseLegends = 9;  // PauseScr.SCR's control that draws the row (its own number in the file)
+  if (std::none_of(g_open.begin(), g_open.end(), [](int n) { return g_building.nodes[n].control == kPauseLegends; })) {
+    return false;
+  }
+  const auto top = g_tops.find(g_building.nodes[g_open.front()].studio);
+  const auto file = top != g_tops.end() ? g_screenFiles.find(top->second) : g_screenFiles.end();
+  return file != g_screenFiles.end() && SDL_strcasecmp(file->second.c_str(), "PauseScr.SCR") == 0;
+}
+
+void notePauseRow() { g_building.pauseRow = true; }
 
 bool menuScreenIs(const char* file) {
   const std::string name = currentScreen().file;
@@ -1519,16 +1464,6 @@ void setMenuSubtitles(bool on) {
   g_jumpTo = {};
 }
 
-bool takeMenuExtraPoint(const char* text, bool* select, bool* sound) {
-  if (!g_extraPoint.wanted || g_extraPoint.text != text) {
-    return false;
-  }
-  *select = g_extraPoint.select;
-  *sound = g_extraPoint.sound;
-  g_extraPoint = {};
-  return true;
-}
-
 namespace {
 
 // The legends and texts the last frame drew, for the settings hint (settings_legend.hpp); read on another thread.
@@ -1558,6 +1493,7 @@ void publishLayout(const Frame& frame) {
       layout.texts.push_back({d.x0, d.y0, d.x1, d.y1});
     }
   }
+  layout.pauseRow = frame.pauseRow;
   std::lock_guard lock{g_layoutLock};
   g_layout = std::move(layout);
 }

@@ -8,7 +8,6 @@
 #include "menu_mouse.hpp"
 #include "mouse.hpp"
 #include "overlay_theme.hpp"
-#include "pause_settings.hpp"
 #include "prompts.hpp"
 #include "quit_game.hpp"
 #include "first_start.hpp"
@@ -1324,10 +1323,11 @@ void drawGameLayerItems() {
     return;  // (as the hints: not under the settings)
   }
   ImDrawList& layer = gameLayer();
-  // Only in the front end's menus (the results and after-mission screens are the front end's too): never in a level,
-  // where the pause screen has its own SETTINGS item (pause_settings.cpp) and its dialogs have no room for it.
-  if (bindingsContext() == PC_INPUT_MENU) {
-    // F1 SETTINGS as one of the game's own legends, in the picture's bottom right (settings_legend.hpp).
+  // F1 SETTINGS as one of the game's own legends (settings_legend.hpp): in the front end's menus (the results and
+  // after-mission screens are the front end's too), in the picture's bottom right, and in a level on the pause screen,
+  // in its row (not in its Abort Mission? box, which has no room for it).
+  const int context = bindingsContext();
+  if (context == PC_INPUT_MENU || (context == PC_INPUT_PAUSE && menuLayout().pauseRow)) {
     drawSettingsLegend(&layer, kLayerWidth, kLayerHeight);
   }
   // The main menu's quit question (quit_game.hpp), over the legends.
