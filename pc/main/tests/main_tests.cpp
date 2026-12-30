@@ -44,6 +44,7 @@ bool clickSettingsLegend(float, float, int) { return false; }
 // quit_game.cpp's, which quits the game: no question here.
 bool quitConfirmInput(int, const QuitConfirmKeys&) { return false; }
 bool quitConfirmOpen() { return false; }
+void noteMenuFrame() {}
 }  // namespace pc
 // IStudio.cpp's, which needs the game: no studio here.
 extern "C" const void* pcMenuStudioControl(const void*, unsigned int) { return nullptr; }

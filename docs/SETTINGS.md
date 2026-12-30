@@ -49,7 +49,7 @@ The game's menus work with the mouse alone, through the same presses the keys gi
 - The right button, or the mouse's back button (Mouse4), goes back (Esc).
 - The wheel moves up and down a list; in a row of choices (the pause screen's CONTINUE and QUIT), on a setting with a value beside it, and on the main menu's desk, it moves left and right.
 
-The cursor shows in the menus and on the pause screen, and is captured while you play.
+The cursor shows in the menus and on the pause screen, is captured while you play, and is hidden while a movie plays or a level loads.
 
 ## Controls
 

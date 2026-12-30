@@ -37,6 +37,11 @@ void setAimSensitivity(double sights, double scope);
 void setOriginalAimScaling(bool original);
 // While the overlay is open the cursor is free, for it.
 void setMouseFreed(bool freed);
+// Game thread: a menu has the pad in this frame. With none, and out of play (a movie, a loading screen), the cursor is
+// hidden.
+void noteMenuFrame();
+// Game thread: a movie draws in this frame.
+void noteMovieFrame();
 
 // Scripted motion (--press), in counts as the mouse reports them: x right, y down.
 void addScriptedMouseMotion(double x, double y);
