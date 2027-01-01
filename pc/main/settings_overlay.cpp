@@ -826,13 +826,11 @@ void drawPage(int page, float footer) {
     subtitlesSection();
     break;
   case kKeyboardMouse:
-    theme::heading("Mouse and prompts");
+    theme::heading("Mouse");
     settingsSection("Controls");
     if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
       ImGui::TextColored(kInkDim, "The game's own Invert look is on too: it turns the mouse over as well.");
     }
-    theme::heading("Lean and crouch");
-    settingsSection("Layout");
     theme::heading("Keys while playing");
     bindingsTable(true);
     theme::heading("Keys in the menus and on the pause screen");
@@ -953,6 +951,10 @@ void drawWindow(float scale) {
       drawPage(tab.first, footer);
       return;
     }
+    // What the keyboard and mouse and the controller share, above their tabs.
+    ImGui::Spacing();
+    settingsSection("Layout");
+    ImGui::Spacing();
     const int want = g_wantControls;
     g_wantControls = -1;
     tabRow("controls", kControlsTabs, want, [&](const Tab& inner) { drawPage(inner.first, footer); });

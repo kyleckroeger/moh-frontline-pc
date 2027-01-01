@@ -161,7 +161,10 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("msaa", "off"), std::string("1"));
   CHECK_EQ(norm("msaa", "8"), std::string());
   CHECK_EQ(norm("backend", "metal"), std::string());
-  CHECK_EQ(norm("button_prompts", "keyboard"), std::string("keyboard"));
+  CHECK_EQ(norm("button_prompts", "off"), std::string("off"));
+  for (const char* old : {"auto", "keyboard", "gamecube"}) {
+    CHECK_EQ(norm("button_prompts", old), std::string("on"));  // what it was before it was a switch
+  }
   CHECK_EQ(norm("keyboard_layout", "nolean"), std::string("nolean"));
   CHECK_EQ(norm("keyboard_layout", "lean"), std::string("classic"));  // the Lean keys layout, removed
   CHECK_EQ(std::string(SettingsModel::info("keyboard_layout")->section), std::string("Layout"));
@@ -956,7 +959,7 @@ TEST_NAMED(pad_bindings, "pad.buttons_drive_the_game_and_rebind") {
   pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_XBOXONE);
   CHECK(pc::padModern());
   pc::resetPadAxes();
-  // Crouch: the controller's own setting while it is in use, the keyboard's otherwise.
+  // Crouch: one setting for the keys and the controller; the game's own controller layouts toggle.
   pc::setCrouchHold(true);
   const int east = pc::inputFromName("Pad East"), crouchKey = pc::boundInputs(pc::findBinding("crouch", true))[0];
   // Keys held as --press holds them.
@@ -978,10 +981,12 @@ TEST_NAMED(pad_bindings, "pad.buttons_drive_the_game_and_rebind") {
   tap(crouchKey, false);
   CHECK_EQ(pcCrouchHold(), 1);
   tap(east, true);
+  CHECK_EQ(pcCrouchHold(), 1);
+  settings.modern = false;
+  pc::setPadSettings(settings);
   CHECK_EQ(pcCrouchHold(), 0);
-  pc::notePadEventForTest(false, 0);  // the mouse moves: whoever crouched by controller stays down
-  update(PC_INPUT_PLAY);
-  CHECK_EQ(pcCrouchHold(), 0);
+  settings.modern = true;
+  pc::setPadSettings(settings);
   pc::setCrouchHold(false);
   // Keys and the stick at once: forward from one, sideways from the other.
   const int forwardKey = pc::boundInputs(pc::findBinding("forward", true))[0];

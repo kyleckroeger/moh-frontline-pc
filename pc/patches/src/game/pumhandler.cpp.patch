@@ -1,14 +1,30 @@
 --- a/src/game/pumhandler.cpp
 +++ b/src/game/pumhandler.cpp
-@@ -108,6 +108,7 @@
+@@ -108,6 +108,8 @@
  extern CScreenFieldMode g_screen;
  extern CViewport g_viewport;
  extern CScene g_scene;
++#include <pc/prompts.h>  // PC
 +#include <pc/widescreen.h>  // PC
  #include "game/CShellMenu.h"
  extern bool g_bInMultiplayerMode;
  extern int g_NumPlayers;
-@@ -308,7 +309,9 @@
+@@ -292,7 +294,13 @@
+             if (!m_messages[4][i].Available())
+                 count++;
+         }
+-        if (count > 0) {
++        bool pcShown = false;  // PC: no band behind hints the player turned off (pc/prompts.h)
++        for (i = 0; i < POPUPS_IN_SECTION; i++) {
++            if (!m_messages[4][i].Available() &&
++                (m_messages[4][i].Get_r() == 60 || !pcPromptHidden(m_messages[4][i].GetString())))
++                pcShown = true;
++        }
++        if (count > 0 && pcShown) {
+             shrink = (4 - count) * 22;
+             _spritepolyvert verts[4] = {
+                 { 0.0f, 0.0f, left, 0.0f, 0.0f, 0x80808040 },
+@@ -308,7 +316,9 @@
              verts[2].y += sy2 * (float)g_screen.GetHeight() - (float)shrink;
              sy3 = g_viewport.m_top;
              verts[3].y += sy3 * (float)g_screen.GetHeight() - (float)shrink;
@@ -18,7 +34,7 @@
          }
          count = 0;
          for (int j = 0; j < POPUPS_IN_SECTION; j++) {
-@@ -322,7 +325,9 @@
+@@ -322,7 +332,9 @@
                  { 1.0f, 1.0f, right, bottom, 0.0f, 0x80808040 },
                  { 0.0f, 1.0f, left, bottom, 0.0f, 0x80808040 },
              };
@@ -28,3 +44,12 @@
          }
      }
      topSlot = -1;
+@@ -346,6 +358,8 @@
+                     if (!m_showBackground)
+                         break;
+                     if (section != 1) {
++                        if (message->Get_r() != 60 && pcPromptHidden(message->GetString()))  // PC: 60 is a hint asked for
++                            break;
+                         if (!g_scene.GetPlayer(0)->m_ui.m_letterBox) {
+                             if (i != topSlot || g_bInMultiplayerMode) {
+                                 if (message->Get_r() != 60)

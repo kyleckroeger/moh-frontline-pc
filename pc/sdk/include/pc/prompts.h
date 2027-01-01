@@ -38,6 +38,10 @@ float pcPromptAlign(void);
 /* CFont::DrawText: the text to show instead of `text`, or null. */
 const char* pcPromptText(const char* text);
 
+/* The messages during play: whether this one isn't to be drawn, as it names a button and the player turned such hints
+ * off. The game still has the message, and takes it down in its own time. */
+int pcPromptHidden(const char* text);
+
 /* CFont::DrawText, after the game queued `run` (`size` bytes, the run as
  * CFont::Render copies it) and the port laid out the replacement text as
  * `alt`: CFont::Link shows `alt` wherever it finds those bytes. */

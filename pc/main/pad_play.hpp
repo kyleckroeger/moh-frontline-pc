@@ -28,7 +28,6 @@ struct PadSettings {
   bool invert = false;
   double deadZone = 0.12;  // of a stick's reach
   bool southpaw = false;   // the sticks trade places
-  bool crouchHold = false;
   int vibration = 50;  // percent
 };
 void setPadSettings(const PadSettings& settings);
@@ -36,7 +35,6 @@ PadSettings padSettings();
 
 // Whether the controller plays in the Modern layout now.
 bool padModern();
-bool padCrouchHold();
 
 // pad_devices.cpp: the controller in use moved an axis (SDL's, -32768 to 32767); all zero when it leaves.
 void notePadAxis(int axis, int value);

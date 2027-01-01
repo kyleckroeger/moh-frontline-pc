@@ -38,7 +38,6 @@ PadSettings g_settings;
 int g_axes[SDL_GAMEPAD_AXIS_COUNT]{};
 
 std::atomic_bool g_modern{true};
-std::atomic_bool g_crouchHold{false};
 std::atomic_bool g_reaches{false};
 
 std::mutex g_filterLock;
@@ -62,7 +61,6 @@ void setPadSettings(const PadSettings& settings) {
     g_settings = settings;
   }
   g_modern = settings.modern;
-  g_crouchHold = settings.crouchHold;
   updatePadPlay();
 }
 
@@ -72,8 +70,6 @@ PadSettings padSettings() {
 }
 
 bool padModern() { return g_modern.load() && !gameCubePad() && pcGameMultiplayer() == 0; }
-
-bool padCrouchHold() { return g_crouchHold.load(); }
 
 Stick shapeStick(int x, int y, double deadZone) {
   const double dx = std::clamp(x / 32767.0, -1.0, 1.0), dy = std::clamp(y / 32767.0, -1.0, 1.0);

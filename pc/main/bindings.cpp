@@ -1037,9 +1037,9 @@ std::atomic_bool g_crouchHold{false};
 void setCrouchHold(bool hold) { g_crouchHold = hold; }
 }  // namespace pc
 
-// While a controller is in use, its own crouch setting; in the game's own layouts its button toggles, as the game has it.
+// For the keys and the controller alike; in the game's own controller layouts its button toggles, as the game has it.
 extern "C" int pcCrouchHold(void) {
-  return (pc::g_crouchByPad.load() ? pc::padModern() && pc::padCrouchHold() : pc::g_crouchHold.load()) ? 1 : 0;
+  return pc::g_crouchHold.load() && (!pc::g_crouchByPad.load() || pc::padModern()) ? 1 : 0;
 }
 
 namespace pc {

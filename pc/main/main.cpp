@@ -509,7 +509,6 @@ void applyPadSettings() {
   pad.deadZone = model.number("pad_deadzone") / 100.0;
   pad.invert = model.on("pad_invert");
   pad.southpaw = model.get("pad_sticks") == "southpaw";
-  pad.crouchHold = model.get("pad_crouch") == "hold";
   pad.vibration = static_cast<int>(model.number("pad_vibration"));
   pc::setPadSettings(pad);
 }
@@ -565,10 +564,7 @@ bool applySetting(const std::string& key, const std::string& value) {
   } else if (key == "subtitle_language") {
     pc::setSubtitleLanguage(value);
   } else if (key == "button_prompts") {
-    pc::PromptStyle style;
-    if (pc::parsePromptStyle(value, &style)) {
-      pc::setPromptStyle(style);
-    }
+    pc::setPromptHints(on);
   } else if (key == "aspect") {
     pc::setAspect(pc::parseAspect(value) == 1);
   } else if (key == "hud") {
@@ -665,9 +661,6 @@ int main(int argc, char** argv) {
   }
   if (g_options.invertMouse < 0) {
     g_options.invertMouse = model.on("invert_mouse") ? 1 : 0;
-  }
-  if (g_options.prompts.empty()) {
-    g_options.prompts = model.get("button_prompts");
   }
 
   if (g_options.verifyDisc) {
@@ -900,6 +893,7 @@ int main(int argc, char** argv) {
   pc::initLoadingTextDump(g_options.dumpDir, g_options.dumpEvery);
   pc::loadMissionNames();  // the level select's names, in the game's words (mission_names.hpp)
   pc::initPrompts(prompts);
+  pc::setPromptHints(model.on("button_prompts"));
   {
     pc::PadButtons buttons = pc::PadButtons::Automatic;
     pc::parsePadButtons(model.get("controller_buttons"), &buttons);

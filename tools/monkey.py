@@ -125,9 +125,8 @@ SETTINGS = {
     "pad_deadzone": ["0", "12", "40", "41", "nan"],
     "pad_invert": ["on", "off"],
     "pad_sticks": ["default", "southpaw", "left"],
-    "pad_crouch": ["toggle", "hold"],
     "pad_vibration": ["0", "50", "100", "101"],
-    "button_prompts": ["auto", "keyboard", "gamecube", "xbox"],
+    "button_prompts": ["on", "off", "auto", "xbox"],
     "pause_on_focus_loss": ["on", "off"],
     "fullscreen": ["on", "off"],
     "nonexistent": ["1"],
@@ -801,8 +800,8 @@ REGRESSIONS = [
     {"name": "rebind-mouse-click",
      "why": "binding a mouse button by clicking listened again (left) or removed it at once (right)",
      "args": ["--level", "1_1", "--exit-after", "380", "--dump-every", "10",
-              "--press", "200:ui=open,210:ui=tab:Controls,220:ui=click:743/846,240:ui=click:743/846,"
-                         "260:ui=hear:K,300:ui=click:957/846,320:ui=rclick:957/846,340:ui=hear:J"],
+              "--press", "200:ui=open,210:ui=tab:Controls,220:ui=click:743/814,240:ui=click:743/814,"
+                         "260:ui=hear:K,300:ui=click:957/814,320:ui=rclick:957/814,340:ui=hear:J"],
      "ui_dump": True,
      "bindings": {"forward": "Mouse1, Mouse2"}},
     {"name": "kill-in-landing-craft",

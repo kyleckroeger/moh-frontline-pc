@@ -84,8 +84,9 @@ brightness, a look (Newsreel: black and white film; 1940s print; War film; Vivid
 game's own sound effects and music volumes and sound mode (the same settings as its Options screen: a change in
 either shows in the other), the master volume, and subtitles. Controls: mouse sensitivity, aim and scope sensitivity
 (how far the mouse turns while aiming and through a sniper scope: 1x turns as far as not aiming), invert mouse (the
-game's own Invert look flips the mouse too), button prompts, lean or no lean, crouch (toggle or hold) and every key,
-two for each action. Changes apply at once, except those marked "Restart to apply".
+game's own Invert look flips the mouse too) and every key, two for each action. Above them, for the controller too:
+lean or no lean, crouch (toggle or hold), crosshair and button prompts (the hints that name a button, on or off).
+Changes apply at once, except those marked "Restart to apply".
 To quit: Esc on the main menu (then YES), or Quit game at the bottom right of the settings (F1), beside Close.
 Cheats: the original's cheats as switches, named as on its Bonus screen (MOHton Torpedo, Men With Hats...), Give
 ammo, Full health and a level select. The switches work at once, are off each time the game starts and stay on from

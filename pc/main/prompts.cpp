@@ -93,6 +93,7 @@ const char* menuAction(int kind) {
 }
 
 std::atomic<PromptStyle> g_style{PromptStyle::Automatic};
+std::atomic_bool g_hints{true};
 std::atomic<uint64_t> g_controllerScreenMs{0};
 std::atomic<uint64_t> g_layoutPageMs{0};  // a layout picture shown as the keyboard and mouse card
 
@@ -746,6 +747,8 @@ void rebootPrompts() {
 
 void setPromptStyle(PromptStyle style) { g_style = style; }
 
+void setPromptHints(bool on) { g_hints = on; }
+
 PromptStyle promptStyle() { return g_style.load(); }
 
 bool keyboardPrompts() {
@@ -907,6 +910,15 @@ extern "C" void pcPromptSpriteLoad(const void* sprite) {
     texture = makeTexture(found->second);
   }
   bindTexture(texture);
+}
+
+extern "C" int pcPromptHidden(const char* text) {
+  if (g_hints.load() || text == nullptr) {
+    return 0;
+  }
+  const std::string marked = namePlayActions(text, [](const char*) { return std::string("\x01"); },
+                                             [] { return std::string("\x01"); });
+  return marked != text ? 1 : 0;
 }
 
 extern "C" void pcPromptSetAlign(float align) { g_align = align; }

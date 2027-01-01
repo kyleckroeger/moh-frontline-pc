@@ -23,7 +23,7 @@ enum class PromptStyle {
   GameCube,   // always the GameCube's buttons
 };
 
-// settings.ini's button_prompts: auto, keyboard or gamecube; false if it's none of them.
+// --prompts, for tests: auto, keyboard or gamecube; false if it's none of them.
 bool parsePromptStyle(const std::string& text, PromptStyle* style);
 const char* promptStyleName(PromptStyle style);
 
@@ -36,6 +36,8 @@ void initPrompts(PromptStyle style);
 void rebootPrompts();
 void setPromptStyle(PromptStyle style);
 PromptStyle promptStyle();
+// settings.ini's button_prompts: whether the hints that name a button show during play (pcPromptHidden).
+void setPromptHints(bool on);
 
 // Whether the keyboard and mouse prompts show now.
 bool keyboardPrompts();

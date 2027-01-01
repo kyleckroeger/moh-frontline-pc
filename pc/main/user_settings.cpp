@@ -146,13 +146,6 @@ std::vector<SettingInfo> makeInfos() {
        .help = "On: pushing the mouse forward looks down. The game's own Invert look does this too, so with both "
                "on they cancel out.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
-  add({.key = "button_prompts", .section = "Controls", .label = "Button prompts",
-       .help = "Which buttons the menus and hints show.", .type = SettingType::Choice,
-       .choices = {{"auto", "Automatic",
-                    "Keys while you play with the keyboard and mouse, the GameCube's buttons once you use a "
-                    "controller."},
-                   {"keyboard", "Keyboard and mouse"}, {"gamecube", "GameCube buttons"}},
-       .fallback = "auto"});
   // settings.ini's keyboard_layout: lean (the Lean keys layout, removed) is read as classic (main.cpp moves its keys
   // back).
   add({.key = "keyboard_layout", .section = "Layout", .label = "Lean",
@@ -163,9 +156,9 @@ std::vector<SettingInfo> makeInfos() {
                    {"nolean", "No lean", "You walk while aiming just as when you don't. Nothing leans or ducks."}},
        .fallback = "classic"});
   add({.key = "crouch_mode", .section = "Layout", .label = "Crouch",
-       .help = "How the crouch key works.", .type = SettingType::Choice,
+       .help = "How the crouch key or button works.", .type = SettingType::Choice,
        .choices = {{"toggle", "Toggle (original)", "One press crouches, the next stands up, as on the GameCube."},
-                   {"hold", "Hold", "Crouched while the key is held. Let go and you stand once there's room."}},
+                   {"hold", "Hold", "Crouched while it is held. Let go and you stand once there's room."}},
        .fallback = "toggle"});
   add({.key = "crosshair", .section = "Layout", .label = "Crosshair",
        .help = "When the crosshair is on screen.", .type = SettingType::Choice,
@@ -173,6 +166,9 @@ std::vector<SettingInfo> makeInfos() {
                     "As on the GameCube: always on Easy, only while you aim on Normal and Hard."},
                    {"always", "Always", "The crosshair stays on screen, hidden while you reload."}},
        .fallback = "original"});
+  add({.key = "button_prompts", .section = "Layout", .label = "Button prompts",
+       .help = "Hints such as \"Press E to Open Door\" while you play, for the keys or controller you are using.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "on"});
   // Controller
   add({.key = "pad_layout", .section = "Controller", .label = "Layout",
        .help = "What the controller's buttons do.", .type = SettingType::Choice,
@@ -201,11 +197,6 @@ std::vector<SettingInfo> makeInfos() {
        .help = "Which stick moves and which looks.", .type = SettingType::Choice,
        .choices = {{"default", "Left moves, right looks"}, {"southpaw", "Right moves, left looks"}},
        .fallback = "default"});
-  add({.key = "pad_crouch", .section = "ControllerModern", .label = "Crouch",
-       .help = "How the controller's crouch button works.", .type = SettingType::Choice,
-       .choices = {{"toggle", "Toggle", "One press crouches, the next stands up."},
-                   {"hold", "Hold", "Crouched while the button is held."}},
-       .fallback = "toggle"});
   add({.key = "pad_vibration", .section = "Controller", .label = "Vibration strength",
        .help = "How hard the controller shakes. The game's own Vibration option must be on too.",
        .type = SettingType::Number, .min = 0, .max = 100, .step = 5, .suffix = "%%", .fallback = "50"});
@@ -282,6 +273,9 @@ std::string SettingsModel::normalize(const SettingInfo& info, const std::string&
     }
     if (text == "off" || text == "0" || text == "false" || text == "no") {
       return "off";
+    }
+    if (std::string(info.key) == "button_prompts" && (text == "auto" || text == "keyboard" || text == "gamecube")) {
+      return "on";  // which buttons they named, before it was a switch
     }
     return {};
   case SettingType::Number: {

@@ -22,6 +22,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level_smoke import windows_path, write_png  # noqa: E402
 
+# The runs see only their virtual controllers: with a real one plugged in, the first push goes to changing between them.
+NO_REAL = ["SDL_JOYSTICK_HIDAPI", "SDL_XINPUT_ENABLED", "SDL_JOYSTICK_RAWINPUT", "SDL_DIRECTINPUT_ENABLED",
+           "SDL_JOYSTICK_GAMEINPUT", "SDL_JOYSTICK_WGI"]
+os.environ.update({name: "0" for name in NO_REAL})
+os.environ["WSLENV"] = ":".join(filter(None, [os.environ.get("WSLENV"), *NO_REAL]))
+
 LEVEL = "1_1"
 DEGREES = 180 / math.pi
 GAMECUBE_TURN = 0.00035156251 * 127 * 59.94 * DEGREES  # the C stick all the way, degrees a second
@@ -132,6 +138,11 @@ def check_mixed(trace, log):
     yield "the key does", not trace.at(900, "flags") & 2
 
 
+def check_crouch_hold(trace, log):
+    yield "holding the button crouches", trace.at(560, "flags") & 2
+    yield "letting go stands up", not trace.at(680, "flags") & 2
+
+
 def check_unplugged(trace, log):
     yield "unplugging in play is seen", "the one in use is gone" in log
     yield "and pauses the game: a stick plugged in again does nothing", abs(trace.turned(480, 539)) < 1
@@ -151,6 +162,7 @@ def other_stick(script):
     return [(a, b, swap.get(what[:-1], what[:-1]) + what[-1] if what[:-1] in swap else what) for a, b, what in script]
 
 
+CROUCH_HOLD = [(300, 359, "rightx+"), (500, 600, "east")]
 UNPLUG = [(300, 359, "rightx+"), (400, 400, "detach"), (460, 460, "attach:xbox"), (480, 539, "rightx+")]
 # Both at once; raw: items as --press has them.
 MIXED = [(300, 359, "rightx+"), (420, 479, "rightx+"), (540, 569, "leftx+"), (640, 699, "righty+"), (720, 725, "east")]
@@ -170,7 +182,8 @@ RUNS = {
     "gamecube": ("gamecube", {}, MODERN, check_original),
     "original": ("xbox", {"pad_layout": "original"}, MODERN, check_original),
     "southpaw": ("xbox", {"pad_sticks": "southpaw"}, other_stick(MODERN), check_southpaw),
-    "mixed": ("xbox", {"crouch_mode": "hold"}, MIXED, check_mixed),
+    "mixed": ("xbox", {}, MIXED, check_mixed),
+    "crouch_hold": ("xbox", {"crouch_mode": "hold"}, CROUCH_HOLD, check_crouch_hold),
     "pick": ("xbox", {}, PICK, check_pick),
     "new_game": ("xbox", {}, NEW_GAME, check_new_game),
     "unplugged": ("xbox", {}, UNPLUG, check_unplugged),
