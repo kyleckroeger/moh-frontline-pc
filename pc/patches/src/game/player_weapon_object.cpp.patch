@@ -1,0 +1,18 @@
+--- a/src/game/player_weapon_object.cpp
++++ b/src/game/player_weapon_object.cpp
+@@ -41,6 +41,7 @@
+ 
+ enum EDumpType {};
+ 
++#include <pc/view.h>  // PC
+ #include "game/CVector3.h"
+ #include "game/CVector4.h"
+ #include "game/CMatrix.h"
+@@ -166,6 +167,7 @@
+     CVector3 position;
+     ((ISceneNode*)camera)->GetForward(forward);
+     ((ISceneNode*)camera)->GetPosition(position);
++    pcShownAim(m_player->m_controller, forward.d.v);  // PC: shots go where the view on screen looks (pc/view.h)
+     m_weapon->m_weaponPosition = position;
+     m_weapon->m_direction = forward;
+     switch (m_weapon->m_type) {

@@ -48,6 +48,8 @@
 #include <vector>
 
 extern "C" BOOL pcDrawTagsOn = FALSE;
+extern "C" const void* pcHeldGun = nullptr;
+extern "C" BOOL pcDrawingHeldGun = FALSE;
 
 namespace pc {
 namespace {
@@ -167,7 +169,17 @@ FrameTable<PointerKey, const void*> g_cacheEntries;  // matrix cache entry -> th
 FrameTable<PointerKey, bool> g_cacheObjects;
 DrawTagCounts g_counts;
 
-void setTag(uint64_t tag) { AuroraSetDrawTag(tag); }
+// Noted with a packet's tag, never given to Aurora: the mounted gun in the player's hands.
+constexpr uint64_t kHeld = uint64_t{1} << 63;
+bool g_heldLock = false;
+
+void setTag(uint64_t tag) {
+  if (const bool held = (tag & kHeld) != 0; held != g_heldLock) {
+    g_heldLock = held;
+    AuroraSetViewLockedInWorld(held);
+  }
+  AuroraSetDrawTag(tag & ~kHeld);
+}
 
 // The categories counted, by kind, with the weapon in hand apart.
 enum Category { kStatic, kSkinned, kWeapon, kSky, kParticles, kTracer, kWorld, kDecal, kOther, kCategories };
@@ -764,6 +776,9 @@ void initDrawTags(const std::string& log, bool latency) {
 
 void rebootDrawTags() {
   g_node = nullptr;
+  pcHeldGun = nullptr;
+  pcDrawingHeldGun = FALSE;
+  g_heldLock = false;
   g_packets.nextFrame();
   g_draws.nextFrame();
   g_skins.nextFrame();
@@ -822,9 +837,10 @@ extern "C" void pcDrawNodeImpl(const void* node) { pc::g_node = node; }
 
 extern "C" void pcDrawRecordImpl(const void* packet, u32 kind, u32 meshAddress, u32 part) {
   using namespace pc;
-  const uint32_t node = g_node != nullptr ? stableAddr32(g_node) : 0;
+  const bool held = pcDrawingHeldGun != FALSE;
+  const uint32_t node = (g_node != nullptr ? stableAddr32(g_node) : 0) ^ (held ? 1 : 0);  // apart from its vehicle
   uint32_t& nth = g_draws.get(DrawKey{kind, node, meshAddress, part});
-  g_packets.get(PointerKey{packet}) = makeTag(kind, node, meshAddress, part, nth++);
+  g_packets.get(PointerKey{packet}) = makeTag(kind, node, meshAddress, part, nth++) | (held ? kHeld : 0);
   ++g_counts.records;
 }
 

@@ -510,7 +510,7 @@ std::string padCardHeading() {
 
 std::string padCardFooter() {
   if (padModern()) {
-    return "Choosing a layout here replaces the Modern one. Settings (F1), Controller, brings it back.";
+    return "Choosing a layout here replaces the Modern one. Settings (F1), Controls, brings it back.";
   }
   const std::string back =
       padFamily() == PadFamily::Nintendo ? std::string("The - button") : padglyphs::name(padFamily(), padglyphs::kBack);

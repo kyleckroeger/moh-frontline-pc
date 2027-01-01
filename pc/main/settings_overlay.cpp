@@ -46,8 +46,18 @@ namespace {
 
 using namespace theme;  // the colours and fonts: overlay_theme.hpp
 
-const char* const kTabs[] = {"Video", "Sound", "Controls", "Controller", "Cheats"};
-constexpr int kTabCount = 5;
+// The pages, in the order a controller's LB and RB go through them. Controls holds two, each a tab inside it.
+enum Page { kVideo, kSound, kKeyboardMouse, kController, kCheats, kPageCount };
+struct Tab {
+  const char* label;
+  int first, last;  // its pages
+};
+constexpr Tab kTabs[] = {{"Video", kVideo, kVideo},
+                         {"Sound", kSound, kSound},
+                         {"Controls", kKeyboardMouse, kController},
+                         {"Cheats", kCheats, kCheats}};
+constexpr Tab kControlsTabs[] = {{"Keyboard and mouse", kKeyboardMouse, kKeyboardMouse},
+                                 {"Controller", kController, kController}};
 
 // Font sizes built into the atlas (pixels); the overlay picks the one nearest its scale.
 constexpr float kFontSizes[] = {15, 18, 22, 27, 33, 40, 48};
@@ -62,10 +72,11 @@ OverlayOptions g_options;
 std::atomic_bool g_toggle{false};  // F1
 std::atomic_bool g_escape{false};  // Escape, to close
 std::atomic_bool g_open{false};
-int g_tab = 0;
-int g_wantTab = -1;
+int g_page = kVideo;       // the page shown
+int g_wantPage = -1;       // the page to open
+int g_wantControls = -1;   // the same for the tabs inside Controls, which are only drawn once Controls is open
 std::atomic_bool g_originalPicked{false};
-int g_focusTab = -1;  // the tab whose first setting a controller is to start from, once it shows
+int g_focusPage = -1;  // the page whose first setting a controller is to start from, once it shows
 bool g_pausedForIt = false;
 
 // Rebinding. The key watch reads it: Escape then cancels the rebinding rather than closing the overlay.
@@ -298,7 +309,7 @@ void setOpen(bool open) {
       owePause();
     }
     g_note.clear();
-    g_focusTab = padInUse() ? g_tab : -1;
+    g_focusPage = padInUse() ? g_page : -1;
   } else {
     if (g_pausedForIt) {
       cancelPause();  // if the game hadn't paused yet, it needn't now
@@ -785,6 +796,120 @@ void quitQuestion() {
   ImGui::EndPopup();
 }
 
+// One page of settings, down to the footer.
+void drawPage(int page, float footer) {
+  g_page = page;
+  // Flattened: the D-pad goes on from the page's last setting to the buttons under it, and back.
+  ImGui::BeginChild("page", {0, -footer}, ImGuiChildFlags_NavFlattened);
+  if (g_focusPage == page) {
+    // SetKeyboardFocusHere, but only to stand on the setting: that would open a slider for typing.
+    g_focusPage = -1;
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGui::SetNavWindow(g.CurrentWindow);
+    ImGui::NavMoveRequestSubmit(ImGuiDir_None, ImGuiDir_Down,
+                                ImGuiNavMoveFlags_IsTabbing | ImGuiNavMoveFlags_FocusApi,
+                                ImGuiScrollFlags_KeepVisibleEdgeY);
+    g.NavTabbingDir = 1;
+    g.NavTabbingCounter = 1;
+  }
+  ImGui::Spacing();
+  switch (page) {
+  case kVideo:
+    settingsSection("Video");
+    break;
+  case kSound:
+    theme::heading("The game's sound (also in its Options screen)");
+    gameSoundSection();
+    theme::heading("After the game's mix");
+    settingsSection("Sound");
+    theme::heading("Subtitles");
+    subtitlesSection();
+    break;
+  case kKeyboardMouse:
+    theme::heading("Mouse and prompts");
+    settingsSection("Controls");
+    if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
+      ImGui::TextColored(kInkDim, "The game's own Invert look is on too: it turns the mouse over as well.");
+    }
+    theme::heading("Lean and crouch");
+    settingsSection("Layout");
+    theme::heading("Keys while playing");
+    bindingsTable(true);
+    theme::heading("Keys in the menus and on the pause screen");
+    ImGui::TextColored(kInkDim, "These stand for the GameCube buttons the screens name.");
+    bindingsTable(false);
+    ImGui::Spacing();
+    if (ImGui::Button("Reset all keys to their defaults")) {
+      resetBindings();
+      g_note = "Every key is back to its default.";
+    }
+    break;
+  case kController: {
+    const std::string name = padName(), unknown = unknownPadName();
+    theme::heading("Your controller");
+    ImGui::TextColored(name.empty() ? kInkDim : kInk, "%s",
+                       name.empty() ? "No controller found: plug one in, or pair it with Windows." : name.c_str());
+    if (!unknown.empty()) {
+      ImGui::TextColored(kWarn, "%s isn't recognised. docs/SETTINGS.md says how to add it.", unknown.c_str());
+    }
+    settingsSection("Controller");
+    if (userSettings().get("pad_layout") != "modern" || gameCubePad()) {
+      ImGui::Spacing();
+      ImGui::TextColored(kInkDim, "The buttons are the game's own: Options, Controller in its menus.");
+      break;
+    }
+    theme::heading("Sticks and aiming");
+    settingsSection("ControllerModern");
+    if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
+      ImGui::TextColored(kInkDim, "The game's own Invert look is on too: it turns the stick over as well.");
+    }
+    theme::heading("Buttons while playing");
+    bindingsTable(true, true);
+    ImGui::Spacing();
+    ImGui::TextColored(kInkDim, "The menus and the pause screen use the buttons they show.");
+    ImGui::Spacing();
+    if (ImGui::Button("Reset all buttons to their defaults")) {
+      resetPadBindings();
+      g_note = "Every button is back to its default.";
+    }
+    break;
+  }
+  case kCheats:
+    drawCheatsPage();  // cheats.cpp
+    break;
+  }
+  ImGui::EndChild();
+}
+
+// A row of tabs: typed words, the open one inverted, black type on cream. drawTab draws the open one's inside; `want` is
+// a page whose tab to open, or -1.
+template <size_t N, typename DrawTab>
+void tabRow(const char* id, const Tab (&tabs)[N], int want, DrawTab drawTab) {
+  ImGui::PushFont(typeFont());
+  const bool tabBar = ImGui::BeginTabBar(id);
+  ImGui::PopFont();
+  if (!tabBar) {
+    return;
+  }
+  // The tab ImGui draws as open this frame: its choice made last frame, taken when the first tab is laid out.
+  const ImGuiTabBar* bar = ImGui::GetCurrentTabBar();
+  const ImGuiID openId = bar->NextSelectedTabId != 0 ? bar->NextSelectedTabId : bar->SelectedTabId;
+  for (const Tab& tab : tabs) {
+    const bool wanted = want >= tab.first && want <= tab.last;
+    const bool open = openId != 0 ? ImGui::GetID(tab.label) == openId : &tab == tabs;
+    ImGui::PushFont(typeFont());
+    ImGui::PushStyleColor(ImGuiCol_Text, open ? kInkOnCream : kInkDim);
+    const bool selected = ImGui::BeginTabItem(tab.label, nullptr, wanted ? ImGuiTabItemFlags_SetSelected : 0);
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    if (selected) {
+      drawTab(tab);
+      ImGui::EndTabItem();
+    }
+  }
+  ImGui::EndTabBar();
+}
+
 void drawWindow(float scale) {
   ImGuiIO& io = ImGui::GetIO();
   const ImVec2 size{std::min(io.DisplaySize.x * 0.92f, 1180 * scale), std::min(io.DisplaySize.y * 0.9f, 820 * scale)};
@@ -820,110 +945,19 @@ void drawWindow(float scale) {
   }
   ImGui::Spacing();
   const float footer = ImGui::GetFrameHeightWithSpacing() * 1.6f;
-  // The tabs are typed words; the open one is inverted, black type on cream.
-  ImGui::PushFont(typeFont());
-  const bool tabBar = ImGui::BeginTabBar("tabs");
-  ImGui::PopFont();
-  if (tabBar) {
-    // The tab ImGui draws as open this frame: its choice made last frame, taken when the first tab is laid out.
-    const ImGuiTabBar* bar = ImGui::GetCurrentTabBar();
-    const ImGuiID openId = bar->NextSelectedTabId != 0 ? bar->NextSelectedTabId : bar->SelectedTabId;
-    for (int i = 0; i < kTabCount; ++i) {
-      const ImGuiTabItemFlags tabFlags = g_wantTab == i ? ImGuiTabItemFlags_SetSelected : 0;
-      const bool open = openId != 0 ? ImGui::GetID(kTabs[i]) == openId : i == 0;
-      ImGui::PushFont(typeFont());
-      ImGui::PushStyleColor(ImGuiCol_Text, open ? kInkOnCream : kInkDim);
-      const bool selected = ImGui::BeginTabItem(kTabs[i], nullptr, tabFlags);
-      ImGui::PopStyleColor();
-      ImGui::PopFont();
-      if (selected) {
-        g_tab = i;
-        // Flattened: the D-pad goes on from the page's last setting to the buttons under it, and back.
-        ImGui::BeginChild("page", {0, -footer}, ImGuiChildFlags_NavFlattened);
-        if (g_focusTab == i) {
-          // SetKeyboardFocusHere, but only to stand on the setting: that would open a slider for typing.
-          g_focusTab = -1;
-          ImGuiContext& g = *ImGui::GetCurrentContext();
-          ImGui::SetNavWindow(g.CurrentWindow);
-          ImGui::NavMoveRequestSubmit(ImGuiDir_None, ImGuiDir_Down,
-                                      ImGuiNavMoveFlags_IsTabbing | ImGuiNavMoveFlags_FocusApi,
-                                      ImGuiScrollFlags_KeepVisibleEdgeY);
-          g.NavTabbingDir = 1;
-          g.NavTabbingCounter = 1;
-        }
-        ImGui::Spacing();
-        switch (i) {
-        case 0:
-          settingsSection("Video");
-          break;
-        case 1:
-          theme::heading("The game's sound (also in its Options screen)");
-          gameSoundSection();
-          theme::heading("After the game's mix");
-          settingsSection("Sound");
-          theme::heading("Subtitles");
-          subtitlesSection();
-          break;
-        case 2:
-          theme::heading("Mouse and prompts");
-          settingsSection("Controls");
-          if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
-            ImGui::TextColored(kInkDim, "The game's own Invert look is on too: it turns the mouse over as well.");
-          }
-          theme::heading("Lean and crouch");
-          settingsSection("Layout");
-          theme::heading("Keys while playing");
-          bindingsTable(true);
-          theme::heading("Keys in the menus and on the pause screen");
-          ImGui::TextColored(kInkDim, "These stand for the GameCube buttons the screens name.");
-          bindingsTable(false);
-          ImGui::Spacing();
-          if (ImGui::Button("Reset all keys to their defaults")) {
-            resetBindings();
-            g_note = "Every key is back to its default.";
-          }
-          break;
-        case 3: {
-          const std::string name = padName(), unknown = unknownPadName();
-          theme::heading("Controller");
-          ImGui::TextColored(name.empty() ? kInkDim : kInk, "%s",
-                             name.empty() ? "No controller found: plug one in, or pair it with Windows." : name.c_str());
-          if (!unknown.empty()) {
-            ImGui::TextColored(kWarn, "%s isn't recognised. docs/SETTINGS.md says how to add it.", unknown.c_str());
-          }
-          settingsSection("Controller");
-          if (userSettings().get("pad_layout") != "modern" || gameCubePad()) {
-            ImGui::Spacing();
-            ImGui::TextColored(kInkDim, "The buttons are the game's own: Options, Controller in its menus.");
-            break;
-          }
-          theme::heading("Sticks and aiming");
-          settingsSection("ControllerModern");
-          if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
-            ImGui::TextColored(kInkDim, "The game's own Invert look is on too: it turns the stick over as well.");
-          }
-          theme::heading("Buttons while playing");
-          bindingsTable(true, true);
-          ImGui::Spacing();
-          ImGui::TextColored(kInkDim, "The menus and the pause screen use the buttons they show.");
-          ImGui::Spacing();
-          if (ImGui::Button("Reset all buttons to their defaults")) {
-            resetPadBindings();
-            g_note = "Every button is back to its default.";
-          }
-          break;
-        }
-        case 4:
-          drawCheatsPage();  // cheats.cpp
-          break;
-        }
-        ImGui::EndChild();
-        ImGui::EndTabItem();
-      }
-    }
-    ImGui::EndTabBar();
+  if (g_wantPage >= 0) {
+    g_wantControls = g_wantPage;
   }
-  g_wantTab = -1;
+  tabRow("tabs", kTabs, g_wantPage, [&](const Tab& tab) {
+    if (tab.first == tab.last) {
+      drawPage(tab.first, footer);
+      return;
+    }
+    const int want = g_wantControls;
+    g_wantControls = -1;
+    tabRow("controls", kControlsTabs, want, [&](const Tab& inner) { drawPage(inner.first, footer); });
+  });
+  g_wantPage = -1;
   ImGui::Separator();
   if (!g_note.empty()) {
     ImGui::TextColored(listeningForInput() ? kInkBright : kInk, "%s", g_note.c_str());
@@ -1083,11 +1117,15 @@ void runScript(const std::string& item) {
   } else if (item == "close") {
     setOpen(false);
   } else if (item.rfind("tab:", 0) == 0) {
-    for (int i = 0; i < kTabCount; ++i) {
-      if (item.substr(4) == kTabs[i]) {
-        g_wantTab = i;
+    const auto find = [&](const auto& tabs) {
+      for (const Tab& tab : tabs) {
+        if (item.substr(4) == tab.label) {
+          g_wantPage = tab.first;
+        }
       }
-    }
+    };
+    find(kTabs);
+    find(kControlsTabs);
   } else if (item.rfind("click:", 0) == 0 || item.rfind("rclick:", 0) == 0 || item.rfind("hover:", 0) == 0) {
     const bool right = item[0] == 'r';
     const bool hover = item[0] == 'h';
@@ -1412,8 +1450,8 @@ void overlayFrame(int frame) {
         setOpen(false);
       }
     } else if (!g_uiBusy && !g_askQuit && (pressed & 6) != 0) {
-      g_wantTab = (g_tab + ((pressed & 2) != 0 ? kTabCount - 1 : 1)) % kTabCount;
-      g_focusTab = g_wantTab;
+      g_wantPage = (g_page + ((pressed & 2) != 0 ? kPageCount - 1 : 1)) % kPageCount;
+      g_focusPage = g_wantPage;
     }
   }
   if (g_listenAction >= 0 && g_listenPad && SDL_GetTicks() > g_listenUntil) {

@@ -75,7 +75,7 @@ In the menus: the arrow keys or W A S D move, Enter or Space accepts, Esc or Bac
 point and click with the mouse (right-click goes back). Every key can be changed in the settings (F1, Controls).
 Controllers work too, in every menu and while playing, together with the keyboard and mouse: plug one in and use it.
 Xbox, PlayStation and Nintendo controllers show their own buttons. The layout, sensitivity and buttons are in the settings
-(View or F1, Controller); see [Controllers](docs/SETTINGS.md#controllers).
+(View or F1, Controls, Controller); see [Controllers](docs/SETTINGS.md#controllers).
 
 ## Your files
 

@@ -1,6 +1,14 @@
 --- a/src/game/hierobject.cpp
 +++ b/src/game/hierobject.cpp
-@@ -460,14 +460,14 @@
+@@ -22,6 +22,7 @@
+ // functions in reverse source order, so they are written last to first.
+ /* inferred: this file's CVector3 is the shared game/CVector3.h with the assignment through the
+    double-pair union (both doublewords loaded before either is stored) */
++#include <pc/draw_tag.h>  // PC
+ #include "game/msl_sqrtf.h"
+ 
+ #include "game/CVector3.h"
+@@ -460,14 +461,14 @@
              CVector3 otherPos;
              other->GetPosition(otherPos);
              CVector3 push(contactPos.d.v[0] - otherPos.d.v[0], contactPos.d.v[1] - otherPos.d.v[1], contactPos.d.v[2] - otherPos.d.v[2]);
@@ -17,7 +25,7 @@
              } else if (m_scriptMove || m_scriptTurn || m_scriptValue) {
                  CMatrix inverse;
                  inverse.FastInverse(m_matrix);
-@@ -479,7 +479,7 @@
+@@ -479,7 +480,7 @@
                  normal.d.v[0] = contactPos.d.v[0] - local.d.v[0];
                  normal.d.v[1] = contactPos.d.v[1] - local.d.v[1];
                  normal.d.v[2] = contactPos.d.v[2] - local.d.v[2];
@@ -26,3 +34,18 @@
              }
              if (push.Dot(normal) < 0.0f) {
                  m_moveStep = 0.0f;
+@@ -574,8 +575,13 @@
+ 
+ void CHierObject::Draw(CDrawContext& context) {
+     CStaticObject::Draw(context);
+-    for (CHierObject* child = m_firstChild; child; child = child->m_nextSibling)
++    for (CHierObject* child = m_firstChild; child; child = child->m_nextSibling) {
++        const BOOL pcHeld = pcDrawingHeldGun;  // PC: the gun on a vehicle, and what hangs on it (pc/draw_tag.h)
++        if (pcHeldGun && static_cast<CStaticObject*>(child) == pcHeldGun)
++            pcDrawingHeldGun = TRUE;
+         child->Draw(context);
++        pcDrawingHeldGun = pcHeld;
++    }
+ }
+ 
+ void CHierObject::SwapOut(CStaticMesh* mesh, MotionData* motion) {

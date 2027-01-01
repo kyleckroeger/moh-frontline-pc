@@ -23,11 +23,13 @@
 // blended), the sky (it only turns), tracers (drawn in the world). Nor what didn't move. The vertices that particles,
 // tracers and morphing faces rebuild on the CPU each update are moved by vertex_blend.cpp, in the same redraws.
 //
-// Whole objects or nothing: blocks are grouped by the node that drew them (the tag's object bits), and an object isn't
-// blended at all if one of its matrices moved more than kWorldLimits allow in one update (2 units, 45 degrees: from
-// the --block-log distributions on Omaha Beach, where soldiers' bones move at most 1.7 an update and props 1.5, and
-// one-off jumps past 100 degrees follow scripted cuts), if a matrix isn't rotation and scale, if one of its blocks has
-// no match in the frame before (it appeared, or changed parts), or if a tag's block count changed. Nor is anything in
+// Whole objects: blocks are grouped by the node that drew them (the tag's object bits), and an object isn't blended at
+// all if one of its matrices moved more than kWorldLimits allow in one update (2 units: from the --block-log
+// distributions on Omaha Beach, where soldiers' bones move at most 1.7 an update and props 1.5), if most of them turned
+// more, if a matrix isn't rotation and scale, or if none of its blocks has a match in the frame before. A part that
+// turned more than that on its own (a quick hand, a propeller) keeps its new turn and moves with the rest: its matrix's
+// origin is its joint, so it stays attached. A part without a match (a muzzle flash, a hat shot off) is drawn where the
+// update put it, and the rest still blends: otherwise a soldier stood still for an update at each shot. Nor is anything in
 // a frame after a cut, a camera switch or jump, an update that took more than one step, or the first frame after
 // those, when objects the game put somewhere new can still be on their way.
 //
@@ -65,8 +67,10 @@ namespace {
 
 using blend::Parts;
 
-constexpr blend::Limits kWorldLimits{2.0, 45.0};
-constexpr blend::Limits kWeaponLimits{0.1, 20.0};  // in eye space: the weapon's bob and sway
+constexpr blend::Limits kWorldLimits{2.0, 105.0};
+// In eye space: the weapon's bob and sway, and the hands' quickest moves as it is reloaded or hits (0.2 and 90 degrees
+// an update measured). Another weapon has no match in the frame before, whatever this is.
+constexpr blend::Limits kWeaponLimits{0.6, 120.0};
 
 // Below these a matrix didn't move: drawn as it is.
 constexpr double kStillMove = 1e-3;
@@ -89,6 +93,8 @@ struct Motion {
   blend::SlerpPlan turn;
   double basis[3][3];  // A1^T * N1, for the normal
   bool normal;
+  bool locked;         // fixed to the view
+  bool quick;          // turned past the limit: keeps its new turn
   uint8_t status;      // 0 moved, kStill, or a Reject
   float move, turnDegrees;
   int32_t used;        // its place among the moves the plan uses (g_used), or -1
@@ -198,6 +204,10 @@ std::vector<AuroraReplayCopy> g_copies;
 uint64_t g_copiesId = 0;
 std::vector<float> g_own, g_blended;
 BlendCounts g_counts;
+// The weapon in hand's own view narrows or widens in this frame (FrameInfo::weaponFrom): its matrices are scaled across
+// it, even where the weapon stands still.
+double g_weaponFrom = 0.0, g_weaponTo = 0.0;
+bool g_weaponZooms = false;
 
 // --blend-test checks.
 struct Checks {
@@ -222,6 +232,8 @@ struct ObjectState {
   float move = 0.0f, turn = 0.0f;
   bool moved = false;
   bool counted = false;
+  uint32_t good = 0, quick = 0;  // its slots within the turn limit, and past it
+  float quickTurn = 0.0f;
 };
 // This frame's objects, in the order of their object hash; g_blockObject gives each block's.
 std::vector<ObjectState> g_objects;
@@ -386,6 +398,9 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
     g_counts.cut = kBlendSkipped;
     return;
   }
+  g_weaponFrom = info.weaponFrom;
+  g_weaponTo = info.weaponTo;
+  g_weaponZooms = g_weaponFrom > 0.0 && g_weaponTo > 0.0 && std::fabs(g_weaponFrom - g_weaponTo) > 1e-5;
   double viewNow[3][4], viewBefore[3][4], change[3][4];
   for (int r = 0; r < 3; ++r) {
     for (int c = 0; c < 4; ++c) {
@@ -448,18 +463,32 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
       for (size_t k = n0; k < n1; ++k) {
         g_matches[g_now[k].second] = frame->blocks[g_now[k].second].prev;
       }
-    } else if (n1 - n0 != b1 - b0) {
-      reject(state, kNew, frame->blocks[g_now[n0].second]);
     } else {
-      for (size_t k = 0; k < n1 - n0 && state.reject == 0; ++k) {
+      bool whole = n1 - n0 == b1 - b0;
+      for (size_t k = 0; k < n1 - n0 && whole; ++k) {
         const AuroraDrawBlock& a = frame->blocks[g_now[n0 + k].second];
         const AuroraDrawBlock& b = prev->blocks[g_before[b0 + k].second];
-        if ((a.tag >> 56) != (b.tag >> 56) || a.flags != b.flags || a.posLoaded != b.posLoaded) {
-          reject(state, kNew, a);
-        }
-        g_matches[g_now[n0 + k].second] = static_cast<int32_t>(g_before[b0 + k].second);
+        whole = (a.tag >> 56) == (b.tag >> 56) && a.flags == b.flags && a.posLoaded == b.posLoaded;
       }
-      g_counts.rematched += state.reject == 0;
+      bool any = whole;
+      for (size_t k = n0; k < n1; ++k) {
+        const uint32_t i = g_now[k].second;
+        if (whole) {
+          g_matches[i] = static_cast<int32_t>(g_before[b0 + (k - n0)].second);
+          continue;
+        }
+        // Parts came or went: those with a match of their own still blend.
+        const AuroraDrawBlock& block = frame->blocks[i];
+        const AuroraDrawBlock* old = block.prev >= 0 ? &prev->blocks[block.prev] : nullptr;
+        if (old != nullptr && blendable(*old) && old->tagCount == block.tagCount && old->flags == block.flags) {
+          g_matches[i] = block.prev;
+          any = true;
+        }
+      }
+      if (!any) {
+        reject(state, kNew, frame->blocks[g_now[n0].second]);
+      }
+      g_counts.rematched += whole;
     }
     n0 = n1;
     b0 = b1;
@@ -515,6 +544,8 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
         g_motionOwn.push_back({own.pos[slot], normal ? own.nrm[slot] : nullptr});
         Motion& m = g_motions.emplace_back();
         m.normal = normal;
+        m.locked = locked;
+        m.quick = false;
         m.used = -1;
         // The matrix now, taken apart once a frame however many moves share it.
         const Decomposed* to = g_decomposed.find(key.x1);
@@ -562,8 +593,11 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
                                                     : 0;
           if (m.status == kTurn) {
             m.turnDegrees = static_cast<float>(blend::angleDegrees(m.from.q, m.to.q));
+            m.from.q = m.to.q;
+            m.quick = true;
+            m.status = 0;
           }
-          const bool still = move < kStillMove && turnCos > kStillTurnHalfCos &&
+          const bool still = !m.quick && !(locked && g_weaponZooms) && move < kStillMove && turnCos > kStillTurnHalfCos &&
                              std::fabs(m.from.s[0] - m.to.s[0]) < kStillScale &&
                              std::fabs(m.from.s[1] - m.to.s[1]) < kStillScale &&
                              std::fabs(m.from.s[2] - m.to.s[2]) < kStillScale;
@@ -586,6 +620,16 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
         }
       }
       const Motion& m = g_motions[index];
+      if (m.quick) {
+        ++state.quick;
+        if (state.quick == 1) {
+          state.kind = static_cast<uint8_t>(block.tag >> 56);
+          state.tag = block.tag;
+          state.quickTurn = m.turnDegrees;
+        }
+      } else {
+        ++state.good;
+      }
       if (m.status == kStill) {
         continue;
       }
@@ -604,6 +648,14 @@ void planObjectBlend(const AuroraBlockFrame* frame, const AuroraBlockFrame* prev
     plan.slotCount = static_cast<uint32_t>(g_slots.size() - first);
     g_blocks.push_back(plan);
     g_candidates.push_back({i, object, locked});
+  }
+
+  // Most of an object turned too far: it was put there, rather than swung round.
+  for (ObjectState& state : g_objects) {
+    if (state.reject == 0 && state.quick > state.good) {
+      state.reject = kTurn;
+      state.turn = state.quickTurn;
+    }
   }
 
   // Drop the blocks of rejected objects; the rest's slots become copies of the moves they use.
@@ -795,6 +847,8 @@ uint32_t writeObjectBlend(unsigned frame, double alpha) {
   g_writtenBlocks += g_counts.blocks;
   // At alpha 1 the frame's own floats, as they were: the picture is the game's.
   const bool own = alpha >= 1.0;
+  const ZoomScale weaponZoom =
+      g_weaponZooms ? zoomScale(g_weaponTo, g_weaponFrom + (g_weaponTo - g_weaponFrom) * alpha) : ZoomScale{1.0, 1.0};
   if (!own) {
     const size_t normals = g_used.size() * kMatrixFloats;
     for (size_t u = 0; u < g_used.size(); ++u) {
@@ -814,6 +868,12 @@ uint32_t writeObjectBlend(unsigned frame, double alpha) {
       }
       if (g_verify) {
         check(m, pos, nrm, alpha);
+      }
+      if (m.locked && g_weaponZooms) {
+        for (int c = 0; c < 4; ++c) {
+          pos[0][c] *= static_cast<float>(weaponZoom.x);
+          pos[1][c] *= static_cast<float>(weaponZoom.y);
+        }
       }
     }
   }

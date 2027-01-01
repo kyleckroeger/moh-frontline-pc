@@ -90,7 +90,7 @@ PLAY_ACTIONS = ["forward", "back", "strafe_left", "strafe_right", "turn_left", "
                 "previous_weapon", "weapon_1", "weapon_3", "weapon_4", "zoom_in", "zoom_out", "center_view", "hint",
                 "pause"]
 MENU_ACTIONS = ["up", "down", "left", "right", "accept", "back", "start", "x", "y", "z", "l", "r"]
-TABS = ["Video", "Sound", "Controls", "Cheats", "Game", "Nope"]
+TABS = ["Video", "Sound", "Controls", "Controller", "Cheats", "Game", "Nope"]
 # Each setting's values: valid ones, and some it must refuse.
 SETTINGS = {
     "preset": ["modern", "gamecube", "custom", "ps2"],
@@ -801,10 +801,10 @@ REGRESSIONS = [
     {"name": "rebind-mouse-click",
      "why": "binding a mouse button by clicking listened again (left) or removed it at once (right)",
      "args": ["--level", "1_1", "--exit-after", "380", "--dump-every", "10",
-              "--press", "200:ui=open,210:ui=tab:Controls,220:ui=click:743/533,240:ui=click:743/533,"
-                         "260:ui=hear:K,300:ui=click:743/577,320:ui=rclick:743/577,340:ui=hear:J"],
+              "--press", "200:ui=open,210:ui=tab:Controls,220:ui=click:743/846,240:ui=click:743/846,"
+                         "260:ui=hear:K,300:ui=click:957/846,320:ui=rclick:957/846,340:ui=hear:J"],
      "ui_dump": True,
-     "bindings": {"forward": "Mouse1", "back": "Mouse2"}},
+     "bindings": {"forward": "Mouse1, Mouse2"}},
     {"name": "kill-in-landing-craft",
      "why": "--kill-player in the D-Day landing craft crashed the game's death code",
      "args": ["--level", "6_1", "--kill-player", "30", "--exit-after", "7500"],

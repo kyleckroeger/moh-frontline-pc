@@ -65,8 +65,9 @@ screens show the buttons of what you used last. Buttons, as on an Xbox controlle
 look, RT fire, LT aim, A jump, B crouch, X reload, Y use, right stick pressed melee, left stick pressed level the
 view, RB and LB next and previous weapon, control pad up main weapon, down pistol, right heavy weapon, left grenades
 (up and down zoom a scope), Menu pause, View hint from HQ (in the menus and while paused, View opens the settings).
-Change them in the settings (F1, Controller), with the sensitivity, dead zone, inverted look, swapped sticks and
-vibration. Layout there, or picking a layout in the game's own Options, Controller, gives the GameCube's layouts.
+Change them in the settings (F1, Controls, Controller), with the sensitivity, dead zone, inverted look, swapped
+sticks and vibration. Layout there, or picking a layout in the game's own Options, Controller, gives the GameCube's
+layouts.
 If a controller isn't recognised, see docs/SETTINGS.md.
 
 Settings (F1)

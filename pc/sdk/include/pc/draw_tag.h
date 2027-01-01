@@ -41,6 +41,12 @@ enum {
 
 extern BOOL pcDrawTagsOn;
 
+/* The mounted gun the player holds, or null. It turns with his view, so like the weapon in hand it is drawn locked to
+ * the view (AuroraSetViewLockedInWorld); blended in the world, it shook against the view in frames between updates.
+ * Around the Draws of the gun and its flash, pcDrawingHeldGun marks the packets they write. */
+extern const void* pcHeldGun;
+extern BOOL pcDrawingHeldGun;
+
 void pcDrawBeginImpl(void);
 void pcDrawNodeImpl(const void* node);
 void pcDrawRecordImpl(const void* packet, u32 kind, u32 meshAddress, u32 part);

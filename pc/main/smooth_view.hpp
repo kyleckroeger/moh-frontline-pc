@@ -72,9 +72,17 @@ struct FrameInfo {
   float step = 1.0f;        // the update's steps
   DrawTagCounts tags;
   unsigned carried = 0;     // PC_CARRIED_*: something carries the camera
+  double weaponFrom = 0.0;  // half the width of the weapon in hand's own view, as an angle, at the redraws' start and end
+  double weaponTo = 0.0;    // (the frame is drawn with the last); 0 if not known
   unsigned boot = 0;        // in-place restarts before the frame (rebootSmoothView): frames of two boots don't match
 };
 bool frameInfo(const void* user, FrameInfo& out);
+
+// How much larger the picture is, across and down, seen with half its width at the angle `shown` than at `drawn`.
+struct ZoomScale {
+  double x, y;
+};
+ZoomScale zoomScale(double drawn, double shown);
 
 // Main thread, while the game waits: reads the controllers.
 void readFreshInput();

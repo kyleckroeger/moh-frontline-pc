@@ -31,6 +31,15 @@
 // motion its update didn't take (Aurora asks before presenting it), or it
 // would jump back by that motion until the next redrawn frame.
 //
+// The frame's own view is an update behind the player: the game sets its camera from him before it turns him
+// (Gameloop_Loop, then the scene's update). So the turn starts from where he looks after the update
+// (pcReportNextView, FrameView::nextYaw), which has all the motion the update took. Started from the frame's own view,
+// each new game frame jumped back by an update's motion whenever the turn's speed changed, and turning showed an
+// update late.
+//
+// The game's shots go along that same camera, which lacks the motion since the last update that redrawn frames have
+// shown; pcShownAim turns them to the view on screen. --latency's aim line compares the two.
+//
 // Movement (--smooth-motion, off by default) is shown differently from turning: the game's logic is never blended,
 // and there is no input to predict movement from that the game would follow exactly (collisions, slopes, speed-ups).
 // So objects are drawn partway between the last two updates (object_blend.cpp): a new game frame starts with them
@@ -104,6 +113,7 @@ constexpr float kPitchLimit = 1.45f;
 // Predicting the camera's position (FrameView::predictFlags).
 constexpr u32 kPredictOn = 1;       // the frame is from the player's camera, on foot, the view his own: predict
 constexpr u32 kPredictClamped = 2;  // the predicted move was cut short by a wall
+constexpr u32 kPredictTurn = 4;     // nextYaw and nextPitch are known
 // How far the predicted eye stays from anything the line test hits, in the game's units: beyond the near plane, with
 // room to spare. The player's capsule (radius 0.4) keeps the real eye at least that far from walls.
 constexpr double kProbeMargin = 0.2;
@@ -113,6 +123,10 @@ constexpr double kProbeMargin = 0.2;
 // about 0.09, 0.12 at most. The scripted camera cuts the game doesn't report (pcReportViewCut), at the level's start
 // and around the landing, jump 100-200. A longer move than this is taken for a cut.
 constexpr double kMaxCameraStep = 1.0;
+// The same for a turn that isn't the player's own, and for a zoom (half the view's width). The game aims in at 2.3
+// degrees an update.
+constexpr double kMaxExtraDegrees = 30.0;
+constexpr double kMaxZoomStep = 6.0 * M_PI / 180.0;
 
 int64_t now() { return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count(); }
 
@@ -138,6 +152,14 @@ struct FrameView {
   // On foot: the camera's move to the next update's position, in the world, kept short of walls (pcCameraProbes).
   f32 predict[3];
   u32 predictFlags;         // kPredict*
+  f32 nextYaw;              // the turn from `view` to the next update's camera (pcReportNextView), 0 if not known
+  f32 nextPitch;
+  f32 extraYaw;             // how much of the turn to there, from where the redraws before ended, wasn't the stick's or
+  f32 extraPitch;           // the mouse's: recoil, a shake, a vehicle. Redraws show it evenly over the update
+  f32 zoomDrawn;            // half the view's width as an angle: the frame's own, and the redraws' first and last
+  f32 zoomFrom;             // (pcReportZoom); 0 if not known
+  f32 zoomNext;
+  f32 weaponZoom;
   u32 boot;                 // in-place restarts before this frame (rebootSmoothView)
 };
 static_assert(sizeof(FrameView) <= AURORA_FRAME_USER_SIZE);
@@ -153,6 +175,10 @@ BOOL g_lastHasView = FALSE;
 uint64_t g_lastCamera = 0;
 u32 g_frameCount = 0;
 int64_t g_lastFrameNs = 0;
+double g_nextYaw = 0.0;      // the next update's view in the world, as the last frame had it (pcReportNextView)
+double g_nextPitch = 0.0;
+bool g_nextKnown = false;
+FrameView g_lastFrame{};    // all of it, for where the view on screen looks (pcShownAim)
 std::FILE* g_motionLog = nullptr;
 
 // What --smooth-motion does with the camera's position: on foot moves it to where the next update will put it, and
@@ -317,6 +343,16 @@ void multiply(Mat3& out, const Mat3& a, const Mat3& b) {
   }
 }
 
+// What the player turns about: straight up, or the axis of the mounted gun he holds.
+Vec3 turnAxis(const PCLook& look) {
+  double length = std::sqrt(look.axis[0] * look.axis[0] + look.axis[1] * look.axis[1] + look.axis[2] * look.axis[2]);
+  if (!look.mounted || !(length > 0.5)) {
+    return {0.0, 0.0, 1.0};
+  }
+  length = look.axis[2] < 0.0f ? -length : length;  // some guns' models stand on their heads
+  return {look.axis[0] / length, look.axis[1] / length, look.axis[2] / length};
+}
+
 // The eye-space change that turns `view` (world to eye) by `yaw` about the
 // world's up axis (z) and `pitch` about the camera's horizontal axis.
 //
@@ -325,13 +361,12 @@ void multiply(Mat3& out, const Mat3& a, const Mat3& b) {
 // rotation is orthogonal, so its inverse is its transpose. The game's yaw
 // turns left as it grows and its pitch looks down as it grows
 // (CPlayerObject::BeginUpdate, CPlayerObject::AttemptUpdate).
-void turnFix(float fix[4][4], double turned[3][3], const f32 view[3][4], double yaw, double pitch) {
+void turnFix(float fix[4][4], double turned[3][3], const f32 view[3][4], const Vec3& up, double yaw, double pitch) {
   const Mat3 v = {{view[0][0], view[0][1], view[0][2]},
                   {view[1][0], view[1][1], view[1][2]},
                   {view[2][0], view[2][1], view[2][2]}};
   // The camera looks down eye -z; its forward direction in the world is V^T * (0, 0, -1).
   const Vec3 forward = {-v[2][0], -v[2][1], -v[2][2]};
-  const Vec3 up = {0.0, 0.0, 1.0};
   // Lifting the forward direction is a right-handed turn about forward x up.
   const Vec3 right = normalized(cross(forward, up));
   Mat3 yawTurn, pitchTurn, q;
@@ -366,11 +401,14 @@ void turnFix(float fix[4][4], double turned[3][3], const f32 view[3][4], double 
   fix[3][3] = 1.0f;
 }
 
+void printAim();
+
 void printLatency(int64_t t) {
   if (!g_latency || t - g_statsNs < 5'000'000'000) {
     return;
   }
   const double seconds = (t - g_statsNs) / 1e9;
+  printAim();
   if (g_mouseShows > 0) {
     std::fprintf(stderr,
                  "mouse: motion on screen %.2f ms after it arrived on average, %.2f ms at most; %.0f/s game frames "
@@ -549,7 +587,7 @@ std::atomic<int64_t> g_predictFrames = 0, g_clampedFrames = 0, g_checkedFrames =
 int cameraProbes(PCCameraProbe* probes, const f32* nextEye) {
   FrameView& f = g_pending;
   std::fill(std::begin(f.predict), std::end(f.predict), 0.0f);
-  f.predictFlags = 0;
+  f.predictFlags &= kPredictTurn;  // (pcReportNextView has run)
   std::fill(std::begin(g_probeHit), std::end(g_probeHit), -2.0);
   std::fill(std::begin(g_rawMove), std::end(g_rawMove), 0.0);
   g_checkProbe = g_predictProbe = -1;
@@ -578,7 +616,7 @@ int cameraProbes(PCCameraProbe* probes, const f32* nextEye) {
     probe.distance = -1.0f;
   }
   // The player steers his own view: on foot (not carried), alive and not on a gun.
-  const bool steers = g_pendingLookReported &&
+  const bool steers = g_pendingLookReported && !f.look.mounted &&
                       (f.look.active || f.look.mouseYawScale != 0.0f || f.look.mousePitchScale != 0.0f);
   if (!(continuous && nextEye != nullptr && steers && f.carried == 0)) {
     return n;
@@ -673,27 +711,26 @@ void cameraShift(const CameraMove& move, double alpha, double shift[3]) {
   }
 }
 
-// The angle between two views' rotations: trace(A * B^T) = 1 + 2 cos(angle).
+// The angle between two views' rotations. From the sine as well as the trace: a view whose rows aren't quite 1 long (the
+// game's sine table) would look turned by up to a degree from the cosine alone.
 double angleDegrees(const double a[3][3], const double b[3][3]) {
-  double trace = 0.0;
+  double d[3][3];  // A * B^T: its trace is 1 + 2 cos, and its skew part 2 sin
   for (int r = 0; r < 3; ++r) {
     for (int c = 0; c < 3; ++c) {
-      trace += a[r][c] * b[r][c];
+      d[r][c] = a[r][0] * b[c][0] + a[r][1] * b[c][1] + a[r][2] * b[c][2];
     }
   }
-  return std::acos(std::clamp((trace - 1.0) / 2.0, -1.0, 1.0)) * (180.0 / M_PI);
+  const double x = d[2][1] - d[1][2], y = d[0][2] - d[2][0], z = d[1][0] - d[0][1];
+  return std::atan2(std::sqrt(x * x + y * y + z * z), d[0][0] + d[1][1] + d[2][2] - 1.0) * (180.0 / M_PI);
 }
 
-// The snap check, as a new game frame is first presented after turned frames: how far its own view is from the
-// last turned frame's. The update took the motion that frame showed, so the two match unless something else turned
-// the view.
+// The snap check, as a new game frame is first presented after turned frames: how far the view it starts from (the
+// next update's: FrameView::nextYaw) is from the last turned frame's. The update took the motion that frame showed, so
+// the two match unless something else turned the view: recoil, a shake, or motion since that frame.
 void checkSnap(const FrameView& frame) {
   double own[3][3];
-  for (int r = 0; r < 3; ++r) {
-    for (int c = 0; c < 3; ++c) {
-      own[r][c] = frame.view[r][c];
-    }
-  }
+  float fix[4][4];
+  turnFix(fix, own, frame.view, turnAxis(frame.look), frame.nextYaw - frame.extraYaw, frame.nextPitch - frame.extraPitch);
   const double degrees = angleDegrees(g_predicted, own);
   ++g_snaps;
   g_snapDeg += degrees;
@@ -703,9 +740,157 @@ void checkSnap(const FrameView& frame) {
 // Whether the frame was drawn from the player's own view: the camera looks where the player's pitch says. A
 // scripted camera doesn't, and isn't turned.
 bool followsLook(const FrameView& frame) {
+  if ((frame.predictFlags & kPredictTurn) != 0) {
+    return true;  // the player's camera, and where he turns it is known
+  }
   const double forwardZ = -frame.view[2][2];
   const double elevation = std::asin(std::clamp(forwardZ, -1.0, 1.0));
-  return std::fabs(elevation + frame.look.pitch) < 0.05;
+  return std::fabs(elevation - frame.nextPitch + frame.look.pitch) < 0.05;
+}
+
+// How far the view is turned from the frame's own at time `t`: to where the player looks after the frame's update, and
+// on by the input that has arrived since, as the next update will turn it. `stick`: with the analog input held now (the
+// keyboard's look keys and a stick the game reads itself), whose state is from padNs.
+void liveTurn(const FrameView& frame, int64_t t, bool stick, const MouseTotals& motion, float& yaw, float& pitch,
+              int64_t& padNs) {
+  const double left = 1.0 - blend::alphaAt(static_cast<double>(t - frame.frameNs), kUpdateNs);
+  float yawTurn = 0.0f;
+  float pitchTarget = frame.look.pitch;
+  if (stick) {
+    PADStatus pad;
+    {
+      std::lock_guard lock{g_inputLock};
+      pad = g_pads[frame.look.port];
+      padNs = g_padsNs;
+    }
+    // How far into the next update we are. The next update turns by one update's worth.
+    const double progress = std::clamp((t - (frame.frameNs - frame.lookLeadNs)) / kUpdateNs, 0.0, 1.0);
+    int yawValue = keyValue(pad, frame.look.yawKey);
+    int pitchValue = keyValue(pad, frame.look.pitchKey);
+    // The keyboard's look keys, which the input manager adds to the keys as a C stick (bindings.cpp).
+    PADStatus keys{};
+    if (frame.look.port == 0 && keyboardLook(&keys)) {
+      PCLookKey yawKey = frame.look.yawKey;
+      PCLookKey pitchKey = frame.look.pitchKey;
+      yawKey.input = 2;
+      pitchKey.input = 3;
+      yawValue = std::clamp(yawValue + keyValue(keys, yawKey), -128, 127);
+      pitchValue = std::clamp(pitchValue + keyValue(keys, pitchKey), -128, 127);
+    }
+    yawTurn += static_cast<float>(frame.look.yawScale * yawValue * progress);
+    pitchTarget += static_cast<float>(frame.look.pitchScale * pitchValue * progress);
+  }
+  // The mouse motion the frame's update didn't take, all of it: the next update takes it whole.
+  if (frame.look.mouseYawScale != 0.0f || frame.look.mousePitchScale != 0.0f) {
+    float mouseYaw, mousePitch;
+    mouseLookRadians(motion.x - frame.mouseTaken.x, motion.y - frame.mouseTaken.y, &mouseYaw, &mousePitch);
+    yawTurn += mouseYaw * frame.look.mouseYawScale;
+    pitchTarget += mousePitch * frame.look.mousePitchScale;
+  }
+  const float pitchLimit = frame.look.mounted ? frame.look.pitchRoom : kPitchLimit;
+  pitchTarget = std::clamp(pitchTarget, -pitchLimit, pitchLimit);
+  if (frame.look.mounted && frame.look.yawRoom < static_cast<float>(M_PI)) {
+    yawTurn = std::clamp(frame.look.yaw + yawTurn, -frame.look.yawRoom, frame.look.yawRoom) - frame.look.yaw;
+  }
+  yaw = frame.nextYaw + yawTurn - static_cast<float>(left * frame.extraYaw);
+  pitch = frame.nextPitch + (pitchTarget - frame.look.pitch) - static_cast<float>(left * frame.extraPitch);
+}
+
+// A view that isn't the player's, such as a scripted camera: its turn since the frame before, shown over the update as
+// its move is. The eye-space change from the frame's own view to where it is at `phase`; false if it doesn't turn.
+bool panFix(const FrameView& frame, double phase, float fix[4][4]) {
+  double now[3][4]{}, before[3][4]{}, nowInverse[3][4]{};
+  double a[3][3], b[3][3];
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      now[r][c] = a[r][c] = frame.view[r][c];
+      before[r][c] = b[r][c] = frame.prevView[r][c];
+      nowInverse[c][r] = frame.view[r][c];
+    }
+  }
+  const double degrees = angleDegrees(a, b);
+  blend::Parts from, to;
+  if (!(degrees > 1e-3 && degrees < kMaxExtraDegrees) || !blend::decompose(before, from) ||
+      !blend::decompose(now, to)) {
+    return false;
+  }
+  double shown[3][4], out[3][4];
+  blend::compose(blend::blendParts(from, to, phase), shown);
+  blend::multiply(shown, nowInverse, out);
+  std::memset(fix, 0, sizeof(float[4][4]));
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      fix[r][c] = static_cast<float>(out[r][c]);
+    }
+  }
+  fix[3][3] = 1.0f;
+  return true;
+}
+
+// The zoom at `phase`, as a change of eye space: x and y grow as the view narrows.
+bool zooms(const FrameView& frame) {
+  return frame.zoomDrawn > 0.0f && (std::fabs(frame.zoomFrom - frame.zoomDrawn) > 1e-5f ||
+                                    std::fabs(frame.zoomNext - frame.zoomDrawn) > 1e-5f);
+}
+
+void zoomFix(const FrameView& frame, double phase, float fix[4][4]) {
+  const ZoomScale s = zoomScale(frame.zoomDrawn, frame.zoomFrom + (frame.zoomNext - frame.zoomFrom) * phase);
+  for (int c = 0; c < 4; ++c) {
+    fix[0][c] = static_cast<float>(fix[0][c] * s.x);
+    fix[1][c] = static_cast<float>(fix[1][c] * s.y);
+  }
+}
+
+// --latency's aim check: where the last presented frame looked, and how far from it the game's shots would go.
+std::mutex g_aimLock;
+double g_shownForward[3]{};
+bool g_shownForwardValid = false;
+int64_t g_aims = 0;
+double g_aimDeg = 0.0, g_aimMaxDeg = 0.0, g_cameraAimDeg = 0.0, g_cameraAimMaxDeg = 0.0;
+
+void noteAimShown(const double turned[3][3]) {
+  if (!g_latency) {
+    return;
+  }
+  std::lock_guard lock{g_aimLock};
+  g_shownForwardValid = turned != nullptr;
+  for (int c = 0; c < 3 && turned != nullptr; ++c) {
+    g_shownForward[c] = -turned[2][c];
+  }
+}
+
+double degreesFromShown(const f32 direction[3]) {
+  const double dot = direction[0] * g_shownForward[0] + direction[1] * g_shownForward[1] +
+                     direction[2] * g_shownForward[2];
+  const Vec3 across = cross({direction[0], direction[1], direction[2]},
+                            {g_shownForward[0], g_shownForward[1], g_shownForward[2]});
+  return std::atan2(std::sqrt(across.x * across.x + across.y * across.y + across.z * across.z), dot) * (180.0 / M_PI);
+}
+
+void noteAim(const f32 camera[3], const f32 aim[3]) {
+  std::lock_guard lock{g_aimLock};
+  if (!g_shownForwardValid) {
+    return;
+  }
+  const double before = degreesFromShown(camera), after = degreesFromShown(aim);
+  ++g_aims;
+  g_aimDeg += after;
+  g_aimMaxDeg = std::max(g_aimMaxDeg, after);
+  g_cameraAimDeg += before;
+  g_cameraAimMaxDeg = std::max(g_cameraAimMaxDeg, before);
+}
+
+void printAim() {
+  std::lock_guard lock{g_aimLock};
+  if (g_aims > 0) {
+    std::fprintf(stderr,
+                 "aim: shots would go %.4f degrees from the view on screen on average, %.4f at most; along the game's "
+                 "camera %.4f, %.4f (%lld updates)\n",
+                 g_aimDeg / g_aims, g_aimMaxDeg, g_cameraAimDeg / g_aims, g_cameraAimMaxDeg,
+                 static_cast<long long>(g_aims));
+  }
+  g_aims = 0;
+  g_aimDeg = g_aimMaxDeg = g_cameraAimDeg = g_cameraAimMaxDeg = 0.0;
 }
 
 // Render worker: whether to draw the last frame again now, and turned how. With waitMicros null, a new frame is
@@ -718,6 +903,8 @@ double g_lastShift[3]{};
 // (aurora_set_replay_presents): the hook's next call presents it, off the game's path. The frame it last saw.
 bool g_deferred = false;
 u32 g_frameOnHand = 0;
+double g_lastZoom = -1.0;   // the phase the zoom was last drawn at, for the frame on hand
+double g_lastPan = -1.0;    // and a scripted camera's turn
 double g_lastAlpha = -1.0;  // the alpha objects were last drawn at, for the frame on hand
 double g_prevPhase = 0.0;
 
@@ -917,7 +1104,8 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   g_frameOnHand = frame.frame;
   const bool stick = !fresh && frame.look.active && frame.look.port >= 0 && frame.look.port < PAD_CHANMAX;
   const bool mouse = frame.look.mouseYawScale != 0.0f || frame.look.mousePitchScale != 0.0f;
-  const bool turns = (frame.look.active || mouse) && frame.hasView && followsLook(frame);
+  const bool turns = frame.hasView && ((frame.predictFlags & kPredictTurn) != 0 ||
+                                       ((frame.look.active || mouse) && followsLook(frame)));
   if (newFrame) {
     ++g_frames;
     g_lookFrames += frame.look.active && frame.hasView && followsLook(frame);
@@ -932,7 +1120,7 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
       startPath(frame);
     }
     g_cuts += g_motion != Motion::Off && frame.hasView && !g_move.blend && g_move.length > 0.0;
-    g_lastAlpha = -1.0;
+    g_lastAlpha = g_lastZoom = g_lastPan = -1.0;
     g_carriedFrames += frame.carried != 0;
   }
   if (!fresh) {
@@ -951,7 +1139,10 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
                                : (g_motion != Motion::Hold || riding) && g_move.blend && g_move.length > 0.0;
   g_ridingFrames += newFrame && riding && cameraMoves;
   const bool objects = objectBlendPending(frame.frame);
-  const bool moves = cameraMoves || objects;
+  const bool zooming = g_motion == Motion::Predict && zooms(frame);
+  float panned[4][4];
+  const bool pans = g_motion == Motion::Predict && !turns && g_move.blend && panFix(frame, phase, panned);
+  const bool moves = cameraMoves || objects || zooming || pans;
   const double alpha = g_motion == Motion::Extrapolate || (g_motion == Motion::Predict && g_path.ahead) ? 1.0 + phase
                                                                                                         : phase;
   // The camera's position at alpha is the update before's moved towards the last one's, so its moment is theirs
@@ -985,7 +1176,7 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
     checkSnap(frame);
     g_hasPrediction = false;
   }
-  const bool turnInput = turns && (stick || mouse);
+  const bool turnInput = turns && (stick || mouse || (frame.predictFlags & kPredictTurn) != 0);
   if (!(turnInput || moves)) {
     return asDrawn();
   }
@@ -998,47 +1189,15 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   }
 
   float yaw = 0.0f;
-  float pitchTarget = frame.look.pitch;
+  float pitch = 0.0f;
   int64_t padNs = 0;
-  if (stick && turnInput) {
-    PADStatus pad;
-    {
-      std::lock_guard lock{g_inputLock};
-      pad = g_pads[frame.look.port];
-      padNs = g_padsNs;
-    }
-    // How far into the next update we are. The next update turns by one update's worth.
-    const double progress = std::clamp((t - (frame.frameNs - frame.lookLeadNs)) / kUpdateNs, 0.0, 1.0);
-    int yawValue = keyValue(pad, frame.look.yawKey);
-    int pitchValue = keyValue(pad, frame.look.pitchKey);
-    // The keyboard's look keys, which the input manager adds to the keys as a C stick (bindings.cpp).
-    PADStatus keys{};
-    if (frame.look.port == 0 && keyboardLook(&keys)) {
-      PCLookKey yawKey = frame.look.yawKey;
-      PCLookKey pitchKey = frame.look.pitchKey;
-      yawKey.input = 2;
-      pitchKey.input = 3;
-      yawValue = std::clamp(yawValue + keyValue(keys, yawKey), -128, 127);
-      pitchValue = std::clamp(pitchValue + keyValue(keys, pitchKey), -128, 127);
-    }
-    yaw = static_cast<float>(frame.look.yawScale * yawValue * progress);
-    pitchTarget = static_cast<float>(frame.look.pitch + frame.look.pitchScale * pitchValue * progress);
-  }
-  // The mouse motion the frame's update didn't take, all of it: the next update takes it whole.
   MouseTotals motion{};
-  if (mouse && turnInput) {
-    motion = mouseMotion();
-    float mouseYaw, mousePitch;
-    mouseLookRadians(motion.x - frame.mouseTaken.x, motion.y - frame.mouseTaken.y, &mouseYaw, &mousePitch);
-    if (mouseYaw != 0.0f) {
-      yaw += mouseYaw * frame.look.mouseYawScale;
+  if (turnInput) {
+    if (mouse) {
+      motion = mouseMotion();
     }
-    if (mousePitch != 0.0f) {
-      pitchTarget += mousePitch * frame.look.mousePitchScale;
-    }
+    liveTurn(frame, t, stick, motion, yaw, pitch, padNs);
   }
-  pitchTarget = std::clamp(pitchTarget, -kPitchLimit, kPitchLimit);
-  const float pitch = turnInput ? pitchTarget - frame.look.pitch : 0.0f;
 
   double shift[3];
   Vec3 shown{};
@@ -1054,7 +1213,8 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
   }
   const bool shiftSame = shift[0] == g_lastShift[0] && shift[1] == g_lastShift[1] && shift[2] == g_lastShift[2];
   const bool objectsSame = !objects || phase == g_lastAlpha;
-  if (yaw == g_lastYaw && pitch == g_lastPitch && shiftSame && objectsSame && !first) {
+  const bool viewSame = (!zooming || phase == g_lastZoom) && (!pans || phase == g_lastPan);
+  if (yaw == g_lastYaw && pitch == g_lastPitch && shiftSame && objectsSame && viewSame && !first) {
     if (fresh) {
       notePresent(t, shownTimeNs, true, frame.frameNs);
       if (frame.hasView) {
@@ -1064,17 +1224,24 @@ bool replay(const void* user, float fix[4][4], uint32_t* waitMicros) {
     return false;  // it would look the same as what is on screen
   }
   if (turnInput) {
-    turnFix(fix, g_predicted, frame.view, yaw, pitch);
+    turnFix(fix, g_predicted, frame.view, turnAxis(frame.look), yaw, pitch);
     g_hasPrediction = true;
+  } else if (pans) {
+    std::memcpy(fix, panned, sizeof(panned));
   } else {
     identityFix(fix);
   }
+  noteAimShown(turnInput ? g_predicted : nullptr);
   // Moved, then turned: fix = turn * C, and C only translates.
   if (cameraMoves) {
     for (int r = 0; r < 3; ++r) {
       fix[r][3] = static_cast<float>(fix[r][0] * shift[0] + fix[r][1] * shift[1] + fix[r][2] * shift[2]);
     }
   }
+  if (zooming) {  // last: the picture is scaled, whatever it shows
+    zoomFix(frame, phase, fix);
+  }
+  g_lastZoom = g_lastPan = phase;
   g_lastYaw = yaw;
   g_lastPitch = pitch;
   std::copy(std::begin(shift), std::end(shift), std::begin(g_lastShift));
@@ -1486,6 +1653,17 @@ void attachFrameView() {
   g_pending.frame = ++g_frameCount;
   g_pending.tags = takeDrawTagCounts();
   g_pending.boot = g_boot.load(std::memory_order_relaxed);
+  {
+    FrameView& f = g_pending;
+    const bool same = f.hasView && f.zoomDrawn > 0.0f && g_lastFrame.hasView && g_lastFrame.zoomDrawn > 0.0f &&
+                      f.camera == g_lastCamera && f.cut == 0;
+    if (!(std::fabs(f.zoomNext - f.zoomDrawn) <= kMaxZoomStep)) {
+      f.zoomNext = f.zoomDrawn;  // there at once, with the next frame
+    }
+    f.zoomFrom = same && std::fabs(g_lastFrame.zoomNext - f.zoomDrawn) <= kMaxZoomStep ? g_lastFrame.zoomNext
+                                                                                       : f.zoomDrawn;
+    g_nextKnown = (f.predictFlags & kPredictTurn) != 0;
+  }
   finishPrediction();
   if (g_motionLog != nullptr) {
     const CameraMove move = cameraMove(g_pending);
@@ -1511,9 +1689,15 @@ void attachFrameView() {
   std::memcpy(g_lastView, g_pending.view, sizeof(g_lastView));
   g_lastHasView = g_pending.hasView;
   g_lastCamera = g_pending.camera;
+  g_lastFrame = g_pending;
   aurora_set_frame_user(&g_pending, sizeof(g_pending));
   g_pending = {};
   g_pendingCut = 0;
+}
+
+ZoomScale zoomScale(double drawn, double shown) {
+  constexpr double kDown = 0.75;  // the game's half height is this much of the angle (CCamera::ASPECT_4x3)
+  return {std::tan(drawn) / std::tan(shown), std::tan(drawn * kDown) / std::tan(shown * kDown)};
 }
 
 bool frameInfo(const void* user, FrameInfo& out) {
@@ -1531,6 +1715,8 @@ bool frameInfo(const void* user, FrameInfo& out) {
   out.tags = frame.tags;
   out.carried = frame.carried;
   out.boot = frame.boot;
+  out.weaponFrom = frame.zoomFrom * frame.weaponZoom;
+  out.weaponTo = frame.zoomNext * frame.weaponZoom;
   return true;
 }
 
@@ -1574,6 +1760,8 @@ void rebootSmoothView() {
   g_lastCamera = 0;
   g_frameCount = 0;
   g_lastFrameNs = 0;
+  g_lastFrame = {};
+  g_nextKnown = false;
   g_pendingLookReported = false;
   g_lastTarget = {};
   g_lastTargetValid = false;
@@ -1616,6 +1804,13 @@ extern "C" void pcReportView(const f32 view[3][4], const void* camera) {
   pc::g_pending.camera = reinterpret_cast<uintptr_t>(camera);
 }
 
+extern "C" void pcReportZoom(f32 drawn, f32 next, f32 weapon) {
+  const bool good = drawn > 0.01f && drawn < 1.4f && next > 0.01f && next < 1.4f;
+  pc::g_pending.zoomDrawn = pc::g_pending.zoomFrom = good ? drawn : 0.0f;
+  pc::g_pending.zoomNext = good ? next : 0.0f;
+  pc::g_pending.weaponZoom = good && weapon > 0.0f && weapon * std::max(drawn, next) < 1.4f ? weapon : 0.0f;
+}
+
 extern "C" void pcReportCarried(u32 how) { pc::g_pending.carried = how; }
 
 extern "C" void pcReportViewCut(u32 reason) { pc::g_pendingCut |= reason; }
@@ -1625,3 +1820,99 @@ extern "C" void pcReportUpdateStep(f32 step) { pc::g_pendingStep = step; }
 extern "C" int pcCameraProbes(PCCameraProbe* probes, const f32* nextEye) { return pc::cameraProbes(probes, nextEye); }
 
 extern "C" void pcCameraProbesDone(const PCCameraProbe* probes, int count) { pc::cameraProbesDone(probes, count); }
+
+extern "C" void pcReportNextView(const f32 forward[3]) {
+  using namespace pc;
+  FrameView& f = g_pending;
+  if (!g_pendingLookReported || !f.hasView || g_pendingCut != 0) {
+    return;
+  }
+  // The camera looks down eye -z: its forward is minus the view's third row. Both as seen along what the player turns
+  // about: straight up, or a mounted gun's own axis.
+  const Vec3 up = turnAxis(f.look);
+  const Vec3 across = normalized(cross({0.0, 1.0, 0.0}, up)), along = cross(up, across);
+  const auto seen = [&](double x, double y, double z) {
+    return Vec3{x * across.x + y * across.y + z * across.z, x * along.x + y * along.y + z * along.z,
+                x * up.x + y * up.y + z * up.z};
+  };
+  const Vec3 from = seen(-f.view[2][0], -f.view[2][1], -f.view[2][2]), to = seen(forward[0], forward[1], forward[2]);
+  const double level = std::hypot(from.x, from.y), nextLevel = std::hypot(to.x, to.y);
+  if (level < 1e-3 || nextLevel < 1e-3) {
+    return;  // straight up or down, past the player's limit: not his view
+  }
+  const double toYaw = std::atan2(to.y, to.x), toPitch = -std::atan2(to.z, nextLevel);
+  const double turn = toYaw - std::atan2(from.y, from.x);
+  f.nextYaw = static_cast<f32>(std::remainder(turn, 2.0 * M_PI));
+  // Pitch grows looking down.
+  f.nextPitch = static_cast<f32>(std::atan2(from.z, level) + toPitch);
+  f.predictFlags |= kPredictTurn;
+  // What the player's own input didn't turn, since where the frame before said this one's redraws would start.
+  const double extraYaw = std::remainder(toYaw - g_nextYaw - f.look.turnYaw, 2.0 * M_PI);
+  const double extraPitch = toPitch - g_nextPitch - f.look.turnPitch;
+  constexpr double kMax = kMaxExtraDegrees * M_PI / 180.0;
+  if (g_motion == Motion::Predict && g_nextKnown && f.camera == g_lastCamera && std::fabs(extraYaw) < kMax &&
+      std::fabs(extraPitch) < kMax) {
+    f.extraYaw = static_cast<f32>(extraYaw);
+    f.extraPitch = static_cast<f32>(extraPitch);
+  }
+  g_nextYaw = toYaw;
+  g_nextPitch = toPitch;
+}
+
+extern "C" void pcTurnMargin(f32* yaw, f32* pitch) {
+  using namespace pc;
+  // To the next update's view, and as far again with the input that arrives before its frame.
+  const bool redraws = presentPaced() && (g_pending.predictFlags & kPredictTurn) != 0;
+  *yaw = redraws ? 2.0f * std::fabs(g_pending.nextYaw) + std::fabs(g_pending.extraYaw) : 0.0f;
+  *pitch = redraws ? 2.0f * std::fabs(g_pending.nextPitch) + std::fabs(g_pending.extraPitch) : 0.0f;
+  if (redraws && g_pending.look.mounted) {  // the frame has the update's view already, but not that input
+    *yaw += 2.0f * std::fabs(g_pending.look.turnYaw);
+    *pitch += 2.0f * std::fabs(g_pending.look.turnPitch);
+  }
+  if (presentPaced() && !redraws && g_pending.hasView && g_lastHasView && g_pending.camera == g_lastCamera &&
+      g_pendingCut == 0) {  // a scripted camera's redraws start from the frame before's view
+    double a[3][3], b[3][3];
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) {
+        a[r][c] = g_pending.view[r][c];
+        b[r][c] = g_lastView[r][c];
+      }
+    }
+    if (const double degrees = angleDegrees(a, b); degrees < kMaxExtraDegrees) {
+      *yaw = *pitch = static_cast<f32>(degrees * M_PI / 180.0);
+    }
+  }
+  if (presentPaced()) {  // zooming out, they end wider than the frame is drawn
+    const f32 wider = std::min(std::max({g_pending.zoomNext, g_lastFrame.zoomNext, g_pending.zoomDrawn}) -
+                                   g_pending.zoomDrawn, static_cast<f32>(kMaxZoomStep));
+    *yaw += wider;
+    *pitch += wider;
+  }
+}
+
+extern "C" void pcShownAim(s32 port, f32 direction[3]) {
+  using namespace pc;
+  const FrameView& frame = g_lastFrame;
+  if (!presentPaced() || port != 0 || !frame.hasView || frame.look.port != port ||
+      (frame.predictFlags & kPredictTurn) == 0 || frame.look.mounted) {  // the gun has its own aim
+    return;
+  }
+  const double level = std::hypot(direction[0], direction[1]);
+  if (level < 1e-3) {
+    return;
+  }
+  float yaw, pitch;
+  int64_t padNs;
+  const bool stick = frame.look.active && port < PAD_CHANMAX;
+  liveTurn(frame, now(), stick, mouseMotion(), yaw, pitch, padNs);
+  // The camera has turned to the last update's view (nextYaw) already: what has arrived since is missing.
+  const double turn = std::atan2(direction[1], direction[0]) + (yaw - frame.nextYaw);
+  const double elevation = std::atan2(direction[2], level) - (pitch - frame.nextPitch);
+  const f32 camera[3] = {direction[0], direction[1], direction[2]};
+  direction[0] = static_cast<f32>(std::cos(turn) * std::cos(elevation));
+  direction[1] = static_cast<f32>(std::sin(turn) * std::cos(elevation));
+  direction[2] = static_cast<f32>(std::sin(elevation));
+  if (g_latency) {
+    noteAim(camera, direction);
+  }
+}

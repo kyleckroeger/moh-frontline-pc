@@ -36,6 +36,12 @@ typedef struct PCLook {
   f32 yaw;          /* and yaw */
   f32 mouseYawScale;   /* what the mouse's yaw (pcTakeMouseLook) is multiplied by: 0 if it doesn't turn the view */
   f32 mousePitchScale; /* the same for pitch, inverted look included */
+  f32 turnYaw;      /* how far the stick and the mouse turned the view this update, its limits kept: the rest of its */
+  f32 turnPitch;    /* turn (recoil, a shake, a script, a vehicle) is shown evenly over the frames between updates */
+  BOOL mounted;     /* on a mounted gun: yaw and pitch are the gun's, and it turns no further than these from them */
+  f32 yawRoom;      /* to either side of straight ahead, yaw 0 */
+  f32 pitchRoom;
+  f32 axis[3];      /* what the gun turns about, in the world: it tilts with what it stands on */
   PCLookKey yawKey;
   PCLookKey pitchKey;
 } PCLook;
@@ -90,6 +96,29 @@ typedef struct PCCameraProbe {
 } PCCameraProbe;
 int pcCameraProbes(PCCameraProbe* probes, const f32* nextEye);
 void pcCameraProbesDone(const PCCameraProbe* probes, int count);
+
+/* Called with pcReportView when the frame is drawn from the player's camera: the
+ * direction the next update's camera will look in, the player's as this update
+ * left him. The frame's own view is an update behind it (the game sets the
+ * camera before it turns the player), so redrawn frames start from this one. */
+void pcReportNextView(const f32 forward[3]);
+
+/* Called with pcReportView: half the view's width as an angle, in radians, that the frame is drawn with and that the
+ * next update's will have (the player aiming zooms it in steps, which frames between updates smooth out), and what the
+ * weapon in hand's own view multiplies them by, 0 without one. */
+void pcReportZoom(f32 drawn, f32 next, f32 weapon);
+
+/* The wide pass's culling: how much further, in radians to each side and up and
+ * down, frames between updates may turn than the view being drawn. 0 if there
+ * are none. */
+void pcTurnMargin(f32* yaw, f32* pitch);
+
+/* Called as the player's weapon takes its direction from the camera: turns
+ * `direction` to where the view on screen looks now. The camera lacks the motion
+ * that has arrived since the last update, which redrawn frames have shown, and a
+ * shot must go where the player sees the crosshair. Nothing changes without
+ * redrawn frames (60 a second, lockstep, headless). */
+void pcShownAim(s32 port, f32 direction[3]);
 
 /* The view jumped this update, so it isn't blended from the last one. */
 #define PC_VIEW_CUT_RESPAWN 1u /* CPlayerObject::Respawn */
