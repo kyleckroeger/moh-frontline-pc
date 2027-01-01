@@ -178,7 +178,8 @@ first run; the settings (F1, Controls) change them too.
                      clear:play.reload:1, reset-keys, reset-settings, dump; see settings_overlay.hpp),
                      and plug in a virtual controller: FRAME:pad=attach:KIND (xbox ps5 ps4 switch
                      gamecube), FRAME:pad=BUTTON (south east west north start back up down left right
-                     lb rb ls rs lt rt, leftx+ lefty- rightx+..., drift), FRAME:pad=detach.
+                     lb rb ls rs lt rt, leftx+ lefty- rightx+..., drift), FRAME:pad=detach; pad2= is
+                     a second one.
                      @FILE reads the list from FILE, items on lines or separated by commas
   --ui-dump DIR      for tests: draw the settings overlay (F1) in software over the frames --dump-frames
                      writes, into DIR as ui_FRAME.png at 1920x1080 (or --window-size's size), so it can

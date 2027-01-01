@@ -43,6 +43,17 @@ void noteMenuFrame();
 // Game thread: a movie draws in this frame.
 void noteMovieFrame();
 
+// The controller's turning stick (pad_play.cpp): a rate, in radians a second (right and down), turned into motion as
+// time passes, whoever asks for the motion, so frames between updates turn evenly. While it is in use, aiming scales
+// it by the game's own slow-down for the stick times its own sensitivities, not the mouse's.
+struct StickLook {
+  double yawRate = 0.0, pitchRate = 0.0;
+  float sights = 1.0f, scope = 1.0f;
+};
+void setStickLook(const StickLook& look);
+// --lockstep: each player update takes one 59.94 Hz step of the turn, whatever the clock says, so runs repeat.
+void setStickLockstep(bool on);
+
 // Scripted motion (--press), in counts as the mouse reports them: x right, y down.
 void addScriptedMouseMotion(double x, double y);
 

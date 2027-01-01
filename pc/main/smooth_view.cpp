@@ -75,6 +75,7 @@
 #include <aurora/aurora.h>
 #include <aurora/gfx.h>
 #include <dolphin/pad.h>
+#include <pc/pad.h>
 #include <pc/view.h>
 
 #include <algorithm>
@@ -1593,6 +1594,7 @@ void readFreshInput() {
   PADStatus pads[PAD_CHANMAX];
   PADRead(pads);
   PADClamp(pads);  // as the game does after every read (ipad.cpp)
+  pcFilterPads(pads);
   std::lock_guard lock{g_inputLock};
   std::memcpy(g_pads, pads, sizeof(pads));
   g_padsNs = now();

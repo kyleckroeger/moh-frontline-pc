@@ -1,0 +1,18 @@
+--- a/src/game/ConfigGC.cpp
++++ b/src/game/ConfigGC.cpp
+@@ -157,6 +157,7 @@
+ extern char movementText[14][24];
+ extern char MovementText[15][24];
+ 
++#include <pc/pad.h>  // PC
+ #include "game/CUserMessageTable.h"
+ 
+ inline void CopyText(char* dest, CUserMessageTable* table, int id) {
+@@ -419,6 +420,7 @@
+     if (value) {
+         m_applied = true;
+         g_Shell.Set_currentControllerSetting(m_config);
++        pcControllerLayoutPicked();  // PC: so it is the one that plays (pc/pad.h)
+         return;
+     }
+     for (i = 0; i < 4; i++) {

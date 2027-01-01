@@ -6,6 +6,7 @@
 #include "page_prompts.hpp"
 #include "pad_devices.hpp"
 #include "pad_glyphs.hpp"
+#include "pad_play.hpp"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -23,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -136,7 +138,7 @@ bool padPrompts() { return !keyboardPrompts() && padFamily() != PadFamily::GameC
 unsigned version() {
   return ((bindingsVersion() * 3u + static_cast<unsigned>(keyboardLayout())) * 2u + (keyboardPrompts() ? 1u : 0u)) *
              4099u +
-         padDevicesVersion();
+         padDevicesVersion() * 2u + (padModern() ? 1u : 0u);
 }
 
 // Inputs that stand for a controller button in the pictures' callbacks (pages::InputPicture): past every key, mouse
@@ -507,6 +509,9 @@ std::string padCardHeading() {
 }
 
 std::string padCardFooter() {
+  if (padModern()) {
+    return "Choosing a layout here replaces the Modern one. Settings (F1), Controller, brings it back.";
+  }
   const std::string back =
       padFamily() == PadFamily::Nintendo ? std::string("The - button") : padglyphs::name(padFamily(), padglyphs::kBack);
   return "The game's layout on your controller. " + back + " opens the settings.";
@@ -521,7 +526,8 @@ int layoutNumber(std::string_view base) {
 bool drawPage(bool journal, int layout, const keycaps::Image& page, keycaps::Image* out) {
   const bool pad = padPrompts();
   if (journal) {
-    return pad ? pages::journalPage(page, kPadInput + padglyphs::kSouth, kPadInput + padglyphs::kEast, inputPicture,
+    return pad ? pages::journalPage(page, kPadInput + padglyphs::kSouth,
+                                    kPadInput + padglyphs::kEast, inputPicture,
                                     wideCap, out)
                : pages::journalPage(page, firstInput("accept", false), firstInput("back", false), inputPicture,
                                     wideCap, out);
@@ -562,6 +568,11 @@ void replaceAll(std::string& text, std::string_view from, const std::string& to)
   }
 }
 
+// The hints' "Press ACTION" and the like with the names `label` gives for the player's actions, and the zoom hint with
+// `zoom` for the control pad.
+std::string namePlayActions(std::string out, const std::function<std::string(const char*)>& label,
+                            const std::function<std::string()>& zoom);
+
 // The text with GameCube buttons named as the keys bound to the same actions.
 std::string substitute(const std::string& text) {
   if (text.find("Press") == std::string::npos && text.find("press") == std::string::npos &&
@@ -572,34 +583,14 @@ std::string substitute(const std::string& text) {
     const int input = firstInput(action, play);
     return input == kNoInput ? std::string("(no key)") : inputLabel(input);
   };
-  std::string out = text;
-  // In-game hints name the controller layouts' actions (the shell's text 725-737) and START.
-  static const struct {
-    const char* word;
-    const char* action;
-  } kWords[] = {
-      {"NEXT WEAPON", "next_weapon"}, {"PREV. WEAPON", "previous_weapon"}, {"CENTER VIEW", "center_view"},
-      {"ACTION", "use"},   {"START", "pause"},   {"CROUCH", "crouch"}, {"JUMP", "jump"},
-      {"FIRE", "fire"},    {"RELOAD", "reload"}, {"MELEE", "melee"},
-  };
-  for (const auto& word : kWords) {
-    const std::string from = std::string("Press ") + word.word;
-    for (size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + 1)) {
-      const size_t end = at + from.size();
-      if (end == out.size() || out[end] == ' ' || out[end] == '.' || out[end] == ',') {
-        out.replace(at, from.size(), "Press " + label(word.action, true));
-      }
-    }
-  }
-  replaceAll(out, "Press +Control Pad Right", "Press " + label("hint", true));
-  // Looking through a sniper scope: "Use +Control Pad to Zoom" (up and down on the pad).
-  if (out.find("Use +Control Pad to Zoom") != std::string::npos) {
-    const int in = firstInput("zoom_in", true), outKey = firstInput("zoom_out", true);
-    const std::string keys = in == kInputWheelUp && outKey == kInputWheelDown
-                                 ? std::string("the Mouse Wheel")
-                                 : label("zoom_in", true) + " and " + label("zoom_out", true);
-    replaceAll(out, "Use +Control Pad to Zoom", "Use " + keys + " to Zoom");
-  }
+  std::string out = namePlayActions(
+      text, [&](const char* action) { return label(action, true); },
+      [&] {
+        const int in = firstInput("zoom_in", true), outKey = firstInput("zoom_out", true);
+        return in == kInputWheelUp && outKey == kInputWheelDown
+                   ? std::string("the Mouse Wheel")
+                   : label("zoom_in", true) + " and " + label("zoom_out", true);
+      });
   // The memory card messages: the menus' A and B.
   const std::string accept = label("accept", false);
   const std::string back = label("back", false);
@@ -628,21 +619,58 @@ std::string substitute(const std::string& text) {
   return out == text ? std::string() : out;
 }
 
+std::string namePlayActions(std::string out, const std::function<std::string(const char*)>& label,
+                            const std::function<std::string()>& zoom) {
+  // In-game hints name the controller layouts' actions (the shell's text 725-737) and START.
+  static const struct {
+    const char* word;
+    const char* action;
+  } kWords[] = {
+      {"NEXT WEAPON", "next_weapon"}, {"PREV. WEAPON", "previous_weapon"}, {"CENTER VIEW", "center_view"},
+      {"ACTION", "use"},   {"START", "pause"},   {"CROUCH", "crouch"}, {"JUMP", "jump"},
+      {"FIRE", "fire"},    {"RELOAD", "reload"}, {"MELEE", "melee"},
+  };
+  for (const auto& word : kWords) {
+    const std::string from = std::string("Press ") + word.word;
+    for (size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + 1)) {
+      const size_t end = at + from.size();
+      if (end == out.size() || out[end] == ' ' || out[end] == '.' || out[end] == ',') {
+        out.replace(at, from.size(), "Press " + label(word.action));
+      }
+    }
+  }
+  replaceAll(out, "Press +Control Pad Right", "Press " + label("hint"));
+  // Looking through a sniper scope: "Use +Control Pad to Zoom" (up and down on the pad).
+  if (out.find("Use +Control Pad to Zoom") != std::string::npos) {
+    replaceAll(out, "Use +Control Pad to Zoom", "Use " + zoom() + " to Zoom");
+  }
+  return out;
+}
+
 // The text with the GameCube's buttons named as the controller's (Aurora puts them by position: the GameCube's A is
 // the bottom face button, which a Nintendo pad calls B). The jobs' names (ACTION, FIRE) stay.
 std::string padSubstitute(const std::string& text) {
   if (text.find("Button") == std::string::npos && text.find("Control Pad") == std::string::npos &&
-      text.find("START") == std::string::npos && text.find("press the") == std::string::npos) {
+      text.find("START") == std::string::npos && text.find("press the") == std::string::npos &&
+      !(padModern() && text.find("Press") != std::string::npos)) {
     return {};
   }
   using namespace padglyphs;
   const PadFamily family = padFamily();
   std::string out = text;
+  if (padModern()) {  // the jobs are the buttons bound to them
+    const auto label = [](const char* action) {
+      const std::vector<int> inputs = boundPadInputs(findBinding(action, true));
+      return inputs.empty() ? std::string("(no button)") : padInputLabel(inputs.front());
+    };
+    out = namePlayActions(out, label, [&] { return label("zoom_in") + " and " + label("zoom_out"); });
+  }
+  const Glyph accept = kSouth, back = kEast;
   // Through markers, so Nintendo's A and B can trade places.
   replaceAll(out, "A Button", "\x01");
   replaceAll(out, "B Button", "\x02");
-  replaceAll(out, "\x01", name(family, kSouth) + " Button");
-  replaceAll(out, "\x02", name(family, kEast) + " Button");
+  replaceAll(out, "\x01", name(family, accept) + " Button");
+  replaceAll(out, "\x02", name(family, back) + " Button");
   replaceAll(out, "+Control Pad", "D-pad");
   replaceAll(out, "Control Pad", "D-pad");
   std::string start = name(family, kStart);
@@ -651,7 +679,7 @@ std::string padSubstitute(const std::string& text) {
   }
   replaceAll(out, "Press START", "Press " + start);
   // "... press the A" with "Button to continue" on the next line (the memory card messages).
-  for (const auto& [ending, glyph] : {std::pair{std::string_view{"press the A"}, kSouth}, {"press the B", kEast}}) {
+  for (const auto& [ending, glyph] : {std::pair{std::string_view{"press the A"}, accept}, {"press the B", back}}) {
     if (out.size() >= ending.size() && out.compare(out.size() - ending.size(), ending.size(), ending) == 0) {
       out.replace(out.size() - ending.size(), ending.size(), "press the " + name(family, glyph));
     }
@@ -909,7 +937,7 @@ extern "C" void pcPromptRun(const void* run, unsigned size, const void* alt, uns
 }
 
 extern "C" const void* pcPromptRunFor(const void* run, unsigned size) {
-  if (g_runs.empty() || !keyboardPrompts()) {
+  if (g_runs.empty() || (!keyboardPrompts() && !padPrompts())) {
     return nullptr;
   }
   const auto found = g_runs.find(std::string(static_cast<const char*>(run), size));

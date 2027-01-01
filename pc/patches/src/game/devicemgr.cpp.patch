@@ -10,7 +10,15 @@
  
  // The file's statics (.sdata, .sbss): the button pairs folded into the two
  // extra axes (values from the original) and the connected-pad bits.
-@@ -104,7 +106,7 @@
+@@ -60,6 +62,7 @@
+ static unsigned char s_plus_buttons[2] = {6, 5};
+ static unsigned int g_connectedBits;
+ 
++#include <pc/pad.h>  // PC
+ #include "game/Pause.h"
+ 
+ 
+@@ -104,7 +107,7 @@
      case 13:
          if (index >= 1)
              break;
@@ -19,7 +27,7 @@
      set:
          m_devices[device].m_actuators[index].type = type;
          m_devices[device].m_actuators[index].duration = duration;
-@@ -193,12 +195,13 @@
+@@ -193,12 +196,13 @@
                  break;
              case 1: {
                  float full = 180.0f * m_actuators[0].level;
@@ -36,7 +44,16 @@
                  break;
              default:
                  level = m_actuators[0].level;
-@@ -268,12 +271,14 @@
+@@ -216,7 +220,7 @@
+     }
+     if (changed) {
+         if (m_actuators[0].motor == true)
+-            PADControlMotor(m_port, 1);
++            PADControlMotor(m_port, pcPadRumble(m_port) ? 1 : 0);  // PC: not while the keyboard plays (pc/pad.h)
+         else if (m_actuators[0].type == 0)
+             PADControlMotor(m_port, 2);
+         else
+@@ -268,12 +272,14 @@
          scale = 0.8 * ratio + 1.0;
          sx *= scale;
          sy *= scale;

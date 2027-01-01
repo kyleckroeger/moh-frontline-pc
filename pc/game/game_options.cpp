@@ -6,6 +6,9 @@
 
 #include <pc/game_options.h>
 
+extern bool g_bInMultiplayerMode;
+extern "C" int pcGameMultiplayer(void) { return g_bInMultiplayerMode ? 1 : 0; }
+
 extern "C" int pcGameOption(int option) {
   switch (option) {
   case PC_GAME_EFFECTS_VOLUME:

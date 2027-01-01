@@ -56,7 +56,18 @@ the keys with the mouse.
 
 F1 opens the settings in any menu or while playing. Alt+Enter switches between a window and full screen.
 A click on F1 SETTINGS, beside the game's legends at the bottom of the menus and the pause screen, opens them too.
-Version 1 is for the keyboard and mouse; controllers aren't supported yet.
+
+Controllers
+-----------
+
+Plug one in, or pair it with Windows, and use it at any time, with the keyboard and mouse or instead of them. The
+screens show the buttons of what you used last. Buttons, as on an Xbox controller: left stick move, right stick
+look, RT fire, LT aim, A jump, B crouch, X reload, Y use, right stick pressed melee, left stick pressed level the
+view, RB and LB next and previous weapon, control pad up main weapon, down pistol, right heavy weapon, left grenades
+(up and down zoom a scope), Menu pause, View hint from HQ (in the menus and while paused, View opens the settings).
+Change them in the settings (F1, Controller), with the sensitivity, dead zone, inverted look, swapped sticks and
+vibration. Layout there, or picking a layout in the game's own Options, Controller, gives the GameCube's layouts.
+If a controller isn't recognised, see docs/SETTINGS.md.
 
 Settings (F1)
 -------------

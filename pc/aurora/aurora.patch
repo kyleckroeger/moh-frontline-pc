@@ -4215,6 +4215,21 @@ index 67f7252..5a74017 100644
 +void render_game_layer(const wgpu::RenderPassEncoder& pass, const DrawData& layer, wgpu::TextureFormat format,
 +                       uint32_t width, uint32_t height) noexcept;
  } // namespace aurora::imgui
+diff --git a/lib/input/legacy.cpp b/lib/input/legacy.cpp
+index 2cc38bf..4f6e8e6 100644
+--- a/lib/input/legacy.cpp
++++ b/lib/input/legacy.cpp
+@@ -37,8 +37,8 @@ constexpr std::array<PADButtonMapping, PAD_BUTTON_COUNT> g_defaultButtonsStandar
+ 
+ constexpr std::array<PADButtonMapping, PAD_BUTTON_COUNT> g_defaultButtonsXBox360{{
+     {SDL_GAMEPAD_BUTTON_SOUTH, PAD_BUTTON_A},
+-    {SDL_GAMEPAD_BUTTON_EAST, PAD_BUTTON_X},
+-    {SDL_GAMEPAD_BUTTON_WEST, PAD_BUTTON_B},
++    {SDL_GAMEPAD_BUTTON_EAST, PAD_BUTTON_B},
++    {SDL_GAMEPAD_BUTTON_WEST, PAD_BUTTON_X},
+     {SDL_GAMEPAD_BUTTON_NORTH, PAD_BUTTON_Y},
+     {SDL_GAMEPAD_BUTTON_START, PAD_BUTTON_START},
+     {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PAD_TRIGGER_Z},
 diff --git a/lib/input/profiles.cpp b/lib/input/profiles.cpp
 index 05a4a99..21345de 100644
 --- a/lib/input/profiles.cpp

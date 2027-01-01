@@ -11,11 +11,15 @@
 #include "../mission_names.hpp"
 #include "../pad_devices.hpp"
 #include "../pad_glyphs.hpp"
+#include "../pad_play.hpp"
+#include "../mouse.hpp"
 #include "../prompts.hpp"
 #include "../quit_game.hpp"
 #include "../screen_skip.hpp"
 
 #include <pc/input.h>
+#include <pc/pad.h>
+#include <dolphin/pad.h>
 #include <pc/screen_skip.h>
 #include "../page_prompts.hpp"
 #include "../settings.hpp"
@@ -23,6 +27,7 @@
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_scancode.h>
 #include <algorithm>
 
 #include <cstdio>
@@ -48,7 +53,18 @@ bool clickSettingsLegend(float, float, int) { return false; }
 bool quitConfirmInput(int, const QuitConfirmKeys&) { return false; }
 bool quitConfirmOpen() { return false; }
 void noteMenuFrame() {}
+// mouse.cpp's, focus_pause.cpp's, first_start.cpp's and settings_overlay.cpp's, which need the window.
+StickLook g_stickSeen;
+void setStickLook(const StickLook& look) { g_stickSeen = look; }
+void owePause() {}
+bool firstStartOpen() { return false; }
+bool overlayOpen() { return false; }
+void pickOriginalPadLayout() {}
+void overlayPadButton(int) {}
 }  // namespace pc
+// game_options.cpp's, which needs the game.
+static int g_multiplayer = 0;
+extern "C" int pcGameMultiplayer(void) { return g_multiplayer; }
 // IStudio.cpp's, which needs the game: no studio here.
 extern "C" const void* pcMenuStudioControl(const void*, unsigned int) { return nullptr; }
 
@@ -326,6 +342,7 @@ TEST_NAMED(settings_first_start, "settings.first_start_asks_once_and_sets_the_ch
     CHECK_EQ(model.get("keyboard_layout"), std::string(modern ? "nolean" : "classic"));
     CHECK_EQ(model.get("crosshair"), std::string(modern ? "always" : "original"));
     CHECK_EQ(model.get("bug_fixes"), std::string(modern ? "on" : "off"));
+    CHECK_EQ(model.get("pad_layout"), std::string(modern ? "modern" : "original"));
   }
 }
 
@@ -783,12 +800,21 @@ TEST_NAMED(pad_prompts, "prompts.follow_the_controller_in_use") {
   CHECK(pc::padDevicesVersion() != before);  // the pictures are made again
   CHECK(pc::padFamily() == pc::PadFamily::Xbox);
   CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string());  // an Xbox pad's A is A
-  CHECK_EQ(pc::promptTextFor("Press START to View Objectives"), std::string("Press MENU to View Objectives"));
-  CHECK_EQ(pc::promptTextFor("Press ACTION to Open Door"), std::string());  // the layout's job stays
+  CHECK_EQ(pc::promptTextFor("Press START to View Objectives"), std::string("Press Menu to View Objectives"));
+  CHECK_EQ(pc::promptTextFor("Press ACTION to Open Door"), std::string("Press Y to Open Door"));
+  CHECK_EQ(pc::promptTextFor("Use +Control Pad to Zoom"), std::string("Use D-pad Up and D-pad Down to Zoom"));
+  CHECK_EQ(pc::promptTextFor("Press +Control Pad Right to call HQ for hints"),
+           std::string("Press View to call HQ for hints"));
+  pc::PadSettings original;
+  original.modern = false;
+  pc::setPadSettings(original);
+  CHECK_EQ(pc::promptTextFor("Press ACTION to Open Door"), std::string());  // the game's layouts' job stays
   CHECK_EQ(pc::promptTextFor("Press +Control Pad Right to call HQ for hints"),
            std::string("Press D-pad Right to call HQ for hints"));
+  pc::setPadSettings({});
   pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_PS5);
   CHECK(pc::padFamily() == pc::PadFamily::PlayStation);
+  CHECK_EQ(pc::promptTextFor("Press ACTION to Open Door"), std::string("Press Triangle to Open Door"));
   CHECK_EQ(pc::promptTextFor("Press the A Button to continue."), std::string("Press the Cross Button to continue."));
   CHECK_EQ(pc::promptTextFor("B Button to delete this file."), std::string("Circle Button to delete this file."));
   CHECK_EQ(pc::promptTextFor("Please insert a Memory Card or press the A"),
@@ -824,6 +850,181 @@ TEST_NAMED(pad_prompts, "prompts.follow_the_controller_in_use") {
   known = pc::parsePadButtons("playstation", &buttons);
   CHECK(known && buttons == pc::PadButtons::PlayStation);
   CHECK(!pc::parsePadButtons("ps2", &buttons));
+  pc::resetBindings();
+}
+
+TEST_NAMED(pad_sticks, "pad.sticks_shape_evenly") {
+  const auto length = [](const pc::Stick& s) { return std::hypot(s.x, s.y); };
+  // Drift inside the dead zone is nothing, whatever its direction; just past it starts from nothing, not with a jump.
+  for (int degrees = 0; degrees < 360; degrees += 15) {
+    const double x = std::cos(degrees * M_PI / 180), y = std::sin(degrees * M_PI / 180);
+    const auto at = [&](double reach) {
+      return pc::shapeStick(static_cast<int>(std::lround(x * reach * 32767)),
+                            static_cast<int>(std::lround(y * reach * 32767)), 0.12);
+    };
+    CHECK(length(at(0.11)) == 0.0);
+    CHECK(length(at(0.13)) > 0.0 && length(at(0.13)) < 0.02);
+    CHECK(std::fabs(length(at(0.96)) - 1.0) < 1e-3);
+    CHECK(std::fabs(std::atan2(at(0.5).y, at(0.5).x) - std::atan2(y, x)) < 1e-3 || degrees == 180);
+  }
+  CHECK(length(pc::shapeStick(-32768, -32768, 0.12)) <= 1.0 + 1e-9);
+  CHECK(length(pc::shapeStick(0, 0, 0.0)) == 0.0);
+  // The turn: the GameCube's top speed at 1x, in proportion to the sensitivity, slower up and down, inverted if asked.
+  pc::PadSettings settings;
+  settings.sensitivity = 1.0;
+  CHECK(std::fabs(pc::lookRate({1.0, 0.0}, settings).x * 180 / M_PI - 153.3) < 0.2);
+  settings.sensitivity = 2.0;
+  CHECK(std::fabs(pc::lookRate({1.0, 0.0}, settings).x * 180 / M_PI - 306.7) < 0.4);
+  CHECK(pc::lookRate({0.5, 0.0}, settings).x < 0.3 * pc::lookRate({1.0, 0.0}, settings).x);
+  const double down = pc::lookRate({0.0, 1.0}, settings).y;
+  CHECK(down > 0.0 && down < pc::lookRate({1.0, 0.0}, settings).x);
+  settings.invert = true;
+  CHECK(pc::lookRate({0.0, 1.0}, settings).y == -down);
+}
+
+TEST_NAMED(pad_bindings, "pad.buttons_drive_the_game_and_rebind") {
+  const std::filesystem::path dir = freshDir("pad_bindings");
+  pc::loadBindings(dir.string());
+  pc::setPadSettings({});
+  g_multiplayer = 0;
+  pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_XBOXONE);
+  const int south = pc::inputFromName("Pad South"), north = pc::inputFromName("Pad North");
+  PCInputKeys keys;
+  const auto update = [&](int context) { return pcInputKeys(context, &keys) != FALSE; };
+  update(PC_INPUT_MENU);
+  // Every input has a name that reads back.
+  for (int input = pc::kInputPad0; input < pc::kInputPadEnd; ++input) {
+    CHECK_EQ(pc::inputFromName(pc::inputName(input)), input);
+    CHECK(!pc::inputLabel(input).empty());
+  }
+  // The menus read the controller itself: nothing through the bindings, which would press everything twice. In play
+  // south jumps; held across the change it does nothing until it is let go.
+  pc::holdPadInput(south, true);
+  CHECK(!update(PC_INPUT_MENU));
+  PADStatus pads[4]{};
+  const auto filtered = [&](int context) {
+    update(context);
+    pads[0] = {};
+    pads[0].button = PAD_BUTTON_A;
+    pads[0].stickX = 50;
+    pcFilterPads(pads);
+    return pads[0].button != 0;
+  };
+  pc::setPadReachesGame(true);
+  CHECK(!filtered(PC_INPUT_PLAY) && pads[0].stickX == 0);
+  CHECK(!filtered(PC_INPUT_PAUSE) && pads[0].stickX == 50);  // held since play: not a press in the menu
+  pads[0] = {};
+  pcFilterPads(pads);
+  CHECK(filtered(PC_INPUT_PAUSE) && filtered(PC_INPUT_MENU));
+  pc::setPadReachesGame(false);
+  CHECK_EQ(pc::padBindable(pc::findBinding("accept", false)), false);
+  CHECK(!update(PC_INPUT_PLAY));
+  pc::holdPadInput(south, false);
+  CHECK(!update(PC_INPUT_PLAY));
+  pc::holdPadInput(south, true);
+  pc::holdPadInput(south, false);  // a tap shorter than an update still counts
+  CHECK(update(PC_INPUT_PLAY) && keys.down[11] == 1);
+  CHECK(!update(PC_INPUT_PLAY));
+  // The moving stick: all the way forward is what the keyboard's forward gives; rest is nothing.
+  pc::notePadAxis(SDL_GAMEPAD_AXIS_LEFTY, -32768);
+  CHECK(update(PC_INPUT_PLAY) && keys.analog[7] != 0 && keys.analog[7] < 20 && keys.analog[8] == 128);
+  pc::notePadAxis(SDL_GAMEPAD_AXIS_LEFTY, -2500);
+  CHECK(!update(PC_INPUT_PLAY));
+  // The turning stick turns at a rate; southpaw swaps the two.
+  pc::notePadAxis(SDL_GAMEPAD_AXIS_RIGHTX, 32767);
+  CHECK(pc::g_stickSeen.yawRate > 3.0);
+  pc::PadSettings settings;
+  settings.southpaw = true;
+  pc::setPadSettings(settings);
+  CHECK(pc::g_stickSeen.yawRate == 0.0);
+  CHECK(update(PC_INPUT_PLAY) && keys.analog[8] > 220);
+  // The Original layout, a GameCube controller and multiplayer leave the game's own mapping alone.
+  settings.southpaw = false;
+  settings.modern = false;
+  pc::setPadSettings(settings);
+  CHECK(pc::g_stickSeen.yawRate == 0.0 && !pc::padModern());
+  pc::holdPadInput(south, true);
+  CHECK(!update(PC_INPUT_PLAY));
+  pc::holdPadInput(south, false);
+  settings.modern = true;
+  pc::setPadSettings(settings);
+  g_multiplayer = 1;
+  CHECK(!pc::padModern());
+  g_multiplayer = 0;
+  pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_GAMECUBE);
+  CHECK(!pc::padModern());
+  pc::notePadEventForTest(true, SDL_GAMEPAD_TYPE_XBOXONE);
+  CHECK(pc::padModern());
+  pc::resetPadAxes();
+  // Crouch: the controller's own setting while it is in use, the keyboard's otherwise.
+  pc::setCrouchHold(true);
+  const int east = pc::inputFromName("Pad East"), crouchKey = pc::boundInputs(pc::findBinding("crouch", true))[0];
+  // Keys held as --press holds them.
+  int frame = 100;
+  const auto hold = [&](int input, int frames) {
+    if (frames != 0) {
+      pc::addScriptedKey(frame, frames, pc::inputName(input));
+    } else {
+      frame += 10;
+    }
+    pc::setBindingsFrame(frame);
+  };
+  const auto tap = [&](int input, bool pad) {
+    pad ? (void)pc::holdPadInput(input, true) : hold(input, 1);
+    update(PC_INPUT_PLAY);
+    pad ? (void)pc::holdPadInput(input, false) : hold(input, 0);
+    update(PC_INPUT_PLAY);
+  };
+  tap(crouchKey, false);
+  CHECK_EQ(pcCrouchHold(), 1);
+  tap(east, true);
+  CHECK_EQ(pcCrouchHold(), 0);
+  pc::notePadEventForTest(false, 0);  // the mouse moves: whoever crouched by controller stays down
+  update(PC_INPUT_PLAY);
+  CHECK_EQ(pcCrouchHold(), 0);
+  pc::setCrouchHold(false);
+  // Keys and the stick at once: forward from one, sideways from the other.
+  const int forwardKey = pc::boundInputs(pc::findBinding("forward", true))[0];
+  hold(forwardKey, 1000);
+  pc::notePadAxis(SDL_GAMEPAD_AXIS_LEFTX, 32767);
+  CHECK(update(PC_INPUT_PLAY) && keys.analog[7] < 20 && keys.analog[8] > 220);
+  pc::notePadAxis(SDL_GAMEPAD_AXIS_LEFTX, 9000);  // a little stick doesn't slow the key
+  pc::notePadAxis(SDL_GAMEPAD_AXIS_LEFTY, -9000);
+  CHECK(update(PC_INPUT_PLAY) && keys.analog[7] < 20);
+  pc::setBindingsFrame(1000000);
+  pc::resetPadAxes();
+  // Rebinding: only a controller's button is heard, never the stick; the file keeps it apart from the keys.
+  const int jump = pc::findBinding("jump", true);
+  const std::vector<int> jumpKeys = pc::boundInputs(jump);
+  pc::listenForInput(true, true);
+  CHECK(pc::holdPadInput(pc::kInputPadStickUp, true));
+  CHECK_EQ(pc::takeHeardInput(), pc::kNoInput);
+  CHECK(pc::holdPadInput(north, true));
+  CHECK_EQ(pc::takeHeardInput(), north);
+  pc::holdPadInput(north, false);
+  pc::setBoundPadInputs(jump, {north, SDL_SCANCODE_A});
+  CHECK(pc::boundPadInputs(jump) == std::vector<int>{north});
+  CHECK(pc::boundInputs(jump) == jumpKeys);
+  pc::setBoundPadInputs(pc::findBinding("forward", true), {north});
+  CHECK(pc::boundPadInputs(pc::findBinding("forward", true)).empty());
+  pc::resetPadBindings();
+  pc::setBoundPadInputs(jump, {north});
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundPadInputs(jump) == std::vector<int>{north});
+  CHECK(pc::boundInputs(jump) == jumpKeys);
+  pc::resetBindings();  // the keys' reset leaves the controller's buttons
+  CHECK(pc::boundPadInputs(jump) == std::vector<int>{north});
+  pc::resetPadBindings();
+  CHECK(pc::boundPadInputs(jump) == std::vector<int>{south});
+  // A file from before controllers had bindings: their defaults.
+  {
+    std::ofstream file(dir / "bindings.ini", std::ios::trunc);
+    file << "[play]\njump = J\nfire = Pad RT\n";
+  }
+  pc::loadBindings(dir.string());
+  CHECK(pc::boundPadInputs(jump) == std::vector<int>{south});
+  CHECK(pc::boundInputs(jump) == std::vector<int>{SDL_SCANCODE_J});
+  CHECK(pc::boundInputs(pc::findBinding("fire", true)) == pc::defaultInputs(pc::findBinding("fire", true)));
   pc::resetBindings();
 }
 
@@ -889,10 +1090,15 @@ TEST_NAMED(screen_skip, "screen_skip.presses_a_through_the_new_game_layout_pick"
   pcScreenActivated(0, 39);
   CHECK((taps(40, PC_INPUT_MENU) == std::vector<int>{3, 7, 37}));  // still there: once more, later
   pcScreenActivated(0, 38);
+  // A controller player sees the screen in the game's own layouts; the Modern one has nothing to pick.
+  pc::PadSettings original;
+  original.modern = false;
+  pc::setPadSettings(original);
   pc::setPromptStyle(pc::PromptStyle::GameCube);  // a controller player sees the screen
   pcScreenActivated(0, 39);
   CHECK(taps(40, PC_INPUT_MENU).empty());
   pcScreenActivated(0, 38);
+  pc::setPadSettings({});
   pc::setPromptStyle(pc::PromptStyle::Keyboard);
   pc::setScreenSkip(false);  // scripted runs
   pcScreenActivated(0, 39);

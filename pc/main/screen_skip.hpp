@@ -11,6 +11,8 @@ namespace pc {
 
 // Real play only: runs with scripted input (--press) see the screen as the GameCube does.
 void setScreenSkip(bool on);
+// Whether that screen is the current one.
+bool newGamePickShown();
 // An in-place restart (inplace_restart.hpp): no screen loaded or current, nothing held, as in a new process. Whether
 // the skip is on (setScreenSkip) stays.
 void rebootScreenSkip();

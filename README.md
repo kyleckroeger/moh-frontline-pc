@@ -73,7 +73,9 @@ The eight deathmatch maps can be played alone: Multiplayer on the main menu, P t
 
 In the menus: the arrow keys or W A S D move, Enter or Space accepts, Esc or Backspace goes back and P is START; or
 point and click with the mouse (right-click goes back). Every key can be changed in the settings (F1, Controls).
-Version 1 is for the keyboard and mouse; controllers aren't supported yet.
+Controllers work too, in every menu and while playing, together with the keyboard and mouse: plug one in and use it.
+Xbox, PlayStation and Nintendo controllers show their own buttons. The layout, sensitivity and buttons are in the settings
+(View or F1, Controller); see [Controllers](docs/SETTINGS.md#controllers).
 
 ## Your files
 

@@ -1,5 +1,6 @@
 #include "screen_skip.hpp"
 
+#include "pad_play.hpp"
 #include "prompts.hpp"
 
 #include <pc/input.h>
@@ -31,9 +32,14 @@ constexpr int kHoldMost = 600;        // never longer than 10 seconds
 int g_updates = -1;                   // input updates since, while it is current (input thread)
 bool g_holdingLogged = false;         // what the log last said: holding or not
 
+// The pick changes nothing for the keys, nor for a controller in the Modern layout.
+bool pickIsMoot() { return keyboardPrompts() || padModern(); }
+
 }  // namespace
 
 void setScreenSkip(bool on) { g_on = on; }
+
+bool newGamePickShown() { return g_current.load(); }
 
 void rebootScreenSkip() {
   g_activated = false;
@@ -46,7 +52,7 @@ void rebootScreenSkip() {
 
 bool screenSkipHolding() {
   const int last = kTaps[sizeof(kTaps) / sizeof(kTaps[0]) - 1];
-  const bool holding = g_on.load() && keyboardPrompts() && (g_loaded.load() || g_current.load()) &&
+  const bool holding = g_on.load() && pickIsMoot() && (g_loaded.load() || g_current.load()) &&
                        g_heldUpdates < kHoldMost &&
                        (g_activated.load() || g_updates < 0 || g_updates <= last + kRetryEvery * kRetriesMost);
   if (holding != g_holdingLogged) {
@@ -68,7 +74,7 @@ int screenSkipKey(int context) {
     return -1;
   }
   const int at = ++g_updates;
-  if (!g_on.load() || context != PC_INPUT_MENU || !keyboardPrompts()) {
+  if (!g_on.load() || context != PC_INPUT_MENU || !pickIsMoot()) {
     return -1;
   }
   for (int tap : kTaps) {

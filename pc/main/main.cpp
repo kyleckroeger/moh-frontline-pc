@@ -35,6 +35,7 @@
 #include "loading_text.hpp"
 #include "mission_names.hpp"
 #include "pad_devices.hpp"
+#include "pad_play.hpp"
 #include "prompts.hpp"
 #include "screen_skip.hpp"
 
@@ -497,6 +498,22 @@ int fpsSetting(const std::string& value) {
 
 void setResolution(int height);
 
+// The controller's settings, from settings.ini's pad_ keys.
+void applyPadSettings() {
+  const pc::SettingsModel& model = pc::userSettings();
+  pc::PadSettings pad;
+  pad.modern = model.get("pad_layout") == "modern";
+  pad.sensitivity = model.number("pad_sensitivity");
+  pad.aimSensitivity = model.number("pad_aim_sensitivity");
+  pad.scopeSensitivity = model.number("pad_scope_sensitivity");
+  pad.deadZone = model.number("pad_deadzone") / 100.0;
+  pad.invert = model.on("pad_invert");
+  pad.southpaw = model.get("pad_sticks") == "southpaw";
+  pad.crouchHold = model.get("pad_crouch") == "hold";
+  pad.vibration = static_cast<int>(model.number("pad_vibration"));
+  pc::setPadSettings(pad);
+}
+
 // A setting changed in the settings overlay, applied to the running game: false if it can't be until a restart.
 bool applySetting(const std::string& key, const std::string& value) {
   const bool on = value == "on";
@@ -539,6 +556,8 @@ bool applySetting(const std::string& key, const std::string& value) {
     if (pc::parsePadButtons(value, &buttons)) {
       pc::setPadButtons(buttons);
     }
+  } else if (key.rfind("pad_", 0) == 0) {
+    applyPadSettings();
   } else if (key == "crosshair") {
     pc::setCrosshairAlways(value == "always");
   } else if (key == "bug_fixes") {
@@ -886,6 +905,9 @@ int main(int argc, char** argv) {
     pc::parsePadButtons(model.get("controller_buttons"), &buttons);
     pc::setPadButtons(buttons);
   }
+  applyPadSettings();
+  pc::setStickLockstep(g_options.lockstep);
+  pc::loadPadMappings(info.userPath != nullptr ? info.userPath : "");
   // A test run's inputs are the keyboard's, unless its script plugs in a virtual controller.
   pc::initPadDevices((!g_options.headless && !scripted && !pc::scriptedInput()) || pc::padScripted(),
                      pc::toggleOverlay);

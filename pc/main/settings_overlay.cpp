@@ -1,5 +1,11 @@
 #include "settings_overlay.hpp"
 
+#include "pad_devices.hpp"
+#include "pad_play.hpp"
+
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_timer.h>
+
 #include "bindings.hpp"
 #include "cheats.hpp"
 #include "focus_pause.hpp"
@@ -40,8 +46,8 @@ namespace {
 
 using namespace theme;  // the colours and fonts: overlay_theme.hpp
 
-const char* const kTabs[] = {"Video", "Sound", "Controls", "Cheats"};
-constexpr int kTabCount = 4;
+const char* const kTabs[] = {"Video", "Sound", "Controls", "Controller", "Cheats"};
+constexpr int kTabCount = 5;
 
 // Font sizes built into the atlas (pixels); the overlay picks the one nearest its scale.
 constexpr float kFontSizes[] = {15, 18, 22, 27, 33, 40, 48};
@@ -58,11 +64,19 @@ std::atomic_bool g_escape{false};  // Escape, to close
 std::atomic_bool g_open{false};
 int g_tab = 0;
 int g_wantTab = -1;
+std::atomic_bool g_originalPicked{false};
+int g_focusTab = -1;  // the tab whose first setting a controller is to start from, once it shows
 bool g_pausedForIt = false;
 
 // Rebinding. The key watch reads it: Escape then cancels the rebinding rather than closing the overlay.
 std::atomic_int g_listenAction{-1};
 int g_listenSlot = -1;
+bool g_listenPad = false;   // for a controller's button
+Uint64 g_listenUntil = 0;   // when listening for one gives up: a controller has no Esc
+constexpr Uint64 kListenPadMs = 6000;
+std::atomic_int g_padPressed{0};  // bits: 1 back, 2 the tab before, 4 the tab after, 8 remove
+bool g_padRemove = false;         // this frame: the binding stood on is to go
+bool g_uiBusy = false;            // a list was open or a widget held, as last drawn: B is for that
 std::string g_note;  // the last thing done, shown at the bottom
 // A mouse button was just bound: the overlay ignores that click (its release would press the button under the
 // cursor, which is the one just bound: it would listen again, or a right-click remove the new binding) until every
@@ -284,6 +298,7 @@ void setOpen(bool open) {
       owePause();
     }
     g_note.clear();
+    g_focusTab = padInUse() ? g_tab : -1;
   } else {
     if (g_pausedForIt) {
       cancelPause();  // if the game hadn't paused yet, it needn't now
@@ -555,11 +570,14 @@ std::string actionKey(int action) {
   return std::string(a.play ? "play." : "menu.") + a.name;
 }
 
-void startListening(int action, int slot) {
+void startListening(int action, int slot, bool pad = false) {
   g_listenAction = action;
   g_listenSlot = slot;
-  listenForInput(true);
-  g_note = std::string("Press a key or mouse button for ") + bindingAction(action).label + ". Esc cancels.";
+  g_listenPad = pad;
+  listenForInput(true, pad);
+  g_listenUntil = SDL_GetTicks() + kListenPadMs;
+  g_note = pad ? std::string("Press a controller button for ") + bindingAction(action).label + ". Esc or a wait cancels."
+               : std::string("Press a key or mouse button for ") + bindingAction(action).label + ". Esc cancels.";
 }
 
 void bindHeard(int input) {
@@ -581,26 +599,26 @@ void bindHeard(int input) {
   if (input >= kInputMouse1 && input < kInputWheelUp) {
     g_swallowMouse = true;
   }
-  std::vector<int> inputs = boundInputs(action);
+  std::vector<int> inputs = g_listenPad ? boundPadInputs(action) : boundInputs(action);
   inputs.erase(std::remove(inputs.begin(), inputs.end(), input), inputs.end());
   if (slot < static_cast<int>(inputs.size())) {
     inputs[slot] = input;
   } else {
     inputs.push_back(input);
   }
-  setBoundInputs(action, inputs);
+  (g_listenPad ? setBoundPadInputs : setBoundInputs)(action, inputs);
   g_note = bindingAction(action).label + std::string(": ") + inputLabel(input) + ".";
 }
 
 // Other actions in the same set the input is bound to.
-std::string sharedWith(int action, int input) {
+std::string sharedWith(int action, int input, bool pad) {
   std::string names;
   const bool play = bindingAction(action).play;
   for (int other = 0; other < bindingCount(); ++other) {
     if (other == action || bindingAction(other).play != play) {
       continue;
     }
-    const std::vector<int> inputs = boundInputs(other);
+    const std::vector<int> inputs = pad ? boundPadInputs(other) : boundInputs(other);
     if (std::find(inputs.begin(), inputs.end(), input) != inputs.end()) {
       names += (names.empty() ? "" : ", ") + std::string(bindingAction(other).label);
     }
@@ -608,22 +626,26 @@ std::string sharedWith(int action, int input) {
   return names;
 }
 
-void bindingsTable(bool play) {
+// pad: the controller's buttons (the Modern layout's), not the keys.
+void bindingsTable(bool play, bool pad = false) {
+  const auto boundNow = pad ? boundPadInputs : boundInputs;
+  const auto defaultsOf = pad ? defaultPadInputs : defaultInputs;
+  const auto bindTo = pad ? setBoundPadInputs : setBoundInputs;
   const float unit = ImGui::GetFontSize();
   const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit;
-  if (!ImGui::BeginTable(play ? "play" : "menu", kSlots + 2, flags)) {
+  if (!ImGui::BeginTable(pad ? (play ? "padplay" : "padmenu") : play ? "play" : "menu", kSlots + 2, flags)) {
     return;
   }
   ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, unit * 11);
   for (int slot = 0; slot < kSlots; ++slot) {
-    ImGui::TableSetupColumn(slot == 0 ? "Key" : "Second key", ImGuiTableColumnFlags_WidthFixed,
+    ImGui::TableSetupColumn(slot == 0 ? (pad ? "Button" : "Key") : pad ? "Second button" : "Second key", ImGuiTableColumnFlags_WidthFixed,
                             unit * 9);
   }
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
   ImGui::TableHeadersRow();
   for (int action = 0; action < bindingCount(); ++action) {
     const BindingAction a = bindingAction(action);
-    if (a.play != play) {
+    if (a.play != play || (pad && !padBindable(action))) {
       continue;
     }
     ImGui::PushID(action);
@@ -634,17 +656,17 @@ void bindingsTable(bool play) {
     if (a.help[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
       ImGui::SetTooltip("%s", a.help);
     }
-    const std::vector<int> inputs = boundInputs(action);
+    const std::vector<int> inputs = boundNow(action);
     std::string shared;  // "Left Mouse Button also Fire; ..."
     std::string sharedShort;  // "also Fire", when one key is shared
     int sharedKeys = 0;
     for (int slot = 0; slot < kSlots; ++slot) {
       ImGui::TableNextColumn();
       ImGui::PushID(slot);
-      const bool listening = g_listenAction == action && g_listenSlot == slot;
+      const bool listening = g_listenAction == action && g_listenSlot == slot && g_listenPad == pad;
       const bool bound = slot < static_cast<int>(inputs.size());
       const bool addable = slot == static_cast<int>(inputs.size());
-      std::string text = listening ? "Press a key..." : bound ? inputLabel(inputs[slot]) : addable ? "+" : "";
+      std::string text = listening ? pad ? "Press a button..." : "Press a key..." : bound ? inputLabel(inputs[slot]) : addable ? "+" : "";
       if (!bound && !addable && !listening) {
         ImGui::PopID();
         continue;
@@ -665,20 +687,25 @@ void bindingsTable(bool play) {
       drawKey(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), text.c_str(), listening,
               ImGui::IsItemHovered() || ImGui::IsItemActive(), !bound && !listening);
       if (pressed && !listening) {
-        startListening(action, slot);
+        startListening(action, slot, pad);
       }
       if (bound && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s%sClick to change, right-click to remove", shortened ? inputLabel(inputs[slot]).c_str() : "",
-                          shortened ? "\n" : "");
+        const std::string how = padInUse() ? padInputLabel(kInputPad0 + SDL_GAMEPAD_BUTTON_SOUTH) + " to change, " +
+                                                 padInputLabel(kInputPad0 + SDL_GAMEPAD_BUTTON_WEST) + " to remove"
+                                           : std::string("Click to change, right-click to remove");
+        ImGui::SetTooltip("%s%s%s", shortened ? inputLabel(inputs[slot]).c_str() : "", shortened ? "\n" : "",
+                          how.c_str());
       }
-      if (bound && ImGui::IsItemClicked(ImGuiMouseButton_Right) && !g_swallowMouse) {
+      if (bound && ((ImGui::IsItemClicked(ImGuiMouseButton_Right) && !g_swallowMouse) ||
+                    (g_padRemove && ImGui::IsItemFocused()))) {
+        g_padRemove = false;
         std::vector<int> kept = inputs;
         kept.erase(kept.begin() + slot);
-        setBoundInputs(action, kept);
+        bindTo(action, kept);
         g_note = std::string(a.label) + ": removed " + inputLabel(inputs[slot]) + ".";
       }
       if (bound) {
-        const std::string with = sharedWith(action, inputs[slot]);
+        const std::string with = sharedWith(action, inputs[slot], pad);
         if (!with.empty()) {
           shared += (shared.empty() ? "" : "; ") + inputLabel(inputs[slot]) + " also " + with;
           sharedShort = "also " + with;
@@ -688,9 +715,9 @@ void bindingsTable(bool play) {
       ImGui::PopID();
     }
     ImGui::TableNextColumn();
-    if (inputs != defaultInputs(action)) {
+    if (inputs != defaultsOf(action)) {
       if (ImGui::SmallButton("Default")) {
-        setBoundInputs(action, defaultInputs(action));
+        bindTo(action, defaultsOf(action));
         g_note = std::string(a.label) + ": back to its default.";
       }
       ImGui::SameLine();
@@ -779,7 +806,13 @@ void drawWindow(float scale) {
   ImGui::PopFont();
   ImGui::SameLine();
   {
-    const char* hint = "F1 or Esc closes  -  changes are saved at once";
+    const std::string closes =
+        padInUse() ? padInputLabel(kInputPad0 + SDL_GAMEPAD_BUTTON_EAST) + " closes, " +
+                         padInputLabel(kInputPad0 + SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) + " and " +
+                         padInputLabel(kInputPad0 + SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) + " change tab"
+                   : std::string("F1 or Esc closes");
+    const std::string hintText = closes + "  -  changes are saved at once";
+    const char* hint = hintText.c_str();
     const float w = ImGui::CalcTextSize(hint).x;
     ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetTextLineHeight() * 0.6f));
@@ -805,7 +838,19 @@ void drawWindow(float scale) {
       ImGui::PopFont();
       if (selected) {
         g_tab = i;
-        ImGui::BeginChild("page", {0, -footer}, ImGuiChildFlags_None);
+        // Flattened: the D-pad goes on from the page's last setting to the buttons under it, and back.
+        ImGui::BeginChild("page", {0, -footer}, ImGuiChildFlags_NavFlattened);
+        if (g_focusTab == i) {
+          // SetKeyboardFocusHere, but only to stand on the setting: that would open a slider for typing.
+          g_focusTab = -1;
+          ImGuiContext& g = *ImGui::GetCurrentContext();
+          ImGui::SetNavWindow(g.CurrentWindow);
+          ImGui::NavMoveRequestSubmit(ImGuiDir_None, ImGuiDir_Down,
+                                      ImGuiNavMoveFlags_IsTabbing | ImGuiNavMoveFlags_FocusApi,
+                                      ImGuiScrollFlags_KeepVisibleEdgeY);
+          g.NavTabbingDir = 1;
+          g.NavTabbingCounter = 1;
+        }
         ImGui::Spacing();
         switch (i) {
         case 0:
@@ -838,7 +883,37 @@ void drawWindow(float scale) {
             g_note = "Every key is back to its default.";
           }
           break;
-        case 3:
+        case 3: {
+          const std::string name = padName(), unknown = unknownPadName();
+          theme::heading("Controller");
+          ImGui::TextColored(name.empty() ? kInkDim : kInk, "%s",
+                             name.empty() ? "No controller found: plug one in, or pair it with Windows." : name.c_str());
+          if (!unknown.empty()) {
+            ImGui::TextColored(kWarn, "%s isn't recognised. docs/SETTINGS.md says how to add it.", unknown.c_str());
+          }
+          settingsSection("Controller");
+          if (userSettings().get("pad_layout") != "modern" || gameCubePad()) {
+            ImGui::Spacing();
+            ImGui::TextColored(kInkDim, "The buttons are the game's own: Options, Controller in its menus.");
+            break;
+          }
+          theme::heading("Sticks and aiming");
+          settingsSection("ControllerModern");
+          if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
+            ImGui::TextColored(kInkDim, "The game's own Invert look is on too: it turns the stick over as well.");
+          }
+          theme::heading("Buttons while playing");
+          bindingsTable(true, true);
+          ImGui::Spacing();
+          ImGui::TextColored(kInkDim, "The menus and the pause screen use the buttons they show.");
+          ImGui::Spacing();
+          if (ImGui::Button("Reset all buttons to their defaults")) {
+            resetPadBindings();
+            g_note = "Every button is back to its default.";
+          }
+          break;
+        }
+        case 4:
           drawCheatsPage();  // cheats.cpp
           break;
         }
@@ -855,7 +930,8 @@ void drawWindow(float scale) {
   } else if (userSettings().anyRestartNeeded()) {
     ImGui::TextColored(kWarn, "Some changes take effect when the game starts again.");
   } else {
-    ImGui::TextColored(kInkDim, "Hover over a setting or a choice to see what it does.");
+    ImGui::TextColored(kInkDim, padInUse() ? "Move to a setting to see what it does."
+                                                           : "Hover over a setting or a choice to see what it does.");
   }
   {
     const char* label = "Close";
@@ -940,6 +1016,11 @@ void drawFpsCounter(float scale) {
 }
 
 void buildUi() {
+  // ImGui's own use of a controller's X, its window menu, would take the focus from the setting stood on.
+  if (ImGuiContext& g = *ImGui::GetCurrentContext(); g.NavWindowingTarget != nullptr && g.NavWindowingToggleLayer) {
+    g.NavWindowingTarget = g.NavWindowingTargetAnim = nullptr;
+    g.NavWindowingToggleLayer = false;
+  }
   const float scale = uiScale();
   static float lastScale = 0;
   if (scale != lastScale) {
@@ -963,6 +1044,8 @@ void buildUi() {
   } else {
     drawHints(scale);
   }
+  g_uiBusy = g_open && (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) ||
+                        ImGui::IsAnyItemActive());
   drawFpsCounter(scale);
   ImGui::PopFont();
   if (g_swallowMouse && !ImGui::IsAnyMouseDown()) {
@@ -1176,6 +1259,27 @@ void testFrame(int frame) {
       g_clicks.erase(g_clicks.begin());
     }
   }
+  // The script's virtual controller, as ImGui's SDL backend would hand over a real one.
+  if (virtualPadAttached()) {
+    static const struct {
+      int button;
+      ImGuiKey key;
+    } kNav[] = {{SDL_GAMEPAD_BUTTON_SOUTH, ImGuiKey_GamepadFaceDown},
+                {SDL_GAMEPAD_BUTTON_EAST, ImGuiKey_GamepadFaceRight},
+                {SDL_GAMEPAD_BUTTON_WEST, ImGuiKey_GamepadFaceLeft},
+                {SDL_GAMEPAD_BUTTON_NORTH, ImGuiKey_GamepadFaceUp},
+                {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, ImGuiKey_GamepadL1},
+                {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, ImGuiKey_GamepadR1},
+                {SDL_GAMEPAD_BUTTON_DPAD_UP, ImGuiKey_GamepadDpadUp},
+                {SDL_GAMEPAD_BUTTON_DPAD_DOWN, ImGuiKey_GamepadDpadDown},
+                {SDL_GAMEPAD_BUTTON_DPAD_LEFT, ImGuiKey_GamepadDpadLeft},
+                {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, ImGuiKey_GamepadDpadRight}};
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    for (const auto& nav : kNav) {
+      io.AddKeyEvent(nav.key, padNavigates() && virtualPadHolds(nav.button));
+    }
+  }
   ImGui::NewFrame();
   buildUi();
   ImGui::Render();
@@ -1271,6 +1375,10 @@ void initOverlay(SDL_Window* window, const OverlayOptions& options) {
 }
 
 void overlayFrame(int frame) {
+  if (g_originalPicked.exchange(false) && userSettings().get("pad_layout") == "modern") {
+    change(*SettingsModel::info("pad_layout"), "original");
+    g_note.clear();
+  }
   for (auto it = g_script.begin(); it != g_script.end();) {
     if (it->frame <= frame) {
       runScript(it->action);
@@ -1293,6 +1401,24 @@ void overlayFrame(int frame) {
   // the overlay sees it.
   if (g_testContext != nullptr && !g_clicks.empty() && g_clickPhase == 1) {
     hearInput(mouseInput(g_clicks.front().button == 1 ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT));
+  }
+  g_padRemove = false;
+  if (const int pressed = g_padPressed.exchange(0); g_open && pressed != 0 && !listeningForInput()) {
+    g_padRemove = (pressed & 8) != 0;
+    if ((pressed & 1) != 0) {
+      if (g_askQuit) {
+        g_askQuit = false;
+      } else if (!g_uiBusy) {
+        setOpen(false);
+      }
+    } else if (!g_uiBusy && !g_askQuit && (pressed & 6) != 0) {
+      g_wantTab = (g_tab + ((pressed & 2) != 0 ? kTabCount - 1 : 1)) % kTabCount;
+      g_focusTab = g_wantTab;
+    }
+  }
+  if (g_listenAction >= 0 && g_listenPad && SDL_GetTicks() > g_listenUntil) {
+    listenForInput(false);
+    bindHeard(kCancelled);
   }
   if (g_listenAction >= 0) {
     const int heard = takeHeardInput();
@@ -1351,6 +1477,16 @@ void openOverlay() {
 }
 
 void toggleOverlay() { g_toggle = true; }
+
+void pickOriginalPadLayout() { g_originalPicked = true; }
+
+void overlayPadButton(int button) {
+  g_padPressed |= button == SDL_GAMEPAD_BUTTON_EAST             ? 1
+                  : button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER  ? 2
+                  : button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 4
+                  : button == SDL_GAMEPAD_BUTTON_WEST           ? 8
+                                                                : 0;
+}
 
 void setFpsCounter(bool on) { g_fpsCounter.store(on, std::memory_order_relaxed); }
 

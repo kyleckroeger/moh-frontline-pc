@@ -26,7 +26,7 @@ struct SettingChoice {
 
 struct SettingInfo {
   const char* key;      // settings.ini's key
-  const char* section;  // Video, Sound, Subtitles (in Sound), Controls, Layout (in Controls) or Footer (on every tab)
+  const char* section;  // Video, Sound, Subtitles (in Sound), Controls, Layout (in Controls), Controller, ControllerModern (in Controller) or Footer (on every tab)
   const char* label;
   const char* help;  // what the setting is, in a sentence or two; each choice's own is in `choices`
   SettingType type;

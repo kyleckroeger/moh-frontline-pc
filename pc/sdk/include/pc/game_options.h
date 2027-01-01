@@ -47,6 +47,8 @@ BOOL pcSetGameOption(int option, int value);
  * after a difficulty is chosen, sets the ones the player ever chose; the others
  * stay as the game has them. */
 void pcKeepGameOptions(void);
+/* Whether a multiplayer game is being played. */
+int pcGameMultiplayer(void);
 void pcRestoreGameOptions(void);
 
 /* The options of the game being played, all that its Options screens set (and a

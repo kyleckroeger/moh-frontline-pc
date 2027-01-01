@@ -41,6 +41,11 @@ bool overlayOpen();
 
 // A picture for the overlay's ImGui drawing (straight RGBA, rows top to bottom): Aurora's texture, or with --ui-dump
 // one the software drawing samples. On the thread that draws the overlay; kept for the program's life.
+// A controller's button (SDL_GamepadButton) pressed while it is open: B closes it (or what is open in it), the
+// shoulders change the tab. ImGui does the rest: the D-pad and the left stick move, A presses. Any thread.
+void overlayPadButton(int button);
+// Sets the controller's layout to Original at the next frame (a layout was chosen in the game's own screen). Any thread.
+void pickOriginalPadLayout();
 ImTextureID overlayTexture(int width, int height, const unsigned char* rgba);
 
 // Opens the overlay at the next game frame, as F1 does (a click on F1 SETTINGS).

@@ -41,6 +41,14 @@ keycaps::Image draw(PadFamily family, Glyph glyph, int width, int height, int li
 // The button's name as text says it ("A", "Cross", "B", "Options", "LT"...).
 std::string name(PadFamily family, Glyph glyph);
 
+// The picture for one of a controller's bindable inputs (bindings.hpp), and the D-pad's arm to light. glyph -1: none
+// (a paddle, the touchpad).
+struct PadPicture {
+  int glyph;
+  int lit;
+};
+PadPicture pictureOf(int input);
+
 // Whether the picture is a wide one (shoulders, triggers, Start and Back), drawn at about 1.4 times its height.
 bool wide(Glyph glyph);
 

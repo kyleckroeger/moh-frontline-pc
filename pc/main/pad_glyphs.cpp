@@ -1,5 +1,9 @@
 #include "pad_glyphs.hpp"
 
+#include "bindings.hpp"
+
+#include <SDL3/SDL_gamepad.h>
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -225,6 +229,46 @@ Image draw(PadFamily family, Glyph glyph, int width, int height, int lit) {
     face.tint[2] = kXboxColors[glyph].b;
   }
   return keycaps::drawKey(face, width, height);
+}
+
+PadPicture pictureOf(int input) {
+  constexpr int no = keycaps::kNoArrow;
+  switch (input - kInputPad0) {
+  case SDL_GAMEPAD_BUTTON_SOUTH:
+    return {kSouth, no};
+  case SDL_GAMEPAD_BUTTON_EAST:
+    return {kEast, no};
+  case SDL_GAMEPAD_BUTTON_WEST:
+    return {kWest, no};
+  case SDL_GAMEPAD_BUTTON_NORTH:
+    return {kNorth, no};
+  case SDL_GAMEPAD_BUTTON_BACK:
+    return {kBack, no};
+  case SDL_GAMEPAD_BUTTON_START:
+    return {kStart, no};
+  case SDL_GAMEPAD_BUTTON_LEFT_STICK:
+    return {kLeftStickPress, no};
+  case SDL_GAMEPAD_BUTTON_RIGHT_STICK:
+    return {kRightStickPress, no};
+  case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+    return {kLeftShoulder, no};
+  case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+    return {kRightShoulder, no};
+  case SDL_GAMEPAD_BUTTON_DPAD_UP:
+    return {kDPad, keycaps::kUp};
+  case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+    return {kDPad, keycaps::kDown};
+  case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+    return {kDPad, keycaps::kLeft};
+  case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+    return {kDPad, keycaps::kRight};
+  case kInputPadLeftTrigger - kInputPad0:
+    return {kLeftTrigger, no};
+  case kInputPadRightTrigger - kInputPad0:
+    return {kRightTrigger, no};
+  default:
+    return {-1, no};
+  }
 }
 
 }  // namespace pc::padglyphs

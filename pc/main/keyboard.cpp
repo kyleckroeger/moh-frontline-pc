@@ -5,6 +5,7 @@
 #include "menu_mouse.hpp"
 #include "mouse.hpp"
 #include "pad_devices.hpp"
+#include "pad_play.hpp"
 
 #include <dolphin/pad.h>
 
@@ -209,20 +210,16 @@ void updateKeyboardPad(int frame) {
     pad.err = PAD_ERR_NONE;
     // A test's virtual controller (pad_devices.hpp) reaches the game while the script's own pad is idle.
     if (virtualPadAttached() && pad.button == 0 && pad.stickX == 0 && pad.stickY == 0 && pad.substickX == 0 &&
-        pad.substickY == 0 && !overlayOpen()) {
+        pad.substickY == 0) {
+      setPadReachesGame(true);
       PADClearVirtualStatus(0);
       return;
     }
+    setPadReachesGame(false);
     PADSetVirtualStatus(0, &pad);
     return;
   }
-  if (PADCount() != 0 && overlayOpen()) {
-    // The settings are open (the controller's Back, or F1): the controller works them, not the game.
-    PADStatus idle{};
-    idle.err = PAD_ERR_NONE;
-    PADSetVirtualStatus(0, &idle);
-    return;
-  }
+  setPadReachesGame(PADCount() != 0);
   if (PADCount() != 0) {
     PADClearVirtualStatus(0);
     return;

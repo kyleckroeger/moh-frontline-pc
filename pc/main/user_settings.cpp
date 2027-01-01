@@ -153,11 +153,6 @@ std::vector<SettingInfo> makeInfos() {
                     "controller."},
                    {"keyboard", "Keyboard and mouse"}, {"gamecube", "GameCube buttons"}},
        .fallback = "auto"});
-  add({.key = "controller_buttons", .section = "Controls", .label = "Controller buttons",
-       .help = "Which buttons the menus and hints show while you use a controller.", .type = SettingType::Choice,
-       .choices = {{"auto", "Automatic", "Your controller's own."}, {"xbox", "Xbox"}, {"playstation", "PlayStation"},
-                   {"nintendo", "Nintendo"}, {"gamecube", "GameCube"}},
-       .fallback = "auto"});
   // settings.ini's keyboard_layout: lean (the Lean keys layout, removed) is read as classic (main.cpp moves its keys
   // back).
   add({.key = "keyboard_layout", .section = "Layout", .label = "Lean",
@@ -178,6 +173,47 @@ std::vector<SettingInfo> makeInfos() {
                     "As on the GameCube: always on Easy, only while you aim on Normal and Hard."},
                    {"always", "Always", "The crosshair stays on screen, hidden while you reload."}},
        .fallback = "original"});
+  // Controller
+  add({.key = "pad_layout", .section = "Controller", .label = "Layout",
+       .help = "What the controller's buttons do.", .type = SettingType::Choice,
+       .choices = {{"modern", "Modern", "The buttons listed below, which you can change, and finer turning."},
+                   {"original", "Original (GameCube)",
+                    "The game's own layouts and turning, picked in its Options screen, Controller. A GameCube "
+                    "controller always uses these."}},
+       .fallback = "modern"});
+  add({.key = "pad_sensitivity", .section = "ControllerModern", .label = "Look sensitivity",
+       .help = "How fast the stick turns the view. 1x is the GameCube's top speed.", .type = SettingType::Number,
+       .min = 0.25, .max = 4, .step = 0.05, .suffix = "x", .fallback = "1.5"});
+  add({.key = "pad_aim_sensitivity", .section = "ControllerModern", .label = "Aim sensitivity",
+       .help = "How fast the stick turns while you aim. 1x turns as fast as when you don't, for most weapons.",
+       .type = SettingType::Number, .min = 0.1, .max = 2, .step = 0.05, .suffix = "x", .fallback = "0.75"});
+  add({.key = "pad_scope_sensitivity", .section = "ControllerModern", .label = "Scope sensitivity",
+       .help = "How fast the stick turns through a sniper scope. The game slows it further as you zoom in.",
+       .type = SettingType::Number, .min = 0.1, .max = 4, .step = 0.05, .suffix = "x", .fallback = "1"});
+  add({.key = "pad_deadzone", .section = "ControllerModern", .label = "Stick dead zone",
+       .help = "How far a stick moves before it counts. Raise it if the view drifts by itself.",
+       .type = SettingType::Number, .min = 0, .max = 40, .step = 1, .suffix = "%%", .fallback = "12"});
+  add({.key = "pad_invert", .section = "ControllerModern", .label = "Invert look",
+       .help = "On: pushing the stick up looks down. The game's own Invert look does this too, so with both on they "
+               "cancel out.",
+       .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
+  add({.key = "pad_sticks", .section = "ControllerModern", .label = "Sticks",
+       .help = "Which stick moves and which looks.", .type = SettingType::Choice,
+       .choices = {{"default", "Left moves, right looks"}, {"southpaw", "Right moves, left looks"}},
+       .fallback = "default"});
+  add({.key = "pad_crouch", .section = "ControllerModern", .label = "Crouch",
+       .help = "How the controller's crouch button works.", .type = SettingType::Choice,
+       .choices = {{"toggle", "Toggle", "One press crouches, the next stands up."},
+                   {"hold", "Hold", "Crouched while the button is held."}},
+       .fallback = "toggle"});
+  add({.key = "pad_vibration", .section = "Controller", .label = "Vibration strength",
+       .help = "How hard the controller shakes. The game's own Vibration option must be on too.",
+       .type = SettingType::Number, .min = 0, .max = 100, .step = 5, .suffix = "%%", .fallback = "50"});
+  add({.key = "controller_buttons", .section = "Controller", .label = "Button pictures",
+       .help = "Which buttons the menus and hints show while you use a controller.", .type = SettingType::Choice,
+       .choices = {{"auto", "Automatic", "Your controller's own."}, {"xbox", "Xbox"}, {"playstation", "PlayStation"},
+                   {"nintendo", "Nintendo"}, {"gamecube", "GameCube"}},
+       .fallback = "auto"});
   add({.key = "bug_fixes", .section = "Footer", .label = "Bug fixes",
        .help = "Fixes bugs from the original game: a ladder that drops you, soldiers firing through doors, a captain who gets stuck on D-Day.",
        .type = SettingType::Toggle, .choices = kOnOff, .fallback = "off"});
@@ -434,10 +470,10 @@ bool experienceChosen(const Settings& ini) {
 const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience) {
   static const std::vector<std::pair<const char*, const char*>> modern = {
       {"preset", "modern"}, {"hud", "edges"}, {"crouch_mode", "hold"}, {"keyboard_layout", "nolean"},
-      {"crosshair", "always"}, {"bug_fixes", "on"}};
+      {"crosshair", "always"}, {"pad_layout", "modern"}, {"bug_fixes", "on"}};
   static const std::vector<std::pair<const char*, const char*>> classic = {
       {"preset", "gamecube"}, {"hud", "center"}, {"crouch_mode", "toggle"}, {"keyboard_layout", "classic"},
-      {"crosshair", "original"}, {"bug_fixes", "off"}};
+      {"crosshair", "original"}, {"pad_layout", "original"}, {"bug_fixes", "off"}};
   return experience == Experience::Modern ? modern : classic;
 }
 
