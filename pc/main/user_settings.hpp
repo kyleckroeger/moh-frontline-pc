@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pc {
@@ -20,17 +21,18 @@ enum class SettingType {
 struct SettingChoice {
   const char* value;  // as settings.ini has it
   const char* label;  // for people
+  const char* help = "";  // shown while the choice is hovered in the open list; empty where the label says it all
 };
 
 struct SettingInfo {
   const char* key;      // settings.ini's key
-  const char* section;  // Video, Sound, Controls or Game
+  const char* section;  // Video, Sound, Subtitles (in Sound), Controls, Layout (in Controls) or Footer (on every tab)
   const char* label;
-  const char* help;
+  const char* help;  // what the setting is, in a sentence or two; each choice's own is in `choices`
   SettingType type;
   std::vector<SettingChoice> choices;
   double min = 0, max = 0, step = 0;  // Number
-  const char* suffix = "";            // Number: after the value on the slider (x for a multiple)
+  const char* suffix = "";            // Number: after the value on the slider (x for a multiple; %% for percent)
   const char* fallback;               // the default
   bool restart = false;               // takes effect at the next start
   bool enabled = true;                // false: shown, but can't be changed yet
@@ -90,6 +92,17 @@ class SettingsModel {
 
 // The game's settings.
 SettingsModel& userSettings();
+
+// The first start's choice (first_start.hpp), kept as settings.ini's experience (modern or classic): asked while it's
+// missing. Modern: the Modern picture preset, the HUD at the screen's edges, hold to crouch, no lean. Classic: the
+// GameCube preset, the HUD as in 4:3, toggle crouch, lean as on the GameCube.
+enum class Experience { Modern, Classic };
+bool experienceChosen(const Settings& ini);
+const std::vector<std::pair<const char*, const char*>>& experienceSettings(Experience experience);
+// Sets its settings (written and applied as the overlay's changes are) and keeps the choice.
+void chooseExperience(SettingsModel& model, Settings& ini, Experience experience);
+// A player who chose Modern in a version before the Bug fixes setting gets it as Modern has it now. Call after load().
+void addNewModernSettings(SettingsModel& model, const Settings& ini);
 
 // The resolution setting's value as people read it: "Native (recommended)", "640x448 (original)", "1920x1080". The
 // width is the picture's: the window's shape (displayAspect, its width over its height) with Picture shape Widescreen

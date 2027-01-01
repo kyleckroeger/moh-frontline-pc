@@ -1,6 +1,6 @@
 --- a/src/game/GameMessage.cpp
 +++ b/src/game/GameMessage.cpp
-@@ -65,9 +65,18 @@
+@@ -65,9 +65,19 @@
  extern int g_PauseScreenLockedController;
  extern int g_NumPlayers;
  
@@ -14,6 +14,7 @@
 +        out[i] = values[i];
 +}
 +
++#include <pc/game_options.h>  // PC
 +#include <pc/menu_mouse.h>  // PC
 +
 +void GameMessage(unsigned int message, unsigned short pcGroup, unsigned short pcId, unsigned int count, UISParam_t* in,
@@ -21,7 +22,15 @@
      switch (message) {
      case 1: {
          DebugMsg("PAUSE_QUIT_GAME\n");
-@@ -167,7 +176,7 @@
+@@ -122,6 +132,7 @@
+             g_ControllerConfig.SetUpDefaultConfig(setting);
+             g_Shell.Set_currentControllerSetting(setting);
+         }
++        pcKeepGameOptions();  // PC
+         if (!g_Shell.m_flag218_40 && g_Shell.m_flag6568)
+             g_Shell.m_flag218_40 = 1;
+         break;
+@@ -167,7 +178,7 @@
          break;
      case 220:
          out->value = g_Shell.MemoryCardIsFormated(in[0].value - 1);
@@ -30,7 +39,7 @@
          break;
      case 230: {
          int volume = g_Shell.FadeTheVolume(0);
-@@ -197,38 +206,38 @@
+@@ -197,38 +208,38 @@
          break;
      case 270: {
          unsigned int unused;
@@ -78,7 +87,7 @@
          }
          out->value = 21;
          break;
-@@ -251,7 +260,7 @@
+@@ -251,7 +262,7 @@
          g_Shell.m_moviePlaying = false;
          break;
      case 170:
@@ -87,7 +96,7 @@
          break;
      case 165:
          DebugMsg("Getting Evaluation messages\n");
-@@ -259,10 +268,10 @@
+@@ -259,10 +270,10 @@
          strcpy(PARAM_STRING(1)->chars, g_Shell.GetEvalMessage());
          break;
      case 190:
@@ -100,7 +109,7 @@
          break;
      case 350:
          out->value = 1;
-@@ -280,11 +289,15 @@
+@@ -280,11 +291,15 @@
          g_Shell.PlayRewardMovie(in[0].value);
          break;
      case 30:
@@ -118,7 +127,7 @@
          for (int i = 0; i < 10; i++) {
              int secret = i + 1;
              if (secrets[i].unlocked == 0)
-@@ -297,7 +310,7 @@
+@@ -297,7 +312,7 @@
          break;
      }
      case 300:
@@ -127,7 +136,15 @@
          break;
      case 290:
          g_Shell.PlayGalleryMovie(in[0].value, in[1].value, in[2].value, in[3].value);
-@@ -322,8 +335,8 @@
+@@ -312,6 +327,7 @@
+         if (g_ControllerConfig.GetAppliedState()) {
+             out->value = 1;
+             g_ControllerConfig.m_active = false;
++            pcKeepGameOptions();  // PC
+             g_Shell.m_flag218_40 = 1;
+         } else {
+             out->value = 0;
+@@ -322,8 +338,8 @@
          unsigned int stage = g_Shell.m_nextLevel;
          g_Shell.Set_currentMission(mission);
          g_Shell.Set_currentStage(stage);
@@ -138,7 +155,7 @@
          out->value = 1;
          break;
      }
-@@ -335,10 +348,10 @@
+@@ -335,16 +351,18 @@
          out->value = 1;
          break;
      case 100:
@@ -148,10 +165,18 @@
      case 90:
 -        g_Shell.SetupAudioSettings((int*)in[0].value);
 +        g_Shell.SetupAudioSettings(in[0].words);
++        pcKeepGameOptions();  // PC
          break;
      case 120:
          out->value = g_Shell.Get_currentDifficulty();
-@@ -360,8 +373,8 @@
+         break;
+     case 110:
+         g_Shell.Set_currentDifficulty(in[0].value);
++        pcRestoreGameOptions();  // PC: it sets the crosshair too, unless the player has chosen that
+         if (!g_Shell.m_flag218_20 && g_Shell.m_flag6568)
+             g_Shell.m_flag218_20 = 1;
+         break;
+@@ -360,8 +378,8 @@
          DebugMsg("Getting level to retry again\n");
          unsigned int mission = g_Shell.Get_currentMission();
          unsigned int stage = g_Shell.Get_currentStage();
@@ -162,7 +187,7 @@
          out->value = g_Shell.m_complete != 0;
          break;
      }
-@@ -393,10 +406,10 @@
+@@ -393,10 +411,11 @@
          g_Pause.m_hideObjectives = false;
          break;
      case 80:
@@ -172,10 +197,29 @@
      case 70:
 -        g_Shell.SetupControllerOptionsSettings((int*)in[0].value);
 +        g_Shell.SetupControllerOptionsSettings(in[0].words);
++        pcKeepGameOptions();  // PC
          break;
      case 394:
          out->value = g_inputMgr.IsReady(in[0].value - 1);
-@@ -429,6 +442,8 @@
+@@ -412,14 +431,17 @@
+         break;
+     case 65:
+         g_Shell.m_subtitles = in[0].value != 0;
++        pcKeepGameOptions();  // PC
+         break;
+     case 546:
+         g_Shell.SetSoundFXValue(in[0].value);
+         g_Shell.ResetAudio();
++        pcKeepGameOptions();  // PC
+         break;
+     case 547:
+         g_Shell.SetMusicValue(in[0].value);
+         g_Shell.ResetAudio();
++        pcKeepGameOptions();  // PC
+         break;
+     case 435:
+         out->value = g_Shell.m_flag218_20;
+@@ -429,6 +451,8 @@
          break;
      case 530: {
          int sound = in[0].value;
@@ -184,7 +228,7 @@
          if (g_Shell.bIsShellOn()) {
              g_Shell.PlayShellSound(sound);
          } else if (g_Pause.bIsGamePaused()) {
-@@ -502,10 +517,10 @@
+@@ -502,10 +526,10 @@
          PARAM_STRING(0)->length = strlen(PARAM_STRING(0)->chars);
          break;
      case 367:
@@ -197,7 +241,7 @@
          break;
      case 382:
          g_Shell.PassPlayersMultiPlayerName(in[0].value - 1, PARAM_STRING(1)->chars);
-@@ -514,10 +529,10 @@
+@@ -514,10 +538,10 @@
          g_Shell.SetupPlayersMultiPlayerName(in[0].value - 1, PARAM_STRING(1)->chars);
          break;
      case 386:
@@ -210,7 +254,7 @@
          break;
      case 390:
          out->value = g_Shell.PassPlayersMultiPlayerControllerValue(in[0].value - 1);
-@@ -532,10 +547,10 @@
+@@ -532,10 +556,10 @@
          break;
      }
      case 396:
@@ -223,7 +267,7 @@
          break;
      case 422:
          g_Shell.m_mp.mission = in[0].value;
-@@ -544,16 +559,16 @@
+@@ -544,16 +568,16 @@
          break;
      case 412:
      case 418:

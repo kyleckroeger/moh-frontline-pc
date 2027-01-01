@@ -33,7 +33,7 @@ folder), or asks for one. The first time it plays a disc image it checks the gam
 good dump, which takes a few seconds.
 
 Keys and mouse buttons are set in bindings.ini in the user folder, written with the defaults on the
-first run (README: Controls).
+first run; the settings (F1, Controls) change them too.
 
   --version          print the version and the commit it was built from, and exit
   --user DIR         keep saves, settings and bindings.ini in DIR
@@ -106,8 +106,11 @@ first run (README: Controls).
                      turn (its rotation), or none (default objects,camera,turn, so that alpha 0 should
                      look like the frame before)
   --mouse-sensitivity N  how far the mouse turns the view: 0.022 degrees per count for each unit, as in
-                     Quake and Source games, so the same number turns the same (default 2.5). Also set by
+                     Quake and Source games, so the same number turns the same (default 1.5). Also set by
                      mouse_sensitivity = N in settings.ini
+  --aim-sensitivity N, --scope-sensitivity N  the turn while aiming and through a scope, times the turn when
+                     not aiming (default 0.75). Also set in settings.ini. The checks pin these and the mouse's
+                     to the values their recordings were made with (2.5, 1, 1)
   --invert-mouse     moving the mouse forward looks down. The game's own inverted look setting flips it too.
                      Also set by invert_mouse = on in settings.ini
   --prompts P        the buttons the menus and hints show: auto (keys and mouse buttons as bindings.ini binds
@@ -119,8 +122,11 @@ first run (README: Controls).
                      settings.ini in the user folder
   --screen-skip      for tests: go past the new game's controller layout pick as real play does (with
                      keyboard prompts), with --press or --lockstep
-  --restart-every N[:LEVEL]  for tests: every N frames, start campaign level LEVEL (default 1) as the
-                     settings' level select does: the game's program starts again (tools/restart_soak.py)
+  --check-disc-reads  for tests: keep each disc read's bytes and check that game memory still holds them when the
+                     game sees the read end; a read whose bytes changed is logged ("dvd: a read's bytes changed")
+  --restart-every N[:LEVEL,...]  for tests: every N frames, start campaign level LEVEL (default 1), or the
+                     next of several in turn, as the settings' level select does: the game's program starts
+                     again (tools/restart_soak.py)
   --focus-loss-at N  for tests: at frame N, act as if the window lost focus (even with --lockstep or --press)
   --crash-test N[,abort]  for tests: crash at frame N (an access violation, or abort()), to check the
                      log, the crash dump and the message
@@ -177,6 +183,9 @@ first run (README: Controls).
   --ui-dump DIR      for tests: draw the settings overlay (F1) in software over the frames --dump-frames
                      writes, into DIR as ui_FRAME.png at 1920x1080 (or --window-size's size), so it can
                      be tested with --headless
+  --dump-presented   for tests: --dump-frames and --picture-updates write the picture as presented to a
+                     window of --window-size's size (scaled, the deflicker filter, sharpening, brightness
+                     and the look applied; without the black bars) instead of the game's frame
   --level L          for tests: skip the intro movies and menus and start campaign level L: 1 to 19 in
                      the order the campaign is played, or MISSION_STAGE as the game numbers them (6_1,
                      D-Day, is first). --level list prints them and exits. A level the game goes on to
@@ -561,6 +570,14 @@ Options parseOptions(int argc, char** argv) {
         fail("not a positive number: %s", text);
       }
       o.mouseSensitivity = n;
+    } else if (arg == "--aim-sensitivity" || arg == "--scope-sensitivity") {
+      const char* text = value();
+      char* end = nullptr;
+      const double n = std::strtod(text, &end);
+      if (*text == '\0' || *end != '\0' || !(n > 0.0 && n <= 1000.0)) {
+        fail("not a positive number: %s", text);
+      }
+      (arg == "--aim-sensitivity" ? o.aimSensitivity : o.scopeSensitivity) = n;
     } else if (arg == "--invert-mouse") {
       o.invertMouse = 1;
     } else if (arg == "--prompts") {
@@ -570,6 +587,8 @@ Options parseOptions(int argc, char** argv) {
       }
     } else if (arg == "--ui-dump") {
       o.uiDump = value();
+    } else if (arg == "--dump-presented") {
+      o.dumpPresented = true;
     } else if (arg == "--no-pause-on-focus-loss") {
       o.pauseOnFocusLoss = 0;
     } else if (arg == "--verify-disc") {
@@ -594,13 +613,24 @@ Options parseOptions(int argc, char** argv) {
       o.windowTest = number();
     } else if (arg == "--screen-skip") {
       o.screenSkip = true;
+    } else if (arg == "--check-disc-reads") {
+      o.checkDiscReads = true;
     } else if (arg == "--restart-every") {
       const std::string text = value();
       char* end = nullptr;
       o.restartEvery = static_cast<int>(std::strtol(text.c_str(), &end, 10));
-      o.restartLevelPick = *end == ':' ? static_cast<int>(std::strtol(end + 1, &end, 10)) : 1;
-      if (o.restartEvery <= 0 || *end != '\0' || o.restartLevelPick < 1 || o.restartLevelPick > 19) {
-        fail("--restart-every is N or N:LEVEL (1-19), not %s", text.c_str());
+      o.restartLevels = {1};
+      bool ok = o.restartEvery > 0;
+      if (*end == ':') {
+        o.restartLevels.clear();
+        do {
+          const int level = static_cast<int>(std::strtol(end + 1, &end, 10));
+          ok = ok && level >= 1 && level <= 19;
+          o.restartLevels.push_back(level);
+        } while (*end == ',');
+      }
+      if (!ok || *end != '\0') {
+        fail("--restart-every is N or N:LEVEL[,LEVEL...] (1-19), not %s", text.c_str());
       }
     } else if (arg == "--focus-loss-at") {
       o.focusLossAt = number();

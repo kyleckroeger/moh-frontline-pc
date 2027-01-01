@@ -59,7 +59,7 @@ std::string loadingText(double seconds);
 // of the game's frame. True if the text is due (the screen has lasted long enough).
 bool loadingTextDue(bool hidden);
 
-// Draws black over the whole window and the text on it into the frame being made, with Dear ImGui.
+// Draws black over the whole picture and the text on it into the game's picture (game_layer.hpp).
 void drawLoadingText();
 
 // The same text drawn in software on a picture of the game's shape (RGBA, any size), for tests and dumps.

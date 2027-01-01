@@ -10,6 +10,7 @@
 // runs stay reproducible.
 
 #include "bindings.hpp"
+#include "quit_game.hpp"
 #include "menu_mouse.hpp"
 #include "parity.hpp"
 #include "name_entry.hpp"
@@ -83,8 +84,6 @@ constexpr Action kActions[] = {
     {true, "use", "Use", Kind::Key, 13, 0, "E", "open, pick up, use (ACTION)"},
     {true, "reload", "Reload", Kind::Key, 15, 0, "R", "reload (RELOAD)"},
     {true, "melee", "Melee", Kind::Key, 21, 0, "Q", "hit with the weapon (MELEE)"},
-    {true, "grenade", "Grenade", Kind::Pc, PC_ACTION_GRENADE, 0, "F",
-     "throw a grenade: switch to it, throw when the pin is pulled and the key is let go, switch back"},
     {true, "next_weapon", "Next weapon", Kind::Key, 19, 0, "Wheel Down", "next weapon (NEXT WEAPON)"},
     {true, "previous_weapon", "Previous weapon", Kind::Key, 20, 0, "Wheel Up", "previous weapon (PREV. WEAPON)"},
     {true, "weapon_1", "Main weapon", Kind::Pc, PC_ACTION_WEAPON(1), 0, "1",
@@ -93,12 +92,9 @@ constexpr Action kActions[] = {
     {true, "weapon_3", "Heavy / special", Kind::Pc, PC_ACTION_WEAPON(3), 0, "3",
      "the sniper rifle, shotgun, bazooka or Panzerschreck; again for the next one carried"},
     {true, "weapon_4", "Grenades", Kind::Pc, PC_ACTION_WEAPON(4), 0, "4",
-     "switch to the grenades (the grenade key throws one at once); again for the other kind"},
+     "switch to the grenades (Fire throws one); again for the other kind"},
     {true, "zoom_in", "Zoom in", Kind::Key, 142, 0, "Wheel Up", "zoom the sniper scope in, while looking through it"},
     {true, "zoom_out", "Zoom out", Kind::Key, 143, 0, "Wheel Down", "zoom it out"},
-    {true, "lean_left", "Lean left", Kind::Pc, PC_ACTION_LEAN_LEFT, 0, "",
-     "peek round a corner to the left while aiming (the Lean keys layout)"},
-    {true, "lean_right", "Lean right", Kind::Pc, PC_ACTION_LEAN_RIGHT, 0, "", "peek to the right while aiming"},
     {true, "center_view", "Level the view", Kind::Key, 22, 0, "V", "level the view (CENTER VIEW)"},
     {true, "hint", "Call HQ for a hint", Kind::Key, 126, 0, "Tab", "call HQ for a hint"},
     {true, "pause", "Pause", Kind::Key, 121, 0, "Escape", "pause (START)"},
@@ -272,33 +268,21 @@ bool writeFile(const std::filesystem::path& path) {
   return true;
 }
 
-// The keyboard layout (pc/input.h's PC_LAYOUT_*), and the keys each layout gives by default. The table's defaults
-// are Classic's (and No lean's); Lean keys moves those below, as the Modern keys the player chose: Q and E lean, so
-// use goes to F, melee to V, the grenade to G, and V no longer levels the view.
+// The keyboard layout (pc/input.h's PC_LAYOUT_*): what strafing while aiming does. The keys are the same in both.
 std::atomic_int g_layout{PC_LAYOUT_CLASSIC};
 
+// The keys the removed Lean keys layout moved from Classic's defaults (its Q and E leaned): a bindings.ini from it
+// has these, which migrateLeanKeys puts back.
 struct LayoutKey {
   const char* action;
   const char* keys;
 };
-constexpr LayoutKey kLeanKeys[] = {{"use", "F"},       {"melee", "V"},       {"grenade", "G"},
-                                   {"lean_left", "Q"}, {"lean_right", "E"}, {"center_view", ""}};
-
-const char* layoutDefaults(int action, int layout) {
-  if (layout == PC_LAYOUT_LEAN && kActions[action].play) {
-    for (const LayoutKey& key : kLeanKeys) {
-      if (std::string_view{key.action} == kActions[action].name) {
-        return key.keys;
-      }
-    }
-  }
-  return kActions[action].defaults;
-}
+constexpr LayoutKey kOldLeanKeys[] = {{"use", "F"}, {"melee", "V"}, {"center_view", ""}};
 
 void setDefaults() {
   for (int i = 0; i < kActionCount; ++i) {
     std::string bad;
-    if (!parseInputs(layoutDefaults(i, g_layout.load()), &g_bound[i], &bad)) {
+    if (!parseInputs(kActions[i].defaults, &g_bound[i], &bad)) {
       std::fprintf(stderr, "bindings: default for %s names no key: %s\n", kActions[i].name, bad.c_str());
     }
   }
@@ -495,6 +479,7 @@ void loadBindings(const std::string& userDir) {
   int number = 0;
   int section = -1;  // 1 play, 0 menu
   int reported = 0;
+  bool removed = false;
   constexpr int kReportedMost = 20;  // a file of nothing but bad lines doesn't flood the log
   for (std::string line : lines) {
     ++number;
@@ -538,6 +523,13 @@ void loadBindings(const std::string& userDir) {
         name[7] <= '9') {
       continue;  // weapon_5 to weapon_9: the nth weapon carried, before the number keys went to kinds of weapon
     }
+    if (found < 0 && section == 1 && (name == "lean_left" || name == "lean_right")) {
+      continue;  // the removed Lean keys layout's lean keys
+    }
+    if (found < 0 && section == 1 && name == "grenade") {
+      removed = true;  // the removed grenade key: the file is written again without it
+      continue;
+    }
     if (found < 0) {
       report("no such action");
       continue;
@@ -556,6 +548,9 @@ void loadBindings(const std::string& userDir) {
              joinInputs(dropped));
     }
     g_bound[found] = inputs;
+  }
+  if (removed) {
+    saveBindings();
   }
 }
 
@@ -676,22 +671,13 @@ std::vector<int> boundInputs(int action) {
 std::vector<int> defaultInputs(int action) {
   std::vector<int> inputs;
   std::string bad;
-  parseInputs(layoutDefaults(action, g_layout.load()), &inputs, &bad);
-  return inputs;
-}
-
-std::vector<int> layoutDefaultInputs(int action, int layout) {
-  std::vector<int> inputs;
-  std::string bad;
-  parseInputs(layoutDefaults(action, layout), &inputs, &bad);
+  parseInputs(kActions[action].defaults, &inputs, &bad);
   return inputs;
 }
 
 bool parseKeyboardLayout(const std::string& text, int* layout) {
   if (text == "classic") {
     *layout = PC_LAYOUT_CLASSIC;
-  } else if (text == "lean") {
-    *layout = PC_LAYOUT_LEAN;
   } else if (text == "nolean") {
     *layout = PC_LAYOUT_NO_LEAN;
   } else {
@@ -701,33 +687,28 @@ bool parseKeyboardLayout(const std::string& text, int* layout) {
 }
 
 const char* keyboardLayoutName(int layout) {
-  return layout == PC_LAYOUT_LEAN ? "lean" : layout == PC_LAYOUT_NO_LEAN ? "nolean" : "classic";
+  return layout == PC_LAYOUT_NO_LEAN ? "nolean" : "classic";
 }
 
 int keyboardLayout() { return g_layout.load(); }
 
-void setKeyboardLayout(int layout, bool moveKeys) {
-  const int from = g_layout.exchange(layout);
-  if (!moveKeys || from == layout) {
-    return;
-  }
-  // Only the keys still at the old layout's defaults change: keys the player chose stay theirs.
-  bool changed = false;
+void setKeyboardLayout(int layout) { g_layout = layout; }
+
+void migrateLeanKeys() {
   {
     std::lock_guard lock{g_lock};
-    for (int i = 0; i < kActionCount; ++i) {
-      const std::vector<int> before = layoutDefaultInputs(i, from);
-      const std::vector<int> after = layoutDefaultInputs(i, layout);
-      if (before != after && g_bound[i] == before) {
-        g_bound[i] = after;
-        changed = true;
+    for (const LayoutKey& key : kOldLeanKeys) {
+      const int action = findAction(key.action, true);
+      std::vector<int> lean;
+      std::string bad;
+      parseInputs(key.keys, &lean, &bad);
+      if (action >= 0 && g_bound[action] == lean) {
+        g_bound[action] = defaultInputs(action);
       }
     }
   }
-  if (changed) {
-    ++g_version;
-    saveBindings();
-  }
+  ++g_version;
+  saveBindings();  // without the lean keys' lines too
 }
 
 void setBoundInputs(int action, const std::vector<int>& inputs) {
@@ -898,6 +879,70 @@ void setCrouchHold(bool hold) { g_crouchHold = hold; }
 
 extern "C" int pcCrouchHold(void) { return pc::g_crouchHold.load() ? 1 : 0; }
 
+namespace pc {
+namespace {
+std::atomic_bool g_crosshairAlways{false};
+int g_crosshairNoted = -1;  // the last status, difficulty and lock logged (game thread)
+}  // namespace
+void setCrosshairAlways(bool always) { g_crosshairAlways = always; }
+}  // namespace pc
+
+extern "C" int pcCrosshairAlways(void) { return pc::g_crosshairAlways.load() ? 1 : 0; }
+
+extern "C" void pcNoteCrosshair(int status, int difficulty, int locked) {
+  const int noted = (status & 0xff) | (difficulty & 0xff) << 8 | (locked != 0) << 16;
+  if (noted != pc::g_crosshairNoted) {
+    pc::g_crosshairNoted = noted;
+    std::fprintf(stderr, "crosshair: the game's own %s (difficulty %d, %s), the setting %s\n",
+                 status != 0 ? "on" : "off (while aiming)", difficulty, locked != 0 ? "locked" : "not locked",
+                 pc::g_crosshairAlways.load() ? "Always" : "Classic");
+  }
+}
+
+namespace pc {
+namespace {
+// The menu actions newly pressed (their keys held and not waiting to be let go), and the left mouse button, for the
+// port's own questions (quit_game.hpp, first_start.hpp). g_lock held.
+void menuPresses(const bool now[kInputs], QuitConfirmKeys* keys) {
+  static bool before[6]{};
+  static bool clickBefore = false;
+  static constexpr int kActions6[6] = {findAction("up", false),    findAction("down", false),
+                                       findAction("left", false),  findAction("right", false),
+                                       findAction("accept", false), findAction("back", false)};
+  bool* const pressed[6] = {&keys->up, &keys->down, &keys->left, &keys->right, &keys->accept, &keys->back};
+  for (int i = 0; i < 6; ++i) {
+    bool down = false;
+    for (int input : g_bound[kActions6[i]]) {
+      down |= now[input] && !g_suppressed[input];
+    }
+    *pressed[i] = down && !before[i];
+    before[i] = down;
+  }
+  const bool click = now[kMouse] && !g_suppressed[kMouse];
+  keys->click = click && !clickBefore;
+  clickBefore = click;
+}
+}  // namespace
+
+void takeMenuPresses(QuitConfirmKeys* keys) {
+  bool now[kInputs];
+  sample(now, true);
+  *keys = {};
+  std::lock_guard lock{g_lock};
+  for (int i = 0; i < kInputs; ++i) {
+    if (!now[i]) {
+      g_suppressed[i] = false;
+    }
+  }
+  menuPresses(now, keys);
+}
+
+void resuppressBindings() {
+  std::lock_guard lock{g_lock};
+  g_resuppress = true;
+}
+}  // namespace pc
+
 extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   using namespace pc;
   if (parityInput()) {
@@ -912,6 +957,24 @@ extern "C" BOOL pcInputKeys(int context, PCInputKeys* out) {
   // The name entry screens: letters, Backspace and Enter type there (name_entry.cpp), not what they're bound to.
   bool typing[kInputs]{};
   const int typed = nameEntryKey(context, now, typing);
+  // The main menu's quit question (quit_game.hpp): while it's open the game gets nothing.
+  {
+    QuitConfirmKeys keys{};
+    {
+      std::lock_guard lock{g_lock};
+      menuPresses(now, &keys);
+    }
+    const bool wasOpen = quitConfirmOpen();
+    const bool taken = quitConfirmInput(context, keys);
+    if (wasOpen && !quitConfirmOpen()) {
+      std::lock_guard lock{g_lock};
+      g_resuppress = true;  // keys held as it closes wait to be let go
+    }
+    if (taken) {
+      menuMouseUpdate(context, MenuMouseButtons{false, false, false, false, false, true});
+      return FALSE;
+    }
+  }
   {
     std::lock_guard lock{g_lock};
     if (context != g_context || g_resuppress) {

@@ -70,7 +70,15 @@
  extern "C" int sprintf(char*, const char*, ...);
  
  class CCollision;
-@@ -196,6 +228,9 @@
+@@ -121,6 +153,7 @@
+ extern const float CONTACT_EPSILON_SQRD = CONTACT_EPSILON * CONTACT_EPSILON;
+ 
+ #include "game/CCollision.h"
++#include <pc/game_fixes.h>  // PC
+ 
+ 
+ CCollision::CCollision()
+@@ -196,6 +229,9 @@
          float start = m_time;
          float lo = 0.0f;
          float hi = start;
@@ -80,7 +88,7 @@
          static const int MAX_NUM_LOOPS = (int)(1.0f / TIME_STEP_EPSILON) + 1;
          int i;
          for (i = 1; i <= MAX_NUM_LOOPS; i++) {
-@@ -232,7 +267,7 @@
+@@ -232,7 +268,7 @@
              sprintf(message, "\n\tContact search failed (inner loop): %d of %d iterations", i, MAX_NUM_LOOPS);
              isCSFWarningEnabled = false;
          }
@@ -89,7 +97,7 @@
          if (controller)
              controller->Halt();
          m_first->AttemptUpdate(0.0f);
-@@ -243,8 +278,8 @@
+@@ -243,8 +279,13 @@
          m_second->AttemptUpdate(0.0f);
          m_second->CommitUpdate();
          g_scene.ExcludeCollision(*m_first, *m_second, 10);
@@ -97,6 +105,11 @@
 -        CPlayerObject* player2 = m_second->AsPlayerObject();
 +        player1 = m_first->AsPlayerObject();
 +        player2 = m_second->AsPlayerObject();
++        if (player1 || player2) {  // PC: logged, to find where the original lets the player through things
++            CVector3 pos;
++            (player1 ? m_first : m_second)->GetPosition(pos);
++            pcNoteContactFailure((player1 ? m_second : m_first)->AsWorldObject() != 0, pos.d.v[0], pos.d.v[1], pos.d.v[2]);
++        }
          if (player1)
              player1->m_collided = 0;
          if (player2)

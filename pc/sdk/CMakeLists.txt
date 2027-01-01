@@ -48,6 +48,7 @@ if (PC_BUILD_TESTS)
     vi.slow_frames_count_every_retrace
     dvd.callback_runs_as_interrupt dvd.finished_read_hidden_until_callback dvd.polling_without_callback
     dvd.cancel_queued_read dvd.callback_issues_next_read
+    dvd.finished_read_still_under_way_until_callback dvd.check_finds_bytes_changed_before_the_callback
     sys.sound_mode sys.aram_base sys.aram_request_completes_as_an_interrupt si.sampling_follows_each_retrace
     card.init_takes_codes_from_disc card.a_change_marks_the_card_busy_for_a_while
     ax.aux_callback_every_5_ms ax.late_frames_are_made_up ax.quit_and_init_again ax.voices_end

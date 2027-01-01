@@ -65,14 +65,18 @@ struct Options {
   std::vector<float> blendTest;    // redraw every frame at these alphas and compare (smooth_view.hpp)
   int blendTestFrom = 0;           // from this frame on
   double mouseSensitivity = -1;  // mouse.hpp: 0.022 degrees a count for each unit; -1: settings.ini, else 2.5
+  double aimSensitivity = -1;    // --aim-sensitivity, --scope-sensitivity: -1: settings.ini (the checks pin them)
+  double scopeSensitivity = -1;
   int invertMouse = -1;          // flip the mouse's up and down, on top of the game's inverted look setting;
                                  // -1: settings.ini, else off
   std::string prompts;           // button prompts: auto, keyboard or gamecube; empty: settings.ini, else auto
   std::string uiDump;            // for tests: draw the settings overlay in software, pictures here
+  bool dumpPresented = false;    // for tests: frame dumps are the picture as presented, not the game's frame
   int pauseOnFocusLoss = -1;      // open the pause screen when the window loses focus; -1: settings.ini, else on
   bool screenSkip = false;        // for tests: go past the screens a keyboard player skips, as in real play
-  int restartEvery = 0;           // for tests: every N frames, the level select starts restartLevelPick
-  int restartLevelPick = 1;
+  bool checkDiscReads = false;    // for tests: a read's bytes must be unchanged when the game sees it end
+  int restartEvery = 0;           // for tests: every N frames, the level select starts the next of restartLevels
+  std::vector<int> restartLevels{1};
   int focusLossAt = 0;            // for tests: act as if the window lost focus at this frame
   bool lockstep = false;    // reproducible runs (pcOSSetLockstep); no sound output
   std::string fingerprint;  // write a hash of game state here every frame

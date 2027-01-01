@@ -8,7 +8,17 @@
  }
  
  class CStaticObject;
-@@ -119,6 +120,8 @@
+@@ -54,6 +55,9 @@
+ #include "game/DwiHashMap.h"
+ #include "game/CVector3.h"
+ #include "game/CMatrix.h"
++#include "game/CAIFilterGlobal.h"
++#include <pc/game_fixes.h>  // PC
++#include "game/SProfileBin.h"  // PC
+ #include "game/IVolume.h"
+ #include "game/CVolBox.h"
+ #include "game/CSoldierObject.h"
+@@ -119,6 +123,8 @@
      int m_event;
  };
  
@@ -17,7 +27,7 @@
  /* inferred: a joint's target (the address a skeleton joint holds); its parent's index at +2 of
     the info */
  struct BoneInfoView {
-@@ -128,15 +131,10 @@
+@@ -128,15 +134,10 @@
  
  struct BoneDataView {
      unsigned char unknown0[4];
@@ -35,7 +45,7 @@
  
  void DebugMsg(const char*, ...);
  float MathFunRandomReal(float, float);
-@@ -202,7 +200,7 @@
+@@ -202,7 +203,7 @@
      CVolSphere* sphere = (CVolSphere*)AllocateAnimatedVolume();
      sphere->SetRadius(1.2f);
      sphere->SetCenter(CVector3(0.0f, 0.0f, 0.9f));
@@ -44,7 +54,7 @@
      m_volume = (CAnimatedVolume*)sphere;
      m_localVolume = sphere;
      m_worldVolume = (IVolume*)AllocateAnimatedVolume();
-@@ -408,7 +406,7 @@
+@@ -408,7 +409,7 @@
                      float fx = front.d.v[0];
                      if (cf.d.v[0] * fx + cf.d.v[1] * front.d.v[1] + cf.d.v[2] * front.d.v[2] < 0.0f) {
                          flat += ((cf.d.v[0] * fx + cf.d.v[1] * front.d.v[1] + cf.d.v[2] * front.d.v[2]) * -2.0f) * CVector3(fx, front.d.v[1], front.d.v[2]);
@@ -53,7 +63,7 @@
                      }
                      front = body.GetUp();
                      side = dir;
-@@ -749,6 +747,10 @@
+@@ -749,6 +750,10 @@
      myClass = mine;
      otherClass = theirs;
  }
@@ -64,7 +74,7 @@
  void CSoldierObject::OnCollision(const CCollision& collision) {
      CAnimObject::OnCollision(collision);
      ISceneNode* other = collision.m_first == this ? collision.m_second : collision.m_first;
-@@ -789,8 +791,8 @@
+@@ -789,8 +794,8 @@
              }
              float force = 30.0f * (float)__fabs(normal.d.v[2]);
              normal.d.v[2] = 0.0f;
@@ -75,7 +85,7 @@
                  if (length != 0.0f) {
                      normal.d.v[0] *= 1.0f / length;
                      normal.d.v[1] *= 1.0f / length;
-@@ -807,14 +809,21 @@
+@@ -807,14 +812,21 @@
          vertical.d.v[0] = 0.0f;
          vertical.d.v[1] = 0.0f;
          vertical.d.v[2] = 1.0f;
@@ -100,3 +110,71 @@
          if (up)
              BSObjectTriggerEvent(m_script, 133, (void*)&collision, 0, true);
          else
+@@ -1094,6 +1106,58 @@
+     }
+ }
+ 
++// PC: the Bug fixes setting. The game's bullets start at the muzzle, so a soldier behind a door or a wall that his gun
++// pokes through shoots from its other side. His bullet then starts just short of what the barrel goes through, which it
++// hits as any bullet does. Only if his own eyes can't see the muzzle either: a soldier firing over a parapet his gun
++// dips into, or round a corner, shoots as before. So does one whose gun points at the floor or up (he is falling).
++// Any other shot leaves the game exactly as it was: the profiler's counts of collision tests (bins 23 to 30) are put
++// back.
++static float pcBarrelBlocked(CSoldierObject* soldier, const CAIFilterRealPosition& back,
++                             const CAIFilterRealPosition& muzzle, float barrel) {
++    CAIFilterObject* filter = soldier->GetAIDoodad()->m_filter;
++    unsigned int counts[8];
++    for (int i = 0; i < 8; i++)
++        counts[i] = g_ProfileBins[23 + i].m_count;
++    float hit = CAIFilterGlobal::GetCollisionDistLineToEnvironment(back, muzzle, filter, barrel);
++    if (hit >= 0.0f) {
++        CMatrix look;
++        soldier->GetLookMatrix(look);
++        CAIFilterRealPosition eye;
++        eye.x = look.pos.d.v[0];
++        eye.y = look.pos.d.v[1];
++        eye.z = look.pos.d.v[2];
++        if (CAIFilterGlobal::GetCollisionDistLineToEnvironment(eye, muzzle, filter, 1.0f) < 0.0f)
++            hit = -1.0f;
++    }
++    for (int i = 0; i < 8; i++)
++        g_ProfileBins[23 + i].m_count = counts[i];
++    return hit;
++}
++
++static void pcStartBehindCover(CSoldierObject* soldier, const CVector3& front, CVector3& origin) {
++    const float kBarrel = 0.75f;
++    const float kShort = 0.03f;
++    const float kLevel = 0.5f;  // 30 degrees up or down
++    if (front.d.v[2] > kLevel || front.d.v[2] < -kLevel)
++        return;
++    CAIFilterRealPosition back;
++    CAIFilterRealPosition muzzle;
++    muzzle.x = origin.d.v[0];
++    muzzle.y = origin.d.v[1];
++    muzzle.z = origin.d.v[2];
++    back.x = muzzle.x - kBarrel * front.d.v[0];
++    back.y = muzzle.y - kBarrel * front.d.v[1];
++    back.z = muzzle.z - kBarrel * front.d.v[2];
++    float hit = pcBarrelBlocked(soldier, back, muzzle, kBarrel);
++    if (hit < 0.0f)
++        return;
++    pcNoteFix("a soldier's gun pokes through something: the bullet starts on his side of it");
++    float start = hit > kShort ? hit - kShort : 0.0f;
++    origin.d.v[0] = back.x + start * front.d.v[0];
++    origin.d.v[1] = back.y + start * front.d.v[1];
++    origin.d.v[2] = back.z + start * front.d.v[2];
++}
++
+ bool CSoldierObject::FireWeapon(int weapon, CVector3&, CVector3& target, float speed) {
+     if (!m_weapons[m_currentWeapon]) {
+         DebugMsg("WEAPON WARNING WEAPON WARNING WEAPON WARNING\n");
+@@ -1118,6 +1182,8 @@
+         direction = target;
+         direction.Unitize();
+         direction.Constrain(front, 0.9848f);
++        if (pcBugFixes() && m_weapons[weapon]->m_properties->projectile != 0)
++            pcStartBehindCover(this, front, origin);  // PC
+         m_weapons[weapon]->m_direction = direction;
+         m_weapons[weapon]->m_weaponPosition = origin;
+         m_weapons[weapon]->Shoot((EWeaponShootType)2, speed, -1.0f);

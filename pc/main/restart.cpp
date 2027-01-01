@@ -5,6 +5,7 @@
 #include "console.hpp"
 #include "window_state.hpp"
 
+#include <pc/game_options.h>
 #include <pc/os.h>
 #include <pc/restart.h>
 
@@ -29,6 +30,8 @@ pc::RestartCounters g_counters;
 pc::RestartCounters (*g_countersNow)() = nullptr;
 int g_level = 0;      // the level select's level, for the next process (restartIntoLevel)
 int g_levelRead = 0;  // the one the last process left
+PCGameOptions g_gameOptions{};      // the level select's: the options of the game being played
+PCGameOptions g_gameOptionsRead{};  // the ones the last process left
 
 // After the block in the state file: what a test run counts across restarts.
 struct Trailer {
@@ -39,8 +42,9 @@ struct Trailer {
   double logCpuMs;
   unsigned cheats;  // the cheats on (cheats.hpp)
   int level;        // the level select's level, or 0
+  PCGameOptions gameOptions;
 };
-constexpr char kTrailerMagic[8] = {'P', 'C', 'R', 'S', 'T', 'C', 'N', '3'};
+constexpr char kTrailerMagic[8] = {'P', 'C', 'R', 'S', 'T', 'C', 'N', '4'};
 
 // What a supervised process's exit code says: it ended a level, and the first process starts the next.
 constexpr DWORD kRestartExitCode = 0x52535452;  // "RSTR"
@@ -120,6 +124,7 @@ void loadRestartState(const Options& options) {
     g_counters.logCpuMs = trailer.logCpuMs;
     pc::restoreCheatFlags(trailer.cheats);
     g_levelRead = trailer.level;
+    g_gameOptionsRead = trailer.gameOptions;
   }
   std::fclose(f);
   std::error_code ec;
@@ -175,6 +180,7 @@ void resetGame() {
 
 void restartIntoLevel(int n) {
   g_level = n;
+  pcGetGameOptions(&g_gameOptions);
   resetGame();
 }
 
@@ -183,6 +189,8 @@ void restartIntoLevel(int n) {
 extern "C" {
 
 void* pcRestartBlock(void) { return g_block; }
+
+const PCGameOptions* pcCarriedGameOptions(void) { return g_gameOptionsRead.valid != 0 ? &g_gameOptionsRead : nullptr; }
 
 void pcRestartGame(void) {
   std::fprintf(stderr, "frame %d: the game's program starts again (%s)\n",
@@ -196,6 +204,8 @@ void pcRestartGame(void) {
     }
     g_levelRead = g_level;
     g_level = 0;
+    g_gameOptionsRead = g_gameOptions;
+    g_gameOptions = {};
     pc::restartProgramInPlace();
   }
   Trailer trailer{};
@@ -209,6 +219,7 @@ void pcRestartGame(void) {
   }
   trailer.cheats = pc::cheatFlags();
   trailer.level = g_level;
+  trailer.gameOptions = g_gameOptions;
   // In the user folder; if that can't be written (read-only, full), in the temporary folder, so that a level's end
   // never quits the game.
   const auto write = [&](const std::string& path) {

@@ -144,13 +144,14 @@ def case_damaged_pipeline_cache(args):
 
 
 def case_restart_file_unwritable(args):
-    """A level's end when restart.bin can't be written in the user folder: the next level still starts, by way of
-    the temporary folder (the game quit)."""
+    """A level's end in a new process when restart.bin can't be written in the user folder: the next
+    level still starts, by way of the temporary folder (the game quit)."""
     def setup(_, user):
         os.makedirs(os.path.join(user, "restart.bin", "blocked"))
     frames, at = 2500, 300
     code, out, folder = run(args, "restart_file_unwritable",
-                            ["--level", "1_1", "--end-level", str(at), "--press", transition_script("end", frames, at)],
+                            ["--restart-mode", "process", "--level", "1_1", "--end-level", str(at), "--press",
+                             transition_script("end", frames, at)],
                             frames=frames, setup=setup, timeout=600)
     card = os.path.join(folder, "user", "USA", "Card A")
     saved = os.path.isdir(card) and any(f.endswith("x000.gci") for f in os.listdir(card))

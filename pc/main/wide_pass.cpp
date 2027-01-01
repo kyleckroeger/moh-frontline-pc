@@ -16,7 +16,10 @@
 //    (AuroraSetDiscardDraws) until the list is done. Its writes to game memory are the GameCube's.
 //
 // Reads from the disc that are under way write game memory from another thread at any moment: their bytes are left
-// as they are. Draw tags (pc/draw_tag.h) and the view report follow the pass that is shown.
+// as they are, for every read the game hasn't yet seen end (pcDVDReadsUnderWay), noted before the pages are taken,
+// in game memory and in the globals alike (EA's file layer reads into a global, gCurRead.temp, and copies from it).
+// Putting such bytes back once handed the game stale data (--check-disc-reads catches it).
+// Draw tags (pc/draw_tag.h) and the view report follow the pass that is shown.
 #include "wide_pass.hpp"
 
 #include "game_memory.hpp"
@@ -97,6 +100,26 @@ void copyPage(u32 page, const unsigned char* from, unsigned char* to) {
   }
   if (at < end) {
     std::memcpy(to + offset + (at - start), from + offset + (at - start), end - at);
+  }
+}
+
+// Puts back `size` bytes at `to` from `from`, leaving out the bytes of reads under way: for the game's globals, which
+// reads may be into too.
+void copyGlobals(unsigned char* to, const unsigned char* from, size_t size) {
+  const auto start = reinterpret_cast<uintptr_t>(to);
+  const uintptr_t end = start + size;
+  uintptr_t at = start;
+  for (const auto& [readStart, readEnd] : g_underWay) {
+    if (readEnd <= start || readStart >= end) {
+      continue;
+    }
+    if (readStart > at) {
+      std::memcpy(to + (at - start), from + (at - start), readStart - at);
+    }
+    at = std::max(at, readEnd);
+  }
+  if (at < end) {
+    std::memcpy(to + (at - start), from + (at - start), end - at);
   }
 }
 
@@ -208,6 +231,12 @@ BOOL pcWidePassBegin(void) {
       return FALSE;
     }
   }
+  // The disc reads first: one that ends while the pages are taken has written some of its bytes after its page was
+  // taken, and those must not be put back to what was there before (CCompartment::Init once found a streamed
+  // compartment's chunk table half old that way). Until the pass ends, no new read can start.
+  g_underWay.clear();
+  pcDVDReadsUnderWay(noteUnderWay, nullptr);
+  std::sort(g_underWay.begin(), g_underWay.end());
   if (!takeWrittenPages(kWatchWidePass, g_pages) || !g_shadowFull) {
     std::memcpy(g_shadow, mem, kGameMemory);
     g_shadowFull = true;
@@ -221,9 +250,6 @@ BOOL pcWidePassBegin(void) {
   const GameGlobals& globals = gameGlobals();
   g_gdata.assign(globals.data, globals.data + globals.dataSize);
   g_gbss.assign(globals.bss, globals.bss + globals.bssSize);
-  g_underWay.clear();
-  pcDVDReadsUnderWay(noteUnderWay, nullptr);
-  std::sort(g_underWay.begin(), g_underWay.end());
   g_tags = wideTags();
   g_stats.takeUs += microseconds(g_begin);
   // The OS and GX.
@@ -271,8 +297,8 @@ void pcWidePassEnd(void) {
   }
   g_stats.pagesRestored += static_cast<int>(g_pages.size());
   const GameGlobals& globals = gameGlobals();
-  std::memcpy(globals.data, g_gdata.data(), globals.dataSize);
-  std::memcpy(globals.bss, g_gbss.data(), globals.bssSize);
+  copyGlobals(static_cast<unsigned char*>(globals.data), g_gdata.data(), globals.dataSize);
+  copyGlobals(static_cast<unsigned char*>(globals.bss), g_gbss.data(), globals.bssSize);
   setWideTags(g_tags);
   const int violations = pcOSSandboxEnd();
   g_violations += violations;

@@ -1,13 +1,12 @@
 # Release checklist
 
-The steps to cut a release, in order. A release is a version tag `vX.Y.Z`; the automatic build turns it into a draft release on GitHub with the zips (see the README's Release package and Automatic builds), which is checked and then published by hand.
+The steps to cut a release, in order. A release is a version tag `vX.Y.Z`; the automatic build turns it into a draft release on GitHub with the zips (see [docs/BUILDING.md](docs/BUILDING.md#release-package)), which is checked and then published by hand.
 
 ## 1. Before tagging
 
 - [ ] `main` builds and its tests pass on GitHub (Actions, Build).
-- [ ] Locally, on the commit to be released: `ctest --test-dir build/windows`, `python3 -m unittest discover -s tests`, `python3 tools/golden.py check`, `python3 tools/parity_check.py check`, `python3 tools/level_smoke.py --transition end,retry,death`, `python3 tools/level_smoke.py --mp-solo`, `python3 tools/bad_input_check.py` and `python3 tools/restart_soak.py --every 1500` (200 in-place restarts: memory, handles and graphics memory must stay flat) and `python3 tools/menu_mouse_check.py` (every described menu screen walked with the mouse: 0 checkpoints failed) (see the README for their options).
-- [ ] [KNOWN_ISSUES.md](KNOWN_ISSUES.md) says what is known in this version; anything fixed since the last release is under Fixed.
-- [ ] The README's player guide and `pc/release/PLAYING.txt` match what the game does (keys, settings, defaults).
+- [ ] Locally, on the commit to be released: `ctest --test-dir build/windows`, `python3 -m unittest discover -s tests`, `python3 tools/golden.py check`, `python3 tools/parity_check.py check`, `python3 tools/level_smoke.py --transition end,retry,death`, `python3 tools/level_smoke.py --mp-solo`, `python3 tools/bad_input_check.py` and `python3 tools/restart_soak.py --every 1500` (200 in-place restarts: memory, handles and graphics memory must stay flat) `python3 tools/restart_soak.py --levels 12,9,9 --wide --real-time --restarts 40 --every 1500` (level changes with the wide pass, in real time: no changed disc reads, no crash) and `python3 tools/menu_mouse_check.py` (every described menu screen walked with the mouse: 0 checkpoints failed) (see [docs/TESTING.md](docs/TESTING.md) for their options).
+- [ ] The README, [docs/SETTINGS.md](docs/SETTINGS.md) and `pc/release/PLAYING.txt` match what the game does (keys, settings, defaults).
 
 ## 2. Version bump
 
@@ -57,7 +56,7 @@ On Windows, with your own disc image:
 
 ## 7. Publish
 
-- [ ] Edit the draft's notes: what changed since the last release, what you need (from the README's player guide), a link to [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and that the `.exe` isn't signed yet. While the version is 0.x, tick "Set as a pre-release".
+- [ ] Edit the draft's notes: what changed since the last release, what you need (from the README), anything known not to work yet, and that the `.exe` isn't signed yet. While the version is 0.x, tick "Set as a pre-release".
 - [ ] Publish.
 - [ ] Download the published zip once more and check it is the one tested (same size and name).
 
@@ -67,7 +66,7 @@ On Windows, with your own disc image:
 
 ## Later: code signing
 
-Not done yet. Smart App Control blocks unsigned programs, and players can't be asked to turn it off, so version 1 has to be signed. The route chosen is free code signing for open-source projects through the SignPath Foundation, once the repository is public, shortly before version 1:
+Not done yet. Version 1 ships unsigned (decided 2026-12-22): SmartScreen warns (More info, Run anyway, as the README says) and Smart App Control, where it is on, blocks it. Signing follows in a later release. The route chosen is free code signing for open-source projects through the SignPath Foundation, once the repository is public, shortly before version 1:
 
 1. Make the repository public (no game data is in it or in its history; check again before).
 2. Apply to the SignPath Foundation for an open-source code signing certificate, and meet its conditions at that time (as of writing: an open-source license, the release built from the public source by the automatic build, and a code signing policy stated in the project).
@@ -82,7 +81,7 @@ What Milestone 8 of the plan asks for: a fresh Windows install, with Smart App C
 Windows Sandbox would be the quickest way, but it needs Windows 10 or 11 Pro, Enterprise or Education; on Windows Home it isn't available (nor is Hyper-V). On Home, use a virtual machine:
 
 1. Install a free virtual machine program (Oracle VirtualBox or VMware Workstation Pro, which is free for personal use).
-2. Download the Windows 11 disc image from Microsoft's Windows 11 download page and install it in a new virtual machine: 4 processor cores, 8 GB of memory, 64 GB of disk. A fresh install turns Smart App Control on (in evaluation mode); leave it so. It doesn't need to be activated for this.
+2. Download the Windows 11 disc image from Microsoft's Windows 11 download page and install it in a new virtual machine: 4 processor cores, 8 GB of memory, 64 GB of disk. A fresh install turns Smart App Control on (in evaluation mode); leave it so once releases are signed. While they aren't (version 1), it blocks the game: note that, then turn it off (Windows Security, App & browser control, Smart App Control settings) and go on; SmartScreen's warning is expected. It doesn't need to be activated for this.
 3. Don't install the Visual C++ Redistributable or anything else: the point is a PC that has nothing.
 4. Share a folder from your PC with the virtual machine (VirtualBox: Devices, Shared Folders; tick read-only) holding the release zip, `tools\release_smoke.ps1` and your disc image. Copy the zip into the virtual machine's Downloads, as a player would have it (a zip downloaded through the browser is better still: Windows then marks it as from the internet, which is what Smart App Control judges).
 5. Unzip it and double-click `moh_frontline.exe`. Note what Windows says: SmartScreen, Smart App Control. With the runtime missing, the game should say so and offer to install it: choose Install, accept Windows' prompt, and the game should start by itself after.

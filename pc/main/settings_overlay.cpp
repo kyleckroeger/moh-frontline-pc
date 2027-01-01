@@ -3,11 +3,14 @@
 #include "bindings.hpp"
 #include "cheats.hpp"
 #include "focus_pause.hpp"
+#include "game_layer.hpp"
 #include "keycaps.hpp"
+#include "menu_mouse.hpp"
 #include "mouse.hpp"
 #include "overlay_theme.hpp"
-#include "pause_settings.hpp"
 #include "prompts.hpp"
+#include "quit_game.hpp"
+#include "first_start.hpp"
 #include "settings_legend.hpp"
 #include "user_settings.hpp"
 
@@ -37,8 +40,8 @@ namespace {
 
 using namespace theme;  // the colours and fonts: overlay_theme.hpp
 
-const char* const kTabs[] = {"Video", "Sound", "Controls", "Game", "Cheats"};
-constexpr int kTabCount = 5;
+const char* const kTabs[] = {"Video", "Sound", "Controls", "Cheats"};
+constexpr int kTabCount = 4;
 
 // Font sizes built into the atlas (pixels); the overlay picks the one nearest its scale.
 constexpr float kFontSizes[] = {15, 18, 22, 27, 33, 40, 48};
@@ -90,11 +93,12 @@ std::vector<ScriptItem> g_script;
 struct Click {
   float x;
   float y;
-  int button;  // ImGui's: 0 left, 1 right
+  int button;  // ImGui's: 0 left, 1 right; -1 only moves the pointer there (hover:X/Y)
 };
 std::vector<Click> g_clicks;  // pending scripted clicks, in picture pixels
 int g_clickPhase = 0;
 bool g_dumpNow = false;
+bool g_askQuit = false;  // the Quit game button's question is up
 int g_dumpEvery = 60;
 
 // --- fonts and style ---
@@ -289,6 +293,7 @@ void setOpen(bool open) {
     g_listenSlot = -1;
     g_listenAction = -1;
     cheatsPageHidden();  // cheats.cpp: Start's first click is forgotten
+    g_askQuit = false;
   }
 }
 
@@ -305,14 +310,18 @@ bool SDLCALL watchKeys(void*, SDL_Event* event) {
 
 // --- settings widgets ---
 
-void helpMarker(const SettingInfo& info) {
-  if (info.help[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 24, 0});
-    ImGui::BeginTooltip();
-    ImGui::TextWrapped("%s", info.help);
+// The last item's tooltip: what a setting is (over its name or its control), or one choice in an open list.
+void helpTooltip(const char* help) {
+  if (help != nullptr && help[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+    ImGui::BeginTooltip();  // as wide as the text, wrapping at 20 font heights
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 20);
+    ImGui::TextUnformatted(help);
+    ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
   }
 }
+
+void helpMarker(const SettingInfo& info) { helpTooltip(info.help); }
 
 void change(const SettingInfo& info, const std::string& value) {
   std::string why;
@@ -335,6 +344,9 @@ std::string choiceLabel(const SettingInfo& info, const std::string& value) {
     if (value == choice.value) {
       return choice.label;
     }
+  }
+  if (std::string(info.key) == "preset" && value == "custom") {
+    return "Custom";  // the settings match no preset
   }
   return value;
 }
@@ -388,6 +400,7 @@ void settingRow(const SettingInfo& info, float labelWidth) {
         if (ImGui::Selectable(choiceLabel(info, choice.value).c_str(), selected)) {
           change(info, choice.value);
         }
+        helpTooltip(choice.help);
         if (selected) {
           ImGui::SetItemDefaultFocus();
         }
@@ -421,13 +434,33 @@ struct GameSetting {
 };
 constexpr GameSetting kGameSound[] = {
     {PC_GAME_EFFECTS_VOLUME, "Sound effects volume",
-     "The game's own setting, as in its Options screen: changing either changes both. Saved with the game's "
-     "options on its memory card, as there."},
-    {PC_GAME_MUSIC_VOLUME, "Music volume", "The game's own setting, as in its Options screen: changing either "
-                                           "changes both. Saved with the game's options on its memory card."},
-    {PC_GAME_SOUND_MODE, "Sound mode", "Stereo, surround (matrixed into two channels, for a surround decoder) or "
-                                       "mono. The game's own setting, as in its Options screen."},
+     "The game's own setting, the same as in its Options screen. Saved on its memory card."},
+    {PC_GAME_MUSIC_VOLUME, "Music volume",
+     "The game's own setting, the same as in its Options screen. Saved on its memory card."},
+    {PC_GAME_SOUND_MODE, "Sound mode",
+     "How the sound reaches your speakers. The game's own setting, the same as in its Options screen."},
 };
+
+constexpr GameSetting kGameSubtitles = {
+    PC_GAME_SUBTITLES, "Subtitles",
+    "The game's own setting, the same as in its Options screen. Saved on its memory card. When off, the game still shows "
+    "some lines."};
+
+// The game's Subtitles screen keeps its own copy of the switch while it is open (menu_mouse.hpp).
+int gameOption(int option) {
+  bool on = false;
+  return option == PC_GAME_SUBTITLES && menuSubtitles(&on) ? on : pcGameOption(option);
+}
+
+bool setGameOption(int option, int value) {
+  if (pcSetGameOption(option, value) == FALSE) {
+    return false;
+  }
+  if (option == PC_GAME_SUBTITLES) {
+    setMenuSubtitles(value != 0);
+  }
+  return true;
+}
 
 float sectionLabelWidth(const char* section) {
   float labelWidth = 0;
@@ -456,6 +489,8 @@ void settingsSection(const char* section) {
 void gameSoundSection() {
   const float labelWidth = sectionLabelWidth("Sound");
   static const char* const kModes[] = {"Stereo", "Surround", "Mono"};
+  static const char* const kModeHelp[] = {"", "Surround sound carried in two channels, for a receiver that decodes it.",
+                                          ""};
   for (const GameSetting& setting : kGameSound) {
     const int value = pcGameOption(setting.option);
     if (value < 0) {
@@ -464,14 +499,7 @@ void gameSoundSection() {
     ImGui::PushID(setting.option);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(setting.label);
-    const auto help = [&] {
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetNextWindowSize({ImGui::GetFontSize() * 24, 0});
-        ImGui::BeginTooltip();
-        ImGui::TextWrapped("%s", setting.help);
-        ImGui::EndTooltip();
-      }
-    };
+    const auto help = [&] { helpTooltip(setting.help); };
     help();
     ImGui::SameLine(labelWidth);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 15);
@@ -481,6 +509,7 @@ void gameSoundSection() {
           if (ImGui::Selectable(kModes[mode], mode == value) && mode != value) {
             pcSetGameOption(setting.option, mode);
           }
+          helpTooltip(kModeHelp[mode]);
         }
         ImGui::EndCombo();
       }
@@ -496,6 +525,25 @@ void gameSoundSection() {
     help();
     ImGui::PopID();
   }
+}
+
+// The game's own subtitles switch, then their language, the port's.
+void subtitlesSection() {
+  const float labelWidth = sectionLabelWidth("Subtitles");
+  ImGui::PushID("game_subtitles");
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(kGameSubtitles.label);
+  helpTooltip(kGameSubtitles.help);
+  ImGui::SameLine(labelWidth);
+  bool on = gameOption(kGameSubtitles.option) == 1;
+  if (ImGui::Checkbox("##v", &on)) {
+    setGameOption(kGameSubtitles.option, on ? 1 : 0);
+  }
+  helpTooltip(kGameSubtitles.help);
+  ImGui::SameLine();
+  ImGui::TextUnformatted(on ? "On" : "Off");
+  ImGui::PopID();
+  settingsSection("Subtitles");
 }
 
 // --- key bindings ---
@@ -665,6 +713,51 @@ void bindingsTable(bool play) {
 
 // --- the window ---
 
+// The Quit game button's question: YES quits as closing the window does (quit_game.hpp), NO (or Esc) goes back.
+void quitQuestion() {
+  constexpr const char* kId = "##quitgame";
+  if (g_askQuit && !ImGui::IsPopupOpen(kId)) {
+    ImGui::OpenPopup(kId);
+  }
+  const ImVec2 centre{ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f};
+  ImGui::SetNextWindowPos(centre, ImGuiCond_Always, {0.5f, 0.5f});
+  if (!ImGui::BeginPopupModal(kId, nullptr,
+                              ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
+                                  ImGuiWindowFlags_NoSavedSettings)) {
+    return;
+  }
+  if (!g_askQuit) {
+    ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return;
+  }
+  ImGui::PushFont(typeFont());
+  ImGui::TextColored(kInkBright, "QUIT THE GAME?");
+  ImGui::PopFont();
+  const int context = bindingsContext();
+  if (context == PC_INPUT_PLAY || context == PC_INPUT_PAUSE) {
+    ImGui::TextColored(kInk, "Progress since your last save is lost.");
+  }
+  ImGui::Spacing();
+  ImGui::Spacing();
+  const float w = ImGui::GetFontSize() * 6;
+  ImGui::PushFont(typeFont());
+  if (ImGui::Button("YES", {w, 0})) {
+    g_askQuit = false;
+    requestQuit("the settings");
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("NO", {w, 0})) {
+    g_askQuit = false;
+  }
+  ImGui::SetItemDefaultFocus();
+  ImGui::PopFont();
+  if (!g_askQuit) {
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
+}
+
 void drawWindow(float scale) {
   ImGuiIO& io = ImGui::GetIO();
   const ImVec2 size{std::min(io.DisplaySize.x * 0.92f, 1180 * scale), std::min(io.DisplaySize.y * 0.9f, 820 * scale)};
@@ -723,6 +816,8 @@ void drawWindow(float scale) {
           gameSoundSection();
           theme::heading("After the game's mix");
           settingsSection("Sound");
+          theme::heading("Subtitles");
+          subtitlesSection();
           break;
         case 2:
           theme::heading("Mouse and prompts");
@@ -730,7 +825,7 @@ void drawWindow(float scale) {
           if (pcGameOption(PC_GAME_INVERT_LOOK) == 1) {
             ImGui::TextColored(kInkDim, "The game's own Invert look is on too: it turns the mouse over as well.");
           }
-          theme::heading("Keyboard layout");
+          theme::heading("Lean and crouch");
           settingsSection("Layout");
           theme::heading("Keys while playing");
           bindingsTable(true);
@@ -744,9 +839,6 @@ void drawWindow(float scale) {
           }
           break;
         case 3:
-          settingsSection("Game");
-          break;
-        case 4:
           drawCheatsPage();  // cheats.cpp
           break;
         }
@@ -763,20 +855,39 @@ void drawWindow(float scale) {
   } else if (userSettings().anyRestartNeeded()) {
     ImGui::TextColored(kWarn, "Some changes take effect when the game starts again.");
   } else {
-    ImGui::TextColored(kInkDim, "Hover over a setting to see what it does.");
+    ImGui::TextColored(kInkDim, "Hover over a setting or a choice to see what it does.");
   }
   {
     const char* label = "Close";
-    const float w = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 4;
-    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - w);
+    const char* quitLabel = "Quit game";
+    const float pad = ImGui::GetStyle().FramePadding.x * 4;
+    const float w = ImGui::CalcTextSize(label).x + pad;
+    const float qw = ImGui::CalcTextSize(quitLabel).x + pad;
+    // Bug fixes, on every tab: one switch for all of them.
+    const SettingInfo& fixes = *SettingsModel::info("bug_fixes");
+    const float quitX = ImGui::GetWindowContentRegionMax().x - w - ImGui::GetStyle().ItemSpacing.x - qw;
+    const float fixesWidth =
+        ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(fixes.label).x;
+    ImGui::SameLine(quitX - fixesWidth - ImGui::GetStyle().ItemSpacing.x * 3);
+    bool fixesOn = userSettings().on(fixes.key);
+    if (ImGui::Checkbox(fixes.label, &fixesOn)) {
+      change(fixes, fixesOn ? "on" : "off");
+    }
+    helpMarker(fixes);
+    ImGui::SameLine(quitX);
+    if (ImGui::Button(quitLabel, {qw, 0})) {
+      g_askQuit = true;
+    }
+    ImGui::SameLine();
     if (ImGui::Button(label, {w, 0})) {
       g_toggle = true;
     }
   }
+  quitQuestion();
   ImGui::End();
 }
 
-// A small hint in the menus and on the pause screen, and a note on the controller layout screens.
+// A note on the controller layout screens.
 void drawHints(float scale) {
   ImGuiIO& io = ImGui::GetIO();
   const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
@@ -793,12 +904,7 @@ void drawHints(float scale) {
     }
     ImGui::End();
   }
-  const int context = bindingsContext();
-  // (Not on the pause screen while it shows its SETTINGS item: pause_settings.cpp.)
-  if ((context == PC_INPUT_PAUSE && !pauseSettingsShown()) || context == PC_INPUT_MENU) {
-    // F1 SETTINGS as one of the game's own legends, in the picture's bottom right (settings_legend.hpp).
-    drawSettingsLegend(ImGui::GetBackgroundDrawList(), io.DisplaySize.x, io.DisplaySize.y);
-  }
+  // The first start's question (first_start.hpp), before the game starts.
 }
 
 std::atomic_bool g_fpsCounter = false;
@@ -899,11 +1005,12 @@ void runScript(const std::string& item) {
         g_wantTab = i;
       }
     }
-  } else if (item.rfind("click:", 0) == 0 || item.rfind("rclick:", 0) == 0) {
+  } else if (item.rfind("click:", 0) == 0 || item.rfind("rclick:", 0) == 0 || item.rfind("hover:", 0) == 0) {
     const bool right = item[0] == 'r';
+    const bool hover = item[0] == 'h';
     float x = 0, y = 0;
     if (std::sscanf(item.c_str() + (right ? 7 : 6), "%f/%f", &x, &y) == 2) {
-      g_clicks.push_back({x, y, right ? 1 : 0});
+      g_clicks.push_back({x, y, hover ? -1 : right ? 1 : 0});
     }
   } else if (item.rfind("set:", 0) == 0) {
     const size_t eq = item.find('=');
@@ -914,10 +1021,10 @@ void runScript(const std::string& item) {
                    g_note.empty() ? "" : (" (" + g_note + ")").c_str());
     }
   } else if (item.rfind("game:", 0) == 0) {
-    // game:OPTION=VALUE, OPTION 0 effects, 1 music, 2 sound mode (pc/game_options.h), as the Sound tab changes it
+    // game:OPTION=VALUE, OPTION 0 effects, 1 music, 2 sound mode, 4 subtitles (pc/game_options.h), as the overlay changes it
     int option = -1, value = -1;
     if (std::sscanf(item.c_str() + 5, "%d=%d", &option, &value) == 2) {
-      const bool ok = pcSetGameOption(option, value) != FALSE;
+      const bool ok = setGameOption(option, value);
       std::fprintf(stderr, "ui: game option %d is %d%s\n", option, pcGameOption(option), ok ? "" : " (refused)");
     }
   } else if (item.rfind("rebind:", 0) == 0) {
@@ -942,6 +1049,15 @@ void runScript(const std::string& item) {
     userSettings().resetAll();
   } else if (item == "dump") {
     g_dumpNow = true;
+  } else if (item == "quit") {
+    g_askQuit = g_open;  // the Quit game button
+  } else if (item == "quit:no" || item == "quit:yes") {
+    if (g_askQuit) {
+      g_askQuit = false;
+      if (item == "quit:yes") {
+        requestQuit("the settings");
+      }
+    }
   }
 }
 
@@ -1048,7 +1164,9 @@ void testFrame(int frame) {
   if (!g_clicks.empty()) {
     const Click click = g_clicks.front();
     io.AddMousePosEvent(click.x, click.y);
-    if (g_clickPhase == 1) {
+    if (click.button < 0) {
+      g_clickPhase = 2;  // a hover: the pointer stays there, nothing pressed
+    } else if (g_clickPhase == 1) {
       io.AddMouseButtonEvent(click.button, true);
     } else if (g_clickPhase == 2) {
       io.AddMouseButtonEvent(click.button, false);
@@ -1062,7 +1180,7 @@ void testFrame(int frame) {
   buildUi();
   ImGui::Render();
   if (frame % g_dumpEvery == 0) {
-    g_lastPicture.wanted = g_open || g_dumpNow;
+    g_lastPicture.wanted = g_open || g_dumpNow || firstStartOpen();
     if (g_lastPicture.wanted) {
       rasterize(ImGui::GetDrawData(), g_lastPicture);
     }
@@ -1161,11 +1279,15 @@ void overlayFrame(int frame) {
       ++it;
     }
   }
-  if (g_toggle.exchange(false)) {
+  if (g_toggle.exchange(false) && !firstStartOpen()) {  // not over the first start's question
     setOpen(!g_open);
   }
   if (g_escape.exchange(false) && g_open) {
-    setOpen(false);
+    if (g_askQuit) {
+      g_askQuit = false;  // Esc answers the quit question NO
+    } else {
+      setOpen(false);
+    }
   }
   // A scripted click's press is heard as the real one is: by the event watch (bindings.cpp), in the same frame as
   // the overlay sees it.
@@ -1196,6 +1318,24 @@ void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, un
 
 bool overlayOpen() { return g_open; }
 
+void drawGameLayerItems() {
+  if (g_open) {
+    return;  // (as the hints: not under the settings)
+  }
+  ImDrawList& layer = gameLayer();
+  // F1 SETTINGS as one of the game's own legends (settings_legend.hpp): in the front end's menus (the results and
+  // after-mission screens are the front end's too), in the picture's bottom right, and in a level on the pause screen,
+  // in its row (not in its Abort Mission? box, which has no room for it).
+  const int context = bindingsContext();
+  if (context == PC_INPUT_MENU || (context == PC_INPUT_PAUSE && menuLayout().pauseRow)) {
+    drawSettingsLegend(&layer, kLayerWidth, kLayerHeight);
+  }
+  // The main menu's quit question (quit_game.hpp), over the legends.
+  drawQuitConfirm(&layer, kLayerWidth, kLayerHeight);
+  // The first start's question (first_start.hpp), over everything.
+  drawFirstStart(&layer, kLayerWidth, kLayerHeight);
+}
+
 ImTextureID overlayTexture(int width, int height, const unsigned char* rgba) {
   if (g_testContext != nullptr && ImGui::GetCurrentContext() == g_testContext) {
     g_testTextures.push_back({width, height, std::vector<unsigned char>(rgba, rgba + static_cast<size_t>(width) * height * 4)});
@@ -1215,8 +1355,8 @@ void toggleOverlay() { g_toggle = true; }
 void setFpsCounter(bool on) { g_fpsCounter.store(on, std::memory_order_relaxed); }
 
 bool addOverlayScript(int frame, const std::string& action) {
-  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "set:", "game:", "rebind:", "hear:", "clear:",
-                                       "reset-keys", "reset-settings", "dump"};
+  static const char* const kKnown[] = {"open", "close", "tab:", "click:", "rclick:", "hover:", "set:", "game:", "rebind:", "hear:", "clear:",
+                                       "reset-keys", "reset-settings", "dump", "quit"};
   for (const char* known : kKnown) {
     if (action.rfind(known, 0) == 0) {
       g_script.push_back({frame, action});

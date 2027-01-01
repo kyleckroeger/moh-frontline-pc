@@ -1,6 +1,6 @@
 --- a/src/game/hwvideodisplaylist.cpp
 +++ b/src/game/hwvideodisplaylist.cpp
-@@ -23,69 +23,11 @@
+@@ -23,69 +23,12 @@
  struct tBigYUVSwizzler;
  void DELETE_tBigYUVSwizzler(tBigYUVSwizzler*);
  
@@ -67,6 +67,7 @@
 +#include <dolphin/gx.h>
 +#include <dolphin/mtx.h>
 +#include <dolphin/os.h>
++#include <pc/movie.h>  // PC
  
 -inline void GXEnd() {
 -}
@@ -74,7 +75,7 @@
  
  void tBigYUVSwizzler_DrawSetup(tBigYUVSwizzler*, GXTexObj*, GXTexObj*, GXTexObj*);
  
-@@ -104,7 +46,7 @@
+@@ -104,7 +47,7 @@
  
  class GCHW_VD : public RCMP::VIDEO_DRIVER {
  public:
@@ -83,7 +84,7 @@
      virtual ~GCHW_VD();
      void operator delete(void* p) { RCMP::rcmp_sys.m_free(p); }
      virtual void SetPosition(float, float, float);
-@@ -131,14 +73,14 @@
+@@ -131,14 +74,14 @@
      float m_scaleY;
      unsigned int m_screenHeight;
      unsigned int m_screenWidth;
@@ -100,7 +101,7 @@
      short height = frame->m_Shape->height;
      short width = frame->m_Shape->width;
  
-@@ -147,12 +89,12 @@
+@@ -147,12 +90,12 @@
      m_screenHeight = g_screen.GetHeight();
      m_screenWidth = g_screen.GetWidth();
      m_renderMode = mode;
@@ -119,7 +120,7 @@
      m_swizzler = NEW_tBigYUVSwizzlerTexture(&m_textureY, &m_textureV, &m_textureU);
      m_frame = 0;
      int fw = m_renderMode->fbWidth;
-@@ -183,6 +125,9 @@
+@@ -183,6 +126,9 @@
  
  GCHW_VD::~GCHW_VD() {
      DELETE_tBigYUVSwizzler(m_swizzler);
@@ -129,7 +130,7 @@
      if (m_frame)
          m_decoder->ReleaseFrame(m_frame);
  }
-@@ -210,56 +155,54 @@
+@@ -210,56 +156,55 @@
      v = u + halfWidth * halfHeight;
      GXSetCurrentMtx(60);
      GXClearVtxDesc();
@@ -181,6 +182,7 @@
 +    GXInitTexObjData(&m_textureY, y);
 +    GXInitTexObjData(&m_textureV, v);
 +    GXInitTexObjData(&m_textureU, u);
++    if (!pcMoviePicture(y, u, v, width, height))  // PC: scaled smoothly; else as the game does it
      tBigYUVSwizzler_DrawSetup(m_swizzler, &m_textureY, &m_textureV, &m_textureU);
      GXClearVtxDesc();
 -    GXSetVtxDesc(9, 1);
@@ -214,7 +216,7 @@
      GXPosition3f32(m_x, m_y, m_z);
      GXColor1u32(0xFFFFFFFF);
      GXTexCoord2f32(0.0f, 0.0f);
-@@ -274,19 +217,19 @@
+@@ -274,19 +219,19 @@
      GXTexCoord2f32(0.0f, 1.0f);
      GXEnd();
      GXSetNumIndStages(0);

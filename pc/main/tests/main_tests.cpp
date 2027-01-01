@@ -4,6 +4,7 @@
 // those with typewriter keys, --game-keys SAVE_MASTER.gsh I_HL.gsh with the game's own keys cut from the disc's
 // name-entry screen.
 #include "../bindings.hpp"
+#include "../cheat_list.hpp"
 #include "../name_entry.hpp"
 #include "../keycaps.hpp"
 #include "../loading_text.hpp"
@@ -11,6 +12,7 @@
 #include "../pad_devices.hpp"
 #include "../pad_glyphs.hpp"
 #include "../prompts.hpp"
+#include "../quit_game.hpp"
 #include "../screen_skip.hpp"
 
 #include <pc/input.h>
@@ -21,6 +23,7 @@
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_mouse.h>
+#include <algorithm>
 
 #include <cstdio>
 #include <cmath>
@@ -41,6 +44,10 @@ namespace pc {
 bool parityInput() { return false; }
 bool readShellFile(const char*, std::vector<uint8_t>*) { return false; }
 bool clickSettingsLegend(float, float, int) { return false; }
+// quit_game.cpp's, which quits the game: no question here.
+bool quitConfirmInput(int, const QuitConfirmKeys&) { return false; }
+bool quitConfirmOpen() { return false; }
+void noteMenuFrame() {}
 }  // namespace pc
 // IStudio.cpp's, which needs the game: no studio here.
 extern "C" const void* pcMenuStudioControl(const void*, unsigned int) { return nullptr; }
@@ -117,8 +124,17 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("crouch_mode", "hold"), std::string("hold"));
   CHECK_EQ(norm("crouch_mode", "press"), std::string());
   CHECK_EQ(std::string(SettingsModel::info("crouch_mode")->fallback), std::string("toggle"));
+  CHECK_EQ(norm("crosshair", "always"), std::string("always"));
+  CHECK_EQ(norm("crosshair", "sometimes"), std::string());
+  CHECK_EQ(std::string(SettingsModel::info("crosshair")->fallback), std::string("original"));
+  for (const auto& [key, value] : std::vector<std::pair<const char*, const char*>>{
+           {"bug_fixes", "off"}, {"subtitle_language", "english"}}) {
+    CHECK_EQ(std::string(SettingsModel::info(key)->fallback), std::string(value));  // the game as it was
+  }
+  CHECK_EQ(norm("subtitle_language", "french"), std::string("french"));
+  CHECK_EQ(norm("subtitle_language", "german"), std::string());  // not on the disc
   CHECK_EQ(norm("scope_sensitivity", "2.5"), std::string());
-  CHECK_EQ(std::string(SettingsModel::info("scope_sensitivity")->fallback), std::string("1"));
+  CHECK_EQ(std::string(SettingsModel::info("scope_sensitivity")->fallback), std::string("0.75"));
   CHECK_EQ(norm("master_volume", "40"), std::string("40"));
   CHECK_EQ(norm("master_volume", "101"), std::string());
   CHECK_EQ(norm("resolution", "900"), std::string("900"));
@@ -130,6 +146,19 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(norm("msaa", "8"), std::string());
   CHECK_EQ(norm("backend", "metal"), std::string());
   CHECK_EQ(norm("button_prompts", "keyboard"), std::string("keyboard"));
+  CHECK_EQ(norm("keyboard_layout", "nolean"), std::string("nolean"));
+  CHECK_EQ(norm("keyboard_layout", "lean"), std::string("classic"));  // the Lean keys layout, removed
+  CHECK_EQ(std::string(SettingsModel::info("keyboard_layout")->section), std::string("Layout"));
+  CHECK_EQ(std::string(SettingsModel::info("pause_on_focus_loss")->section), std::string("Video"));
+  CHECK_EQ(std::string(SettingsModel::infos().front().key), std::string("pause_on_focus_loss"));
+  // The defaults on first start.
+  for (const auto& [key, value] : std::vector<std::pair<const char*, const char*>>{
+           {"resolution", "window"}, {"fullscreen", "on"}, {"vsync", "on"}, {"fps", "display"},
+           {"smooth_motion", "on"}, {"fps_counter", "on"}, {"msaa", "4"}, {"aniso", "16"}, {"backend", "auto"},
+           {"aspect", "fill"}, {"deflicker", "off"}, {"sharpen", "0"}, {"brightness", "1"},
+           {"keyboard_layout", "classic"}, {"crouch_mode", "toggle"}}) {
+    CHECK_EQ(std::string(SettingsModel::info(key)->fallback), std::string(value));
+  }
   CHECK(SettingsModel::info("wide_pass") == nullptr);  // the sides are always drawn in full: no setting
 
   // Resolutions are named with the picture's shape: the window's with Widescreen, else 4:3.
@@ -142,6 +171,182 @@ TEST_NAMED(settings_values, "settings.values_are_checked") {
   CHECK_EQ(pc::resolutionLabel("1440", 21.0 / 9.0, true), std::string("3360x1440"));
   CHECK_EQ(pc::resolutionLabel("900", 16.0 / 10.0, true), std::string("1440x900"));  // a height settings.ini may hold
   CHECK_EQ(pc::resolutionLabel("original", 4.0 / 3.0, true), std::string("640x448 (original)"));
+  CHECK_EQ(pc::resolutionLabel("896", 4.0 / 3.0, false), std::string("1280x896 (2x original)"));
+  CHECK_EQ(pc::resolutionLabel("1792", wide, false), std::string("2560x1792 (4x original)"));
+  CHECK_EQ(pc::resolutionLabel("1344", wide, true), std::string("2389x1344 (3x original)"));
+  CHECK_EQ(norm("look", "newsreel"), std::string("newsreel"));
+  CHECK_EQ(norm("look", "sepia"), std::string("sepia"));
+  CHECK_EQ(norm("look", "dlss"), std::string());
+  CHECK_EQ(norm("brightness", "1.30"), std::string("1.3"));
+  CHECK_EQ(norm("brightness", "3"), std::string());
+  CHECK_EQ(norm("sharpen", "0.5"), std::string("0.5"));
+  CHECK_EQ(norm("look_strength", "50"), std::string("50"));
+  CHECK_EQ(norm("preset", "custom"), std::string());  // shown, never chosen
+  CHECK_EQ(norm("motion_blur", "high"), std::string("high"));
+  CHECK_EQ(norm("motion_blur", "medium"), std::string());
+  CHECK_EQ(std::string(SettingsModel::info("motion_blur")->fallback), std::string("off"));  // off by default
+  CHECK(!SettingsModel::info("motion_blur")->restart);  // applied at once
+}
+
+// The overlay's texts: a setting's help says what it is, briefly, and each choice that needs it has its own.
+TEST_NAMED(settings_help, "settings.help_is_short_and_per_choice") {
+  using pc::SettingsModel;
+  const auto sentences = [](const std::string& text) {
+    return static_cast<int>(std::count(text.begin(), text.end(), '.'));
+  };
+  for (const pc::SettingInfo& info : SettingsModel::infos()) {
+    const std::string help = info.help;
+    CHECK(!help.empty());
+    CHECK(help.size() <= 130);
+    CHECK(sentences(help) <= 2);
+    for (const pc::SettingChoice& choice : info.choices) {
+      const std::string text = choice.help;
+      CHECK(text.size() <= 130);
+      CHECK(text.empty() || sentences(text) <= 2);
+    }
+  }
+  const auto choiceHelp = [](const char* key, const char* value) {
+    for (const pc::SettingChoice& choice : SettingsModel::info(key)->choices) {
+      if (std::string(choice.value) == value) {
+        return std::string(choice.help);
+      }
+    }
+    return std::string("?");
+  };
+  // The preset's help is general; GameCube and Modern each describe themselves.
+  CHECK(std::string(SettingsModel::info("preset")->help).find("GameCube") == std::string::npos);
+  CHECK(choiceHelp("preset", "gamecube").find("640x448") != std::string::npos);
+  CHECK(!choiceHelp("preset", "modern").empty());
+  CHECK(choiceHelp("aniso", "16").empty());  // nothing to add to 16x
+}
+
+// The Cheats page's switches: short help as the settings', one switch for each g_cheats flag, and the password of
+// each GameCube secret, which the game checks by its CRC-32 (CShellMenu::CheckIfValidPassword).
+TEST_NAMED(cheats_help, "cheats.one_switch_per_flag_with_short_help") {
+  unsigned bits = 0;
+  int passwords = 0;
+  for (const pc::CheatSwitch& cheat : pc::kCheatSwitches) {
+    const std::string help = cheat.help;
+    CHECK(help.size() <= 130);
+    CHECK(std::count(help.begin(), help.end(), '.') <= 2);
+    CHECK((bits & cheat.bit) == 0);
+    bits |= cheat.bit;
+    const size_t at = help.find("Password: ");
+    if (at != std::string::npos) {
+      // zlib's crc32 of the word, as the game's CCrcModel(32, 0x04c11db7, ~0, reflected, ~0) computes it.
+      unsigned crc = 0xffffffffu;
+      for (size_t i = at + 10; i < help.size() && help[i] != '.'; ++i) {
+        crc ^= static_cast<unsigned char>(help[i]);
+        for (int k = 0; k < 8; ++k) {
+          crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+        }
+      }
+      crc ^= 0xffffffffu;
+      static constexpr unsigned kSecrets[] = {0x8a7e1481, 0x5c3f5629, 0x0412fe17, 0x832b676b, 0x7e6a8cd5,
+                                              0x06a5a920, 0x72c433df, 0x3d8e0f1e, 0x3255c06f};
+      CHECK(std::find(std::begin(kSecrets), std::end(kSecrets), crc) != std::end(kSecrets));
+      ++passwords;
+    }
+  }
+  CHECK_EQ(bits, (PC_CHEAT_INVISIBLE_SOLDIERS << 1) - 1u);
+  CHECK_EQ(passwords, 9);
+}
+
+TEST_NAMED(settings_presets, "settings.presets_set_and_show") {
+  const std::filesystem::path dir = freshDir("settings_presets");
+  pc::Settings ini;
+  ini.load(dir / "settings.ini");
+  pc::SettingsModel model;
+  model.load(&ini);
+  std::string applied;
+  model.setApplier([&](const std::string& key, const std::string& value) {
+    applied += key + "=" + value + ";";
+    return true;
+  });
+  CHECK_EQ(model.get("preset"), std::string("modern"));  // the defaults
+  CHECK_EQ(model.get("fps_counter"), std::string("on"));
+  CHECK_EQ(model.get("pause_on_focus_loss"), std::string("on"));
+  CHECK(model.set("preset", "gamecube"));
+  CHECK_EQ(model.get("preset"), std::string("gamecube"));
+  CHECK_EQ(model.get("resolution"), std::string("original"));
+  CHECK_EQ(model.get("msaa"), std::string("1"));
+  CHECK_EQ(model.get("aniso"), std::string("1"));
+  CHECK_EQ(model.get("aspect"), std::string("original"));
+  CHECK_EQ(model.get("fps"), std::string("60"));
+  CHECK_EQ(model.get("smooth_motion"), std::string("off"));
+  CHECK_EQ(model.get("deflicker"), std::string("on"));
+  CHECK_EQ(model.get("fps_counter"), std::string("off"));
+  CHECK(model.restartNeeded("msaa"));  // MSAA, filtering and smooth motion at the next start, as ever
+  CHECK(!model.restartNeeded("preset"));
+  CHECK_EQ(applied, std::string("resolution=original;aspect=original;fps=60;deflicker=on;fps_counter=off;"));
+  CHECK(model.set("look", "newsreel"));  // not one of the presets' settings
+  CHECK_EQ(model.get("preset"), std::string("gamecube"));
+  CHECK(model.set("msaa", "4"));
+  CHECK_EQ(model.get("preset"), std::string("custom"));
+  CHECK(model.set("preset", "modern"));
+  CHECK_EQ(model.get("preset"), std::string("modern"));
+  CHECK_EQ(model.get("look"), std::string("newsreel"));
+  CHECK(readFile(dir / "settings.ini").find("preset") == std::string::npos);  // derived, never kept
+  CHECK(model.set("preset", "gamecube"));
+  model.resetAll();
+  CHECK_EQ(model.get("preset"), std::string("modern"));
+  CHECK_EQ(model.get("look"), std::string("off"));
+}
+
+// The first start asks until a choice is made, once: the choice sets its settings and is kept in settings.ini.
+TEST_NAMED(settings_first_start, "settings.first_start_asks_once_and_sets_the_choice") {
+  for (const pc::Experience experience : {pc::Experience::Modern, pc::Experience::Classic}) {
+    const bool modern = experience == pc::Experience::Modern;
+    const std::filesystem::path dir = freshDir(modern ? "first_start_modern" : "first_start_classic");
+    {
+      pc::Settings ini;
+      ini.load(dir / "settings.ini");
+      pc::SettingsModel model;
+      model.load(&ini);
+      CHECK(!pc::experienceChosen(ini));  // a first start: asked
+      CHECK_EQ(model.get("crouch_mode"), std::string("toggle"));  // the defaults until then
+      CHECK_EQ(model.get("keyboard_layout"), std::string("classic"));
+      CHECK_EQ(model.get("crosshair"), std::string("original"));
+      pc::chooseExperience(model, ini, experience);
+      CHECK(pc::experienceChosen(ini));
+    }
+    pc::Settings ini;
+    ini.load(dir / "settings.ini");  // the next start: not asked again, the choice's settings kept
+    CHECK(pc::experienceChosen(ini));
+    CHECK_EQ(ini.get("experience"), std::string(modern ? "modern" : "classic"));
+    pc::SettingsModel model;
+    model.load(&ini);
+    CHECK_EQ(model.get("preset"), std::string(modern ? "modern" : "gamecube"));
+    CHECK_EQ(model.get("msaa"), std::string(modern ? "4" : "1"));
+    CHECK_EQ(model.get("smooth_motion"), std::string(modern ? "on" : "off"));
+    CHECK_EQ(model.get("aspect"), std::string(modern ? "fill" : "original"));
+    CHECK_EQ(model.get("fps_counter"), std::string(modern ? "on" : "off"));
+    CHECK_EQ(model.get("hud"), std::string(modern ? "edges" : "center"));
+    CHECK_EQ(model.get("crouch_mode"), std::string(modern ? "hold" : "toggle"));
+    CHECK_EQ(model.get("keyboard_layout"), std::string(modern ? "nolean" : "classic"));
+    CHECK_EQ(model.get("crosshair"), std::string(modern ? "always" : "original"));
+    CHECK_EQ(model.get("bug_fixes"), std::string(modern ? "on" : "off"));
+  }
+}
+
+// A settings.ini from before the Bug fixes setting: Modern gets it on, Classic and a test's empty one don't, and a
+// player's own choice stays.
+TEST_NAMED(settings_new_modern, "settings.modern_from_an_older_version_gets_bug_fixes") {
+  const std::filesystem::path dir = freshDir("settings_new_modern");
+  for (const auto& [text, value] : std::vector<std::pair<const char*, const char*>>{
+           {"experience = modern\n", "on"}, {"experience = classic\n", "off"}, {"", "off"},
+           {"experience = modern\nbug_fixes = off\n", "off"}}) {
+    {
+      std::ofstream file{dir / "settings.ini"};
+      file << text;
+    }
+    pc::Settings ini;
+    ini.load(dir / "settings.ini");
+    pc::SettingsModel model;
+    model.load(&ini);
+    pc::addNewModernSettings(model, ini);
+    CHECK_EQ(model.get("bug_fixes"), std::string(value));
+  }
 }
 
 TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
@@ -194,7 +399,7 @@ TEST_NAMED(settings_round_trip, "settings.round_trip_through_settings_ini") {
   CHECK(readFile(dir / "settings.ini").rfind("# kept\n", 0) == 0);  // comments stay
 
   next.resetAll();
-  CHECK_EQ(next.get("mouse_sensitivity"), std::string("2.5"));
+  CHECK_EQ(next.get("mouse_sensitivity"), std::string("1.5"));
   CHECK_EQ(next.get("backend"), std::string("auto"));
 }
 
@@ -324,36 +529,60 @@ TEST_NAMED(bindings_round_trip, "bindings.rebinding_round_trips_through_bindings
   CHECK_EQ(pc::inputLabel(pc::inputFromName("Mouse1")), std::string("Left Mouse Button"));
 }
 
-// Switching to the Lean keys layout moves the keys still at Classic's defaults (use to F, melee to V, the grenade to G,
-// Q and E to lean) and keeps the player's own; switching back returns them. No lean keeps Classic's keys.
-TEST_NAMED(bindings_layouts, "bindings.layouts_move_default_keys_and_keep_the_players") {
+// settings.ini's lean (the Lean keys layout, removed): the keys it moved that are still at its defaults go back to
+// the defaults, the player's own stay, and its lean keys' lines are dropped. No lean keeps the default keys.
+// The grenade key was removed: a bindings.ini with it loads (its line dropped, the rest kept) and is written again
+// without it; F, its default, is no action's now.
+TEST_NAMED(bindings_no_grenade, "bindings.removed_grenade_key_is_dropped") {
+  const std::filesystem::path dir = freshDir("bindings_no_grenade");
+  {
+    std::ofstream file{dir / "bindings.ini"};
+    file << "[play]\ngrenade = F, Mouse4\nreload = T\n";
+  }
+  pc::loadBindings(dir.string());
+  CHECK(pc::findBinding("grenade", true) < 0);
+  CHECK(pc::boundInputs(pc::findBinding("reload", true)) == std::vector<int>{pc::inputFromName("T")});
+  const std::string written = readFile(dir / "bindings.ini");
+  CHECK(written.find("\ngrenade") == std::string::npos);  // (the comments name grenades)
+  CHECK(written.find("reload = T") != std::string::npos);
+  pc::loadBindings("");  // the defaults: nothing on F
+  for (const char* action : {"fire", "use", "melee", "reload", "weapon_4", "jump", "crouch", "center_view"}) {
+    for (int input : pc::boundInputs(pc::findBinding(action, true))) {
+      CHECK(input != pc::inputFromName("F"));
+    }
+  }
+}
+
+TEST_NAMED(bindings_layouts, "bindings.lean_keys_layout_migrates_to_classic") {
   const std::filesystem::path dir = freshDir("bindings_layouts");
-  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC, false);
+  {
+    std::ofstream file{dir / "bindings.ini"};
+    file << "[play]\nuse = F\nmelee = V\ncenter_view =\nlean_left = Q\nlean_right = E\nreload = T\n";
+  }
+  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC);
   pc::loadBindings(dir.string());
   const auto keys = [](const char* action) { return pc::boundInputs(pc::findBinding(action, true)); };
   const auto one = [](const char* name) { return std::vector<int>{pc::inputFromName(name)}; };
-  CHECK(keys("use") == one("E"));
-  CHECK(keys("lean_left").empty());
-  pc::setBoundInputs(pc::findBinding("grenade", true), one("X"));  // the player's own
-  pc::setKeyboardLayout(PC_LAYOUT_LEAN, true);
-  CHECK_EQ(pc::keyboardLayout(), PC_LAYOUT_LEAN);
   CHECK(keys("use") == one("F"));
-  CHECK(keys("melee") == one("V"));
-  CHECK(keys("lean_left") == one("Q"));
-  CHECK(keys("lean_right") == one("E"));
-  CHECK(keys("center_view").empty());
-  CHECK(keys("grenade") == one("X"));
-  CHECK(keys("reload") == one("R"));
+  CHECK(pc::findBinding("lean_left", true) < 0);
+  pc::migrateLeanKeys();
+  CHECK(keys("use") == one("E"));
+  CHECK(keys("melee") == one("Q"));
+  CHECK(keys("center_view") == one("V"));
+  CHECK(keys("reload") == one("T"));  // the player's own
+  CHECK(readFile(dir / "bindings.ini").find("lean_left") == std::string::npos);
   pc::loadBindings(dir.string());  // written to bindings.ini
-  CHECK(keys("use") == one("F"));
-  pc::setKeyboardLayout(PC_LAYOUT_NO_LEAN, true);
   CHECK(keys("use") == one("E"));
-  CHECK(keys("lean_left").empty());
-  CHECK(keys("grenade") == one("X"));
+  CHECK(keys("reload") == one("T"));
+  pc::setKeyboardLayout(PC_LAYOUT_NO_LEAN);
+  CHECK_EQ(pc::keyboardLayout(), PC_LAYOUT_NO_LEAN);
+  CHECK(keys("use") == one("E"));
   int layout = -1;
   CHECK(pc::parseKeyboardLayout("nolean", &layout) && layout == PC_LAYOUT_NO_LEAN);
+  CHECK(!pc::parseKeyboardLayout("lean", &layout));
   CHECK(!pc::parseKeyboardLayout("sideways", &layout));
-  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC, true);
+  CHECK_EQ(std::string(pc::keyboardLayoutName(PC_LAYOUT_NO_LEAN)), std::string("nolean"));
+  pc::setKeyboardLayout(PC_LAYOUT_CLASSIC);
   pc::resetBindings();
 }
 
@@ -911,7 +1140,7 @@ int main(int argc, char** argv) {
     if (argc >= 6 && std::string(argv[3]) == "--layout" && pc::parseKeyboardLayout(argv[4], &layout)) {
       first = 5;
     }
-    pc::setKeyboardLayout(layout, false);
+    pc::setKeyboardLayout(layout);
     pc::loadBindings("");
     int bad = 0;
     for (int i = first; i < argc; ++i) {

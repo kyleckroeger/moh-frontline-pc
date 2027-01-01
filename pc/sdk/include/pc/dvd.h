@@ -27,6 +27,12 @@ void pcDVDSetIssueHook(void (*issued)(u32 offset, u32 length));
  * returns. NULL: none. */
 void pcDVDSetReadFailedHook(void (*failed)(u32 offset, s32 length, s32 result));
 
+/* For tests (--check-disc-reads): each read's bytes are kept as Aurora brought them, and when its interrupt runs,
+ * before the game's callback, game memory must still hold them: nothing may change a read's bytes before the game
+ * has seen it end. A read whose bytes changed is logged, and counted (pcDVDChangedReads). */
+void pcDVDSetCheckReads(BOOL on);
+u32 pcDVDChangedReads(void);
+
 /* Posts the interrupts of the held reads whose time has come, oldest first. */
 void pcDVDReleaseHeld(void);
 

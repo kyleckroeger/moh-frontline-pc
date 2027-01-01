@@ -13,6 +13,7 @@
 #include "window_state.hpp"
 #include "draw_tags.hpp"
 #include "frame_dump.hpp"
+#include "game_layer.hpp"
 #include "frame_log.hpp"
 #include "perf_log.hpp"
 #include "game_memory.hpp"
@@ -21,9 +22,12 @@
 #include "wide_pass.hpp"
 #include "focus_pause.hpp"
 #include "bindings.hpp"
+#include "game_fixes.hpp"
 #include "keyboard.hpp"
 #include "menu_mouse.hpp"
 #include "pause_settings.hpp"
+#include "quit_game.hpp"
+#include "first_start.hpp"
 #include "mouse.hpp"
 #include "options.hpp"
 #include "parity.hpp"
@@ -34,9 +38,12 @@
 #include "prompts.hpp"
 #include "screen_skip.hpp"
 
+#include <pc/card.h>
 #include <pc/input.h>
 #include "settings_legend.hpp"
 #include "settings_overlay.hpp"
+#include "motion_blur.hpp"
+#include "present_filter.hpp"
 #include "user_settings.hpp"
 #include "profiler.hpp"
 #include "cheats.hpp"
@@ -78,6 +85,7 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <windows.h>
 
@@ -163,6 +171,11 @@ void pumpEvents() {
       quit(0);
     }
   }
+  // Quit from the main menu or the settings (quit_game.hpp): as closing the window, once a save has been written.
+  if (pc::quitRequested() && !pcCARDBusy()) {
+    std::fprintf(stderr, "quitting (asked for in %s)\n", pc::quitRequestedFrom());
+    quit(0);
+  }
   pc::updateKeyboardPad(g_frames);
   pc::updatePadDevices(g_frames, g_window);
   pc::updateMouseCapture();
@@ -225,7 +238,8 @@ void onFrame(void*, BOOL black) {
     *static_cast<volatile int*>(nullptr) = 1;
   }
   if (g_options.restartEvery > 0 && g_frames % g_options.restartEvery == 0) {
-    pc::requestLevelSelect(g_options.restartLevelPick);
+    const auto& levels = g_options.restartLevels;
+    pc::requestLevelSelect(levels[static_cast<size_t>(g_frames / g_options.restartEvery - 1) % levels.size()]);
   }
   if (g_frames == g_focusCheckAt) {
     std::fprintf(stderr, "frame %d: the keyboard is with %s\n", g_frames, foreground().c_str());
@@ -241,6 +255,7 @@ void onFrame(void*, BOOL black) {
   pc::attachFrameView();
   pc::endMouseFrame();
   pc::overlayFrame(g_frames);
+  pc::drawGameLayerItems();
   // The loading screen's steps come as fast as the load goes (pcVIHurryNextRetrace): only those a display refresh
   // apart are shown, so they never wait for the display.
   static auto lastShown = std::chrono::steady_clock::time_point{};
@@ -262,6 +277,7 @@ void onFrame(void*, BOOL black) {
   } else {
     lastShown = now;
   }
+  pc::submitGameLayer();
   aurora_end_frame();
   if (!skipped) {
     pc::restartFramePresented(pc::windowNativeHandle());
@@ -283,6 +299,51 @@ void onDisplayCopy() {
   g_awaitCopy = false;
   pc::dumpFrame(g_frames);
   pc::pictureCopy();
+}
+
+// The first start's question (first_start.hpp), before the game starts: frames with only it, until the player
+// chooses. A choice that changes what only a new start applies (MSAA, filtering, smooth motion, the graphics API)
+// starts the process again at once (the window handed over, as at a level's end), so the game starts with it.
+void runFirstStart() {
+  std::fprintf(stderr, "first start: asking how to play\n");
+  pc::openFirstStart();
+  // Drawn into the game's picture (game_layer.hpp) with the legends' font, from the disc. Without the font there
+  // would be nothing but black: not asked then (asked at the next start), so a black screen never holds anyone.
+  if (!pc::legendFontLoaded()) {
+    std::fprintf(stderr, "first start: no font to ask with: not asked this time\n");
+    pc::skipFirstStart();
+    return;
+  }
+  auto paced = std::chrono::steady_clock::now();
+  while (pc::firstStartOpen()) {
+    ++g_frames;
+    pc::firstStartUpdate();
+    pc::overlayFrame(g_frames);
+    pc::drawGameLayerItems();
+    // As the game's frames end (onFrame). The frame's number (attachFrameView) is what has the render worker present
+    // it: one without (0, every frame here, before this) was never a new frame to the deferred presenting
+    // (smooth_view.cpp's replay), so the window kept the black frames before it while the question went unseen.
+    pc::attachFrameView();
+    pc::dumpFrame(g_frames);  // (--dump-frames: no display copy comes here; with --dump-presented, the question)
+    pc::submitGameLayer();
+    aurora_end_frame();
+    // Paced to about 120 frames a second: nothing here waits for the game's retraces.
+    std::this_thread::sleep_until(paced += std::chrono::microseconds(8333));
+    if (std::chrono::steady_clock::now() > paced + std::chrono::milliseconds(100)) {
+      paced = std::chrono::steady_clock::now();
+    }
+    pumpEvents();
+    if (g_options.exitAfter != 0 && g_frames >= g_options.exitAfter) {
+      std::fprintf(stderr, "stopping after %d frames\n", g_frames);
+      quit(0);
+    }
+    beginFrame();
+  }
+  if (pc::userSettings().anyRestartNeeded()) {
+    std::fprintf(stderr, "first start: starting again for the settings that need it\n");
+    pc::setRestartInPlace(false);
+    pc::resetGame();
+  }
 }
 
 // While the game waits for its next update: fresh input, for the game's next
@@ -363,6 +424,7 @@ void openDisc(const std::string& path) {
   }
   DVDInit();
   pcDVDSetReadFailedHook(discReadFailed);
+  pcDVDSetCheckReads(g_options.checkDiscReads ? TRUE : FALSE);
   const DVDDiskID* id = DVDGetCurrentDiskID();
   if (std::memcmp(id->gameName, "GMFE", 4) != 0 || std::memcmp(id->company, "69", 2) != 0) {
     std::fprintf(stderr, "this disc is %.4s%.2s; the game needs Medal of Honor: Frontline (USA), GMFE69\n",
@@ -410,17 +472,17 @@ int settingsChoice(const char* key, int (*parse)(const std::string&), int fallba
   return choice;
 }
 
-// master_volume = 0 to 100 from settings.ini; 100 if it's missing or not that.
+// master_volume = 0 to 100 from settings.ini; 25 if it's missing or not that (the settings menu's fallback).
 int settingsMasterVolume() {
   const std::string value = pc::settings().get("master_volume");
   if (value.empty()) {
-    return 100;
+    return 25;
   }
   char* end = nullptr;
   const long volume = std::strtol(value.c_str(), &end, 10);
   if (*end != '\0' || volume < 0 || volume > 100) {
     std::fprintf(stderr, "settings.ini: master_volume is not 0 to 100: %s\n", value.c_str());
-    return 100;
+    return 25;
   }
   return static_cast<int>(volume);
 }
@@ -469,7 +531,7 @@ bool applySetting(const std::string& key, const std::string& value) {
     if (!pc::parseKeyboardLayout(value, &layout)) {
       return false;
     }
-    pc::setKeyboardLayout(layout, true);
+    pc::setKeyboardLayout(layout);
   } else if (key == "crouch_mode") {
     pc::setCrouchHold(value == "hold");
   } else if (key == "controller_buttons") {
@@ -477,6 +539,12 @@ bool applySetting(const std::string& key, const std::string& value) {
     if (pc::parsePadButtons(value, &buttons)) {
       pc::setPadButtons(buttons);
     }
+  } else if (key == "crosshair") {
+    pc::setCrosshairAlways(value == "always");
+  } else if (key == "bug_fixes") {
+    pc::setBugFixes(on);
+  } else if (key == "subtitle_language") {
+    pc::setSubtitleLanguage(value);
   } else if (key == "button_prompts") {
     pc::PromptStyle style;
     if (pc::parsePromptStyle(value, &style)) {
@@ -490,6 +558,10 @@ bool applySetting(const std::string& key, const std::string& value) {
     pc::setFocusPause(on);
   } else if (key == "fps_counter") {
     pc::setFpsCounter(on);
+  } else if (key == "motion_blur") {
+    pc::setMotionBlur(value, g_options.headless);
+  } else if (pc::isPresentSetting(key)) {
+    pc::applyPresentFilter(pc::userSettings());
   } else {
     return false;
   }
@@ -557,6 +629,7 @@ int main(int argc, char** argv) {
   pc::settings().load(userDir / "settings.ini");
   pc::SettingsModel& model = pc::userSettings();
   model.load(&pc::settings());
+  pc::addNewModernSettings(model, pc::settings());
   if (!g_options.vsyncGiven) {
     g_options.vsync = model.on("vsync");
   }
@@ -659,6 +732,12 @@ int main(int argc, char** argv) {
                    ms, all ? "" : ", and went on with some still compiling");
     }
   }
+  pc::applyPresentFilter(model);
+  pc::setMotionBlur(model.get("motion_blur"), g_options.headless);
+  if (g_options.dumpPresented) {
+    aurora_set_capture_presented(config.surface.width > 0 ? config.surface.width : config.windowWidth,
+                                 config.surface.height > 0 ? config.surface.height : config.windowHeight);
+  }
   if (g_options.renderHeight < 0) {
     g_options.renderHeight = std::max(0, settingsResolution());
   }
@@ -760,14 +839,26 @@ int main(int argc, char** argv) {
   const bool scripted = pc::scriptedInput() || pc::parityInput();
   pc::initMouse(g_options.headless ? nullptr : info.window, g_options.mouseSensitivity, g_options.invertMouse == 1,
                 scripted);
-  pc::setAimSensitivity(model.number("aim_sensitivity"), model.number("scope_sensitivity"));
+  pc::setAimSensitivity(g_options.aimSensitivity > 0 ? g_options.aimSensitivity : model.number("aim_sensitivity"),
+                        g_options.scopeSensitivity > 0 ? g_options.scopeSensitivity : model.number("scope_sensitivity"));
   pc::initMenuMouse(g_options.headless ? nullptr : info.window, scripted);
   pc::initPauseSettings(scripted);
-  int keyboardLayout = PC_LAYOUT_CLASSIC;  // before the bindings: missing keys get the layout's defaults
+  pc::initQuitGame(scripted);
+  int keyboardLayout = PC_LAYOUT_CLASSIC;
   pc::parseKeyboardLayout(model.get("keyboard_layout"), &keyboardLayout);
-  pc::setKeyboardLayout(keyboardLayout, false);
+  pc::setKeyboardLayout(keyboardLayout);
   pc::setCrouchHold(model.get("crouch_mode") == "hold");
+  pc::setCrosshairAlways(model.get("crosshair") == "always");
+  pc::setBugFixes(model.on("bug_fixes"));
+  pc::setSubtitleLanguage(model.get("subtitle_language"));
   pc::loadBindings(info.userPath != nullptr ? info.userPath : "");
+  // The Lean keys layout was removed: settings.ini's lean is read as classic (user_settings.cpp), and the keys it
+  // moved go back to the defaults.
+  if (pc::settings().get("keyboard_layout") == "lean") {
+    pc::migrateLeanKeys();
+    model.set("keyboard_layout", "classic");
+    std::fprintf(stderr, "settings.ini: keyboard_layout lean (Lean keys, removed) is now classic\n");
+  }
   if (g_options.screenSkip) {
     pc::setScreenSkip(true);
   }
@@ -824,6 +915,9 @@ int main(int argc, char** argv) {
   pcGXSetCopyHook(onDisplayCopy);
   pumpEvents();
   beginFrame();
+  if (pc::firstStartWanted(g_options.headless || g_options.lockstep || scripted)) {
+    runFirstStart();
+  }
   pc::setRestartInPlace(g_options.restartInPlace);
   pc::setRebootHost(rebootFirst, rebootHost);
   quit(pc::runGame(pcGameMain));

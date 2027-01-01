@@ -15,9 +15,9 @@ game.
 | File | Component | Version | License | License text |
 |---|---|---|---|---|
 | `SDL3.dll` | [SDL](https://libsdl.org) | 3.4.20 | zlib | `SDL3.txt` |
-| `webgpu_dawn.dll` | [Dawn](https://dawn.googlesource.com/dawn), [encounter's build](https://github.com/encounter/dawn) | v20260807.225922 | BSD-3-Clause, with third-party parts (see below) | `Dawn.txt` |
-| `dxcompiler.dll` | [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.9.0.1 | University of Illinois/NCSA (LLVM), with third-party parts | `DirectXShaderCompiler.txt` |
-| `dxil.dll` | Microsoft's DXIL signing library, from the DirectX Shader Compiler release | 1.8.2502.11 | Microsoft's redistribution terms (see below) | |
+| `webgpu_dawn.dll` | [Dawn](https://dawn.googlesource.com/dawn), [encounter's build](https://github.com/encounter/dawn) | v20260807.225922 | BSD-3-Clause, with third-party parts (see below) | `Dawn.txt`, `Dawn-third-party.txt` |
+| `dxcompiler.dll` | [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.9.0.1 | University of Illinois/NCSA (LLVM), with third-party parts | `DirectXShaderCompiler.txt`, `DirectXShaderCompiler-third-party.txt` |
+| `dxil.dll` | Microsoft's DXIL signing library, from the Windows SDK | 1.8.2502.11 | Microsoft's Windows SDK terms (see below) | `dxil.txt` |
 | `nod.dll` | [nod](https://github.com/encounter/nod), disc image reader | v2.0.0-alpha.12 | MIT or Apache-2.0 (MIT used) | `nod.txt` |
 | `png16.dll` | [libpng](https://github.com/pnggroup/libpng) | 1.6.58 | libpng (PNG Reference Library License v2) | `libpng.txt` |
 | `zlib1.dll` | [zlib-ng](https://github.com/zlib-ng/zlib-ng) | 2.3.3 | zlib | `zlib-ng.txt` |
@@ -64,14 +64,13 @@ decompilation, which is dedicated to the public domain under CC0 1.0, except the
 - **MSSG notice:** keep the disclaimer. It also warns that MPEG-2 implementations were subject to patent royalties;
   the MPEG-2 video patents have since expired.
 - **fdlibm:** keep Sun's notice, which `fdlibm.txt` and `pc/sdk/msl/math.cpp` carry.
-- **Dawn's third-party parts.** `webgpu_dawn.dll` also contains code from Dawn's `third_party` folder (among
-  them Abseil, SPIRV-Tools, SPIRV-Headers and the Vulkan headers and utility libraries, under Apache-2.0 and MIT)
-  and Tint. The prebuilt package ships no license files for them, so `Dawn.txt` has only Dawn's own license.
-  Before a public release, the texts for exactly what that build contains have to be collected from Dawn's source
-  at the same version.
-- **`dxil.dll`** is a Microsoft binary, not open source. The DirectX Shader Compiler's releases allow it to be
-  redistributed with applications under the Microsoft license that comes in the release zip. Its text has to be
-  added here from the release this `dxil.dll` came from before a public release.
+- **Dawn's third-party parts.** `webgpu_dawn.dll` also contains Abseil, SPIRV-Tools, SPIRV-Headers, the Vulkan
+  headers and utility libraries, webgpu-headers, RenderDoc's API header and a file of Chromium's. The prebuilt package
+  ships no license files, so `Dawn-third-party.txt` has their texts, from the versions its source commit names. A new
+  Dawn needs them collected again.
+- **`dxil.dll`** is a Microsoft binary, not open source, and the port's own license doesn't cover it. Dawn's build
+  copies it from the Windows SDK, whose terms (`dxil.txt`) let it be distributed, unmodified, with a desktop program
+  that runs on Windows. Whoever uses it or passes it on agrees to those terms.
 
 ## Not shipped
 

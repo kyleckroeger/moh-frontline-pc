@@ -1,14 +1,54 @@
 --- a/src/game/proxtrig.cpp
 +++ b/src/game/proxtrig.cpp
-@@ -53,6 +53,7 @@
+@@ -53,6 +53,11 @@
  #include "game/CPlayerObject.h"
  #include "game/CWorldObject.h"
  #include "game/CScene.h"
 +#include "game/CHierObject.h"
++#include "game/BSCode.h"
++#include "game/CShellMenu.h"
++#include <pc/game_fixes.h>  // PC
++#include <string.h>
  
  extern CScene g_scene;
  extern BPDLightVolume* g_pLightVolumes;
-@@ -417,23 +418,6 @@
+@@ -103,6 +108,21 @@
+         }
+     }
+ }
++// PC: whether the object is inside a ladder's trigger now. The triggers it is in (the leaf's mask) are already this
++// update's when the enter and leave messages go out.
++static bool pcOnLadder(BSGO_Basic* object) {
++    _ProximityData* data = object->GetProximityData();
++    for (unsigned int i = 0; i < data->leaf->triggerCount && i < 32; i++) {
++        unsigned short entry = data->leaf->triggers[i];
++        if ((entry & 0x8000) || !(data->triggers & (1u << i)))
++            continue;
++        MOH_core_Struct* core = g_pTriggerObjects[entry].core;
++        if (core->type == 5 && core->crc == 0x2070a66d)
++            return true;
++    }
++    return false;
++}
++
+ inline void LeaveTrigger(BSGO_Basic* object, unsigned short entry, bool restore) {
+     unsigned int count = 0;
+     unsigned int* messages = 0;
+@@ -127,8 +147,12 @@
+     trigger = &g_pTriggerObjects[index];
+     for (i = 0; i < count; i++, messages++)
+         BSSendMessage(*messages, g_pTriggerObjects[index].bsObject, trigger, object->m_object, 0);
+-    if (trigger->core->type == 5 && trigger->core->crc == 0x2070a66d && !restore)
++    if (trigger->core->type == 5 && trigger->core->crc == 0x2070a66d && !restore) {
++        // PC: the original lets go of every ladder here, also of one the player is still on (6_2's overlap).
++        if (pcBugFixes() && pcOnLadder(object))
++            return;
+         ((CPlayerObject*)object->GetSceneNode())->SetClimbingState(false);
++    }
+ }
+ 
+ bool IsPointInLightVolume(const BPDLightVolume& volume, const CVector3& point) {
+@@ -417,23 +441,6 @@
      TriggerEnterAndLeaveMessages(object, true);
  }
  
@@ -32,9 +72,71 @@
  inline void UpdateStatus(BSGO_Basic* object, bool a, bool b) {
      _ProximityData* data = object->GetProximityData();
      if (!data)
-@@ -519,13 +503,13 @@
+@@ -506,6 +513,56 @@
+     }
+     TriggerEnterAndLeaveMessages(object, a);
+ }
++// PC: the Bug fixes setting's help for 6_1's captain (DDay_Captain, its second state machine). After the wire is blown
++// he runs along path 351 (state 73) until message 475, from a trigger of radius 1 in front of the first bunker, stops
++// him. The path goes on into the bunker's wall: pushed aside before the trigger he never gets the message and runs
++// against the wall for good. Then he waits (state 77) for messages 12 (both guns taken) and 13 (enough Germans
++// killed), which the objectives (MObjective_6_1) send once each, when their counts are reached: sent before he
++// waits, he never hears them. Here he gets 475 once he is past the trigger, and 12 and 13 while he waits if their
++// counts say they were sent. Only he gets them, and his script does the rest.
++int pcSendMessageTo(unsigned short message, BSObject* object);  // bsmessage.cpp
++extern bool g_bInMultiplayerMode;
++
++static void pcHelpCaptain(BSGO_Basic* user) {
++    static const unsigned int kStop = 472;  // the trigger
++    BSObject* captain = user->m_object;
++    if (!captain || captain->uniqueID == -1 || strcmp(captain->scriptClass->name, "DDay_Captain") != 0 ||
++        captain->scriptClass->codeCount < 2)
++        return;
++    BSMachineThread_struct* thread = &captain->threads[1];
++    if (thread->stateId == 73 || thread->stateId == 74) {
++        if (kStop >= g_pNumTriggers)
++            return;
++        MOH_core_Struct* stop = g_pTriggerObjects[kStop].core;
++        if (!stop->restoreEnter || stop->restoreEnter->messages[0] != 475)
++            return;
++        CVector3 pos;
++        user->GetSceneNode()->GetPosition(pos);
++        float past = pos.d.v[1] - stop->position[1];
++        float aside = pos.d.v[0] - stop->position[0];
++        // Past it and outside it (he runs along +y; the wall is 2 metres on). One who went through it has stopped.
++        if (past > stop->size[0] / 16.0f && past < 4.0f && aside > -4.0f && aside < 4.0f && pcSendMessageTo(475, captain))
++            pcNoteFix("6_1: the captain missed his stop at the first bunker and was stopped past it");
++        return;
++    }
++    if (thread->stateId < 77 || thread->stateId > 93)  // his wait and the states inside it
++        return;
++    int* heard = (int*)thread->context;
++    if (heard[7] && heard[8])
++        return;
++    for (unsigned int i = 0; i < g_pNumTriggers; i++) {
++        BSObject* objectives = g_pTriggerObjects[i].bsObject;
++        if (!objectives || objectives->uniqueID == -1 || strcmp(objectives->scriptClass->name, "MObjective_6_1") != 0)
++            continue;
++        int* counts = (int*)objectives->threads[0].context;
++        if (!heard[7] && counts[36] >= 2 && pcSendMessageTo(12, captain))
++            pcNoteFix("6_1: the captain was told that the guns are taken");
++        if (!heard[8] && counts[35] >= counts[33] && pcSendMessageTo(13, captain))
++            pcNoteFix("6_1: the captain was told that the Germans are dead");
++        return;
++    }
++}
++
+ void UpdateProximityTriggerStatus() {
+     int i;
+     BSGO_Basic* user;
+@@ -518,14 +575,18 @@
+     }
      for (user = g_pGermanList; user; user = user->m_next)
          UpdateStatus(user, true, false);
++    if (pcBugFixes() && !g_bInMultiplayerMode && g_Shell.Get_currentMission() == 6 && g_Shell.Get_currentStage() == 1) {
++        for (user = g_pGermanList; user; user = user->m_next)
++            pcHelpCaptain(user);  // PC
++    }
      for (user = g_pBoxList; user; user = user->m_next) {
 -        CTriggerUser* t = (CTriggerUser*)user->GetSceneNode()->AsStaticObject();
 -        if (t && UsesTriggers(t))

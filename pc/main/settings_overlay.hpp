@@ -31,6 +31,8 @@ void initOverlay(SDL_Window* window, const OverlayOptions& options);
 
 // Game thread, once per game frame between aurora_begin_frame and aurora_end_frame.
 void overlayFrame(int frame);
+// After overlayFrame: the F1 SETTINGS legend and the quit question, into the game's picture (game_layer.hpp).
+void drawGameLayerItems();
 
 // For --ui-dump: the dumped game frame, to draw the overlay over (frame_dump.cpp).
 void overlayDumpedFrame(int frame, const unsigned char* rgba, unsigned width, unsigned height);
@@ -41,7 +43,7 @@ bool overlayOpen();
 // one the software drawing samples. On the thread that draws the overlay; kept for the program's life.
 ImTextureID overlayTexture(int width, int height, const unsigned char* rgba);
 
-// Opens the overlay at the next game frame, as F1 does (the pause screen's SETTINGS item).
+// Opens the overlay at the next game frame, as F1 does (a click on F1 SETTINGS).
 void openOverlay();
 // Opens it, or closes it if open, as F1 does (a controller's Back button: pad_devices.hpp).
 void toggleOverlay();
@@ -51,7 +53,7 @@ void setFpsCounter(bool on);
 
 // A --press item FRAME:ui=ACTION, for tests: open, close, tab:NAME, click:X/Y (pixels in the --ui-dump picture;
 // rclick:X/Y with the right button; the press is heard as a key would be while rebinding),
-// set:KEY=VALUE (as the overlay would), game:OPTION=VALUE (one of the game's own sound settings, pc/game_options.h,
+// set:KEY=VALUE (as the overlay would), game:OPTION=VALUE (one of the game's own settings, pc/game_options.h,
 // as the Sound tab changes it), rebind:SET.ACTION:SLOT (start listening for slot SLOT of play.reload, say),
 // hear:KEY (the key heard while listening, as bindings.ini names it), clear:SET.ACTION:SLOT, reset-keys,
 // reset-settings, dump (a picture now). False if ACTION is none of them.

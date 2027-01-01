@@ -294,7 +294,7 @@
  void BIFunc_PlayerSwitchWeapons(int** stack, void* object) {
      int direction = *(*stack - (g_pBuiltInFunctions[g_iCurrentBIFIndex].parameterCount - 1));
 -    ((ISceneNode*)object)->AsPlayerObject()->CycleWeapon(direction, -1);
-+    // PC: a switch the grenade or a number key asked for goes straight to its weapon (PCDirectSwitch)
++    // PC: a switch a number key asked for goes straight to its weapon (PCDirectSwitch)
 +    CPlayerObject* player = ((ISceneNode*)object)->AsPlayerObject();
 +    int only = PCDirectSwitch(player);
 +    if (only < 0 || !player->CycleWeapon(direction, only))

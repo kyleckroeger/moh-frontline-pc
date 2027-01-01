@@ -19,7 +19,7 @@
      unsigned char r;
      unsigned char b;
      unsigned char g;
-@@ -72,13 +73,16 @@
+@@ -72,13 +73,17 @@
  };
  
  struct TibPolyData_t {
@@ -36,11 +36,20 @@
  
 +#include <pc/widescreen.h>  // PC
 +#include <pc/menu_mouse.h>  // PC
++#include <pc/pause_settings.h>  // PC
 +extern "C" void pcUISSettledColor(const float*, float*);  // PC
  #include "game/TibLibraryObject.h"
  
  #include "game/ScreenExport.h"
-@@ -130,6 +134,23 @@
+@@ -104,6 +109,7 @@
+         point.d.v[1] = poly->vertices[i].y1;
+         point.d.v[2] = poly->vertices[i].z;
+         g_matStack->Current().TransformPoint(screen, point);
++        screen.d.v[0] += pcPauseLegendShift(screen.d.v[1]);  // PC: as in TibTextDraw
+         out->x = screen.d.v[0] * g_screen.m_widthScale;
+         out->y = screen.d.v[1] * g_screen.m_heightScale;
+         out->z = screen.d.v[2];
+@@ -130,6 +136,23 @@
          out->v = poly->vertices[i].y0;
          out++;
      }
@@ -64,7 +73,7 @@
      verts[0].u = 0.0f;
      verts[1].u = 1.0f;
      verts[2].u = 1.0f;
-@@ -139,13 +160,49 @@
+@@ -139,13 +162,49 @@
      verts[2].v = 1.0f;
      verts[3].v = 1.0f;
      if (poly->flags & 2) {
@@ -116,7 +125,7 @@
  #define NAME LibraryInfo[poly->library].names[poly->id]
  #define SPRITE(type, priority) new CSprite(NAME, (CSprite::ESpriteLoadType)type, (ERenderPriority)priority)
  
-@@ -179,7 +236,7 @@
+@@ -179,7 +238,7 @@
                  sprite = SPRITE(2, 12);
          } else
              sprite = SPRITE(2, 12);
@@ -125,7 +134,7 @@
      }
  }
  
-@@ -204,7 +261,7 @@
+@@ -204,7 +263,7 @@
          if (data->library >= 0) {
              int library = LibraryInfo[data->library].objects[data->id];
              if (library) {
@@ -134,7 +143,7 @@
                  LibraryInfo[data->library].objects[data->id] = 0;
              }
          }
-@@ -212,16 +269,16 @@
+@@ -212,16 +271,16 @@
      }
      case 0: {
          int index = params[0].value;
@@ -155,7 +164,7 @@
          poly->vertices[index].x0 = x;
          poly->vertices[index].y0 = y;
          break;
-@@ -263,7 +320,7 @@
+@@ -263,7 +322,7 @@
      case 5:
          if (count == 1) {
              poly->id = params[0].value;

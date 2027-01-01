@@ -23,18 +23,17 @@ extern "C" {
 
 /* Actions the GameCube had no key for, done with the game's own keys
  * (PCPlayerActions in input.cpp): */
-#define PC_ACTION_GRENADE 1u      /* select a grenade, throw it, switch back */
+/* Bit 0 was the removed grenade key's (select a grenade, throw it, switch back): reserved. */
 #define PC_ACTION_WEAPON(n) (1u << (n)) /* n 1-4: a weapon of a kind: main, pistol, heavy or special, grenade */
-#define PC_ACTION_LEAN_LEFT (1u << 12)  /* the Lean keys layout's lean (pcKeyboardLayout) */
-#define PC_ACTION_LEAN_RIGHT (1u << 13)
+/* Bits 12 and 13 were the removed Lean keys layout's lean keys: reserved. */
 
-/* The keyboard layout picked in the settings: what strafing while aiming does.
- * CLASSIC: as on the GameCube, it peeks round a corner (CPlayerObject::
- * PeekLeftRight), the player held at the spot aiming began. LEAN: it steps as
- * when not aiming, and the lean keys peek the same way instead. NO_LEAN: it
- * steps, and nothing peeks. Classic changes nothing in the game. */
+/* The keyboard layout picked in the settings (Lean): what moving while
+ * aiming does. CLASSIC: as on the GameCube, it peeks round a corner
+ * (CPlayerObject::PeekLeftRight), the player held at the spot aiming began.
+ * NO_LEAN: the player walks while aiming, forward, back and to the sides, as
+ * when not aiming, and nothing peeks or ducks. Classic changes nothing in the
+ * game. 1 was the removed Lean keys layout. */
 #define PC_LAYOUT_CLASSIC 0
-#define PC_LAYOUT_LEAN 1
 #define PC_LAYOUT_NO_LEAN 2
 int pcKeyboardLayout(void);
 
@@ -42,6 +41,14 @@ int pcKeyboardLayout(void);
  * 1 hold (crouched while the keyboard's crouch key is held, CPlayerObject::
  * BeginUpdate). Toggle changes nothing in the game. */
 int pcCrouchHold(void);
+/* The Crosshair setting: 1 Always (the weapon's crosshair shown when not
+ * aiming too, as the game shows it on Easy), 0 While aiming (original: the
+ * game's own choice, CShellMenu::GetCrosshairStatus, which choosing Easy turns
+ * on). Original changes nothing in the game. */
+int pcCrosshairAlways(void);
+/* The game's crosshair status, difficulty and difficulty lock, as the player's
+ * crosshair is drawn: logged when they change. */
+void pcNoteCrosshair(int status, int difficulty, int locked);
 /* The keyboard's crouch key (the game's key 12) held at the last input update,
  * in play; 0 otherwise (menus, pause, the settings open). */
 int PCCrouchHeld(void);
